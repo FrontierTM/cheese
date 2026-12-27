@@ -25,9 +25,6 @@ export default {
             "dist/index.html": "views/renderer/index.html",
             "dist/assets": "views/renderer/assets",
         },
-        scripts: {
-            preBuild: "scripts/build-window-helper.ts",
-        },
         watchIgnore: ["dist/**", "native/win-x64/**"],
         win: {
             bundleCEF: false,
@@ -41,6 +38,9 @@ export default {
             bundleCEF: false,
             icons: "assets/branding/icon.iconset",
         },
+    },
+    scripts: {
+        preBuild: "scripts/build-window-helper.ts",
     },
     runtime: {
         exitOnLastWindowClosed: true,

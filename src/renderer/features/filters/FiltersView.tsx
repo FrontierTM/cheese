@@ -1,23 +1,29 @@
 import { filterExportBaseName, filtersExportBaseName } from "@shared/contracts/exports";
 import type { FilterRule, FilterRuleInput } from "@shared/contracts/models";
 import { FILTERS_EXPORT_FORMAT } from "@shared/filters/filters";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { Settings2, SlidersHorizontal } from "lucide-react";
+import { type KeyboardEvent, useEffect, useMemo, useRef, useState } from "react";
 import {
   FilterEditor,
   type FilterEditorHandle,
 } from "@/renderer/features/filters/editor/FilterEditor";
+import type {
+  FilterDraftPrefill,
+  OpenNewMode,
+} from "@/renderer/features/filters/editor/filterDraft";
 import { uniqueCopyName } from "@/renderer/features/filters/editor/filterDraft";
 import { HiddenPacketTypesCard } from "@/renderer/features/filters/hidden/HiddenPacketTypesCard";
-import { FilterProfilesCard } from "@/renderer/features/filters/profiles/FilterProfilesCard";
+import { FilterProfilesModal } from "@/renderer/features/filters/profiles/FilterProfilesCard";
 import { ExportLocationDialog } from "@/renderer/features/transfer/ExportLocationDialog";
 import { buildFiltersExport, type FilterTemplate } from "@/renderer/lib/filters/filtersUi";
 import { useTextExport } from "@/renderer/lib/hooks/useTextExport";
 import { copyToClipboard } from "@/renderer/lib/platform/clipboard";
 import { formatCount } from "@/renderer/lib/text/format";
+import { cn } from "@/renderer/lib/ui/cn";
 import { useAppStore } from "@/renderer/store/appStore";
 import { CaptureDetailLevelsCard } from "./CaptureDetailLevelsCard";
 import { FiltersOverview } from "./FiltersOverview";
-import { QueryReferenceCard, RecentSearchesCard, TemplatesSection } from "./FiltersSections";
+import { QueryReferenceModal, RecentSearchesCard, TemplatesSection } from "./FiltersSections";
 import {
   buildFiltersSummaryLine,
   buildRuleStats,
@@ -26,14 +32,25 @@ import {
 import { ImportFiltersModal, type ImportSummary } from "./ImportFiltersModal";
 import { SavedFiltersSection } from "./SavedFiltersSection";
 
+type FiltersTab = "basic" | "advanced";
+
+const TABS: readonly { id: FiltersTab; label: string; icon: typeof SlidersHorizontal }[] = [
+  { id: "basic", label: "Basic", icon: SlidersHorizontal },
+  { id: "advanced", label: "Advanced", icon: Settings2 },
+];
+
+const TAB_BASE =
+  "inline-flex h-7 items-center gap-1.5 rounded-md px-3 text-[12px] font-medium outline-none transition-colors focus-visible:ring-2 focus-visible:ring-cheese/50";
+
 /**
- * Filters page: saved filter rules with live match counts, a builder/query
- * editor with debounced preview, templates, recent searches, a query
- * reference, and JSON import/export.
+ * Filters page: a Basic tab for saved filters, editor, templates, and recent
+ * searches, and an Advanced tab for hidden packet types and capture detail
+ * levels. Profiles and the query reference open in dedicated modals.
  */
 export function FiltersView() {
   const filters = useAppStore((state) => state.filters);
   const profiles = useAppStore((state) => state.profiles);
+  const activeProfileId = useAppStore((state) => state.activeProfileId);
   const recentSearches = useAppStore((state) => state.recentSearches);
   const filterEvaluation = useAppStore((state) => state.filterEvaluation);
   const packets = useAppStore((state) => state.packets);
@@ -49,7 +66,11 @@ export function FiltersView() {
   const { exportTarget, setExportTarget, handleExportConfirm } = useTextExport();
 
   const editorRef = useRef<FilterEditorHandle | null>(null);
+  const tabRefs = useRef<Array<HTMLButtonElement | null>>([]);
+  const [tab, setTab] = useState<FiltersTab>("basic");
   const [editingId, setEditingId] = useState<string | null>(null);
+  const [profilesOpen, setProfilesOpen] = useState(false);
+  const [queryRefOpen, setQueryRefOpen] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
   const [importReport, setImportReport] = useState<string[] | null>(null);
   const [pendingToggleIds, setPendingToggleIds] = useState<ReadonlySet<string>>(new Set());
@@ -60,14 +81,20 @@ export function FiltersView() {
     void evaluateFilters();
   }, [evaluateFilters]);
 
-  // Monitor's "Save as filter" hands over a query once; open it as a new Query draft.
+  // Monitor's "Save as filter" hands over a query once; open it in Basic as a new draft.
   useEffect(() => {
     if (!filterDraftSeed) return;
-    editorRef.current?.openNew({ query: filterDraftSeed.query }, { mode: "query" });
+    const pendingQuery = filterDraftSeed.query;
+    setTab("basic");
     consumeFilterDraftSeed();
+    window.requestAnimationFrame(() => {
+      editorRef.current?.openNew({ query: pendingQuery }, { mode: "query" });
+    });
   }, [filterDraftSeed, consumeFilterDraftSeed]);
 
   const enabledCount = useMemo(() => filters.filter((rule) => rule.enabled).length, [filters]);
+  const activeProfileName =
+    profiles.find((profile) => profile.id === activeProfileId)?.name ?? null;
 
   const ruleStats = useMemo(
     () => buildRuleStats(filterEvaluation, packets),
@@ -84,6 +111,24 @@ export function FiltersView() {
     evaluation: filterEvaluation,
     showExclusionNote,
   });
+
+  const openNewDraft = (prefill?: FilterDraftPrefill, options?: { mode?: OpenNewMode }): void => {
+    setTab("basic");
+    window.requestAnimationFrame(() => {
+      editorRef.current?.openNew(prefill, options);
+    });
+  };
+
+  const handleTabKeyDown = (event: KeyboardEvent<HTMLButtonElement>, index: number): void => {
+    if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+    event.preventDefault();
+    const delta = event.key === "ArrowLeft" ? -1 : 1;
+    const nextIndex = (index + delta + TABS.length) % TABS.length;
+    const next = TABS[nextIndex];
+    if (!next) return;
+    setTab(next.id);
+    tabRefs.current[nextIndex]?.focus();
+  };
 
   /* ---------------------------------------------------------------- */
   /* Saved filter actions                                              */
@@ -179,7 +224,6 @@ export function FiltersView() {
     const result = await deleteFilter(rule.id);
     setDeletingId(null);
     if (result.ok) {
-      // The editor closes itself if the deleted rule was the one being edited.
       pushToast({ kind: "success", title: "Filter deleted", description: rule.name });
       return;
     }
@@ -199,7 +243,7 @@ export function FiltersView() {
   };
 
   const handleUseTemplate = (template: FilterTemplate) => {
-    editorRef.current?.openNew({
+    openNewDraft({
       name: template.name,
       description: template.description,
       query: template.query,
@@ -208,7 +252,7 @@ export function FiltersView() {
   };
 
   const handleSaveRecentAsFilter = (query: string) => {
-    editorRef.current?.openNew({ query }, { mode: "query" });
+    openNewDraft({ query }, { mode: "query" });
   };
 
   const handleClearRecent = () => {
@@ -243,61 +287,113 @@ export function FiltersView() {
     <div className="min-h-0 flex-1 overflow-y-auto">
       <div className="mx-auto flex w-full max-w-[1520px] flex-col gap-3 p-3">
         <FiltersOverview
-          hasFilters={filters.length > 0}
           statsLine={statsLine}
+          activeProfileName={activeProfileName}
           filterEvaluation={filterEvaluation}
           showExclusionNote={showExclusionNote}
           importReport={importReport}
-          onNew={() => editorRef.current?.openNew()}
-          onImport={() => setImportOpen(true)}
-          onCopyAll={() => void handleCopyAll()}
-          onExportAll={handleExportAll}
+          onNew={() => openNewDraft()}
+          onOpenProfiles={() => setProfilesOpen(true)}
+          onOpenQueryReference={() => setQueryRefOpen(true)}
           onDismissImportReport={() => setImportReport(null)}
         />
 
-        <div className="grid items-start gap-3 xl:grid-cols-[minmax(0,1.05fr)_minmax(0,0.95fr)]">
-          <FilterProfilesCard />
-          <CaptureDetailLevelsCard />
+        <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
+          <div
+            role="tablist"
+            aria-label="Filters sections"
+            className="inline-flex shrink-0 items-center gap-0.5 rounded-lg border border-line/80 bg-ink/40 p-0.5"
+          >
+            {TABS.map((entry, index) => {
+              const active = tab === entry.id;
+              const Icon = entry.icon;
+              return (
+                <button
+                  key={entry.id}
+                  ref={(element) => {
+                    tabRefs.current[index] = element;
+                  }}
+                  type="button"
+                  role="tab"
+                  id={`filters-tab-${entry.id}`}
+                  aria-selected={active}
+                  aria-controls={`filters-panel-${entry.id}`}
+                  tabIndex={active ? 0 : -1}
+                  onClick={() => setTab(entry.id)}
+                  onKeyDown={(event) => handleTabKeyDown(event, index)}
+                  className={cn(
+                    TAB_BASE,
+                    active
+                      ? "bg-surface-4 text-cream shadow-[inset_0_1px_0_rgba(255,255,255,0.06)]"
+                      : "text-cream-dim hover:text-cream",
+                  )}
+                >
+                  <Icon
+                    className={cn("size-3.5", active ? "text-cheese-soft" : "text-cream-faint")}
+                    aria-hidden="true"
+                  />
+                  {entry.label}
+                </button>
+              );
+            })}
+          </div>
+          <p className="text-[11px] leading-snug text-cream-faint">
+            {tab === "basic"
+              ? "Saved filters, rule editor, templates, and recent searches"
+              : "View-only hidden packet types and capture detail retention"}
+          </p>
         </div>
 
-        <HiddenPacketTypesCard />
+        {tab === "basic" ? (
+          <div
+            role="tabpanel"
+            id="filters-panel-basic"
+            aria-labelledby="filters-tab-basic"
+            className="flex min-w-0 flex-col gap-3"
+          >
+            <div className="grid items-start gap-3 xl:grid-cols-[minmax(0,1fr)_430px]">
+              <SavedFiltersSection
+                filters={filters}
+                enabledCount={enabledCount}
+                editingId={editingId}
+                packetCount={packets.length}
+                ruleStats={ruleStats}
+                pendingToggleIds={pendingToggleIds}
+                deletingId={deletingId}
+                onNew={() => openNewDraft()}
+                onSelect={(target) => editorRef.current?.openRule(target)}
+                onApply={(target) => applyQuery(target.query)}
+                onDuplicate={(target) => void handleDuplicate(target)}
+                onExport={handleExportOne}
+                onDelete={(target) => void handleDelete(target)}
+                onToggle={(target, enabled) => void handleToggle(target, enabled)}
+                onImport={() => setImportOpen(true)}
+                onCopyAll={() => void handleCopyAll()}
+                onExportAll={handleExportAll}
+              />
+              <FilterEditor ref={editorRef} onEditingIdChange={setEditingId} />
+            </div>
 
-        {/* Workspace: saved list + editor */}
-        <div className="grid items-start gap-3 xl:grid-cols-[minmax(0,1fr)_430px]">
-          <SavedFiltersSection
-            filters={filters}
-            enabledCount={enabledCount}
-            editingId={editingId}
-            packetCount={packets.length}
-            ruleStats={ruleStats}
-            pendingToggleIds={pendingToggleIds}
-            deletingId={deletingId}
-            onNew={() => editorRef.current?.openNew()}
-            onSelect={(target) => editorRef.current?.openRule(target)}
-            onApply={(target) => applyQuery(target.query)}
-            onDuplicate={(target) => void handleDuplicate(target)}
-            onExport={handleExportOne}
-            onDelete={(target) => void handleDelete(target)}
-            onToggle={(target, enabled) => void handleToggle(target, enabled)}
-          />
+            <TemplatesSection onUseTemplate={handleUseTemplate} />
 
-          <FilterEditor ref={editorRef} onEditingIdChange={setEditingId} />
-        </div>
-
-        {/* Below the workspace */}
-        <TemplatesSection onUseTemplate={handleUseTemplate} />
-
-        <RecentSearchesCard
-          recents={recentSearches}
-          onApply={applyQuery}
-          onSaveAsFilter={handleSaveRecentAsFilter}
-          onClear={handleClearRecent}
-        />
-
-        <QueryReferenceCard
-          onTry={applyQuery}
-          onCopyQuery={(query) => void handleCopyQuery(query)}
-        />
+            <RecentSearchesCard
+              recents={recentSearches}
+              onApply={applyQuery}
+              onSaveAsFilter={handleSaveRecentAsFilter}
+              onClear={handleClearRecent}
+            />
+          </div>
+        ) : (
+          <div
+            role="tabpanel"
+            id="filters-panel-advanced"
+            aria-labelledby="filters-tab-advanced"
+            className="flex min-w-0 flex-col gap-3"
+          >
+            <CaptureDetailLevelsCard />
+            <HiddenPacketTypesCard />
+          </div>
+        )}
 
         <p className="px-1 pb-1 text-center text-[11px] leading-relaxed text-cream-faint">
           Filters only observe traffic — saved rules highlight rows, raise alerts, or exclude
@@ -312,6 +408,19 @@ export function FiltersView() {
           existingCount={filters.length}
           onClose={() => setImportOpen(false)}
           onImported={handleImported}
+        />
+      ) : null}
+
+      {profilesOpen ? <FilterProfilesModal onClose={() => setProfilesOpen(false)} /> : null}
+
+      {queryRefOpen ? (
+        <QueryReferenceModal
+          onClose={() => setQueryRefOpen(false)}
+          onTry={(query) => {
+            setQueryRefOpen(false);
+            applyQuery(query);
+          }}
+          onCopyQuery={(query) => void handleCopyQuery(query)}
         />
       ) : null}
 

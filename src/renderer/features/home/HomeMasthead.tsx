@@ -10,21 +10,21 @@ export function HomeMasthead() {
   const listen = proxy.listen ?? { host: settings.listenHost, port: settings.listenPort };
 
   return (
-    <header className="flex flex-wrap items-center justify-between gap-x-6 gap-y-5">
-      <div className="flex items-center gap-4">
+    <header className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3">
+      <div className="flex items-center gap-3.5">
         <div
           className={cn(
-            "relative flex size-[60px] shrink-0 items-center justify-center rounded-2xl border shadow-card",
+            "relative flex size-11 shrink-0 items-center justify-center rounded-xl border shadow-card",
             "border-white/[0.07] bg-[linear-gradient(180deg,rgba(255,255,255,0.055),rgba(255,255,255,0.015))]",
           )}
         >
-          <AnimatedCheeseMark size={42} playing title="Cheese" />
+          <AnimatedCheeseMark size={30} playing title="Cheese" />
         </div>
         <div className="min-w-0">
-          <h1 className="text-[30px] font-semibold leading-none tracking-[-0.03em] text-cream sm:text-[34px]">
+          <h1 className="text-[24px] font-semibold leading-none tracking-[-0.03em] text-cream sm:text-[26px]">
             Cheese
           </h1>
-          <p className="mt-2 max-w-[460px] text-[13px] leading-relaxed text-cream-dim">
+          <p className="mt-1.5 text-[12.5px] leading-snug text-cream-dim">
             Proxy your Minecraft Java client, capture every packet, and inspect each byte in flight.
           </p>
         </div>
@@ -34,7 +34,7 @@ export function HomeMasthead() {
         role="status"
         aria-live="polite"
         className={cn(
-          "inline-flex items-center gap-2.5 rounded-full border px-3.5 py-2 text-[12px] font-medium",
+          "inline-flex items-center gap-2.5 rounded-full border px-3 py-1.5 text-[11.5px] font-medium",
           listening
             ? "border-mint/30 bg-mint/[0.07] text-mint"
             : "border-line bg-surface/70 text-cream-dim",

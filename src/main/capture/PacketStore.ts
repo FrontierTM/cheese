@@ -14,6 +14,7 @@ import {
 } from "@/main/capture/preview/formatters";
 import { buildPacketFieldMap } from "@/main/protocol/fieldMap";
 import type { CaptureRecordInput } from "@/main/proxy/ProxySession";
+import { extractPacketEntityInfo } from "./entityInfo";
 import { validateStoredPacket } from "./packetValidation";
 
 export interface StoredPacket extends PacketSummary {
@@ -47,8 +48,8 @@ export interface PacketStoreOptions {
   now?: () => number;
 }
 
-const DEFAULT_MAX_PACKETS = 10_000;
-const DEFAULT_MAX_BYTES = 64 * 1024 * 1024;
+const DEFAULT_MAX_PACKETS = Number.POSITIVE_INFINITY;
+const DEFAULT_MAX_BYTES = Number.POSITIVE_INFINITY;
 const DEFAULT_BATCH_DELAY_MS = 60;
 
 function toSummary(packet: StoredPacket): PacketSummary {
@@ -67,9 +68,12 @@ function toSummary(packet: StoredPacket): PacketSummary {
 }
 
 /**
- * Bounded in-memory capture log. Packet bytes never touch disk unless the user
- * explicitly saves one. Notifications are batched so busy play sessions do not
- * flood the webview with one RPC message per packet.
+ * In-memory capture log. Retention is unbounded by default: every packet is
+ * kept until it is deleted, the capture is cleared, or the app exits. Optional
+ * `maxPackets`/`maxBytes` limits remain available for explicit bounded stores.
+ * Packet bytes never touch disk unless the user explicitly saves one.
+ * Notifications are batched so busy play sessions do not flood the webview with
+ * one RPC message per packet.
  */
 export class PacketStore {
   private readonly maxPackets: number;
@@ -110,6 +114,15 @@ export class PacketStore {
     const id = this.nextId++;
     const metadataOnly = options.metadataOnly === true;
     const length = options.length ?? input.raw.length;
+    const entities = metadataOnly
+      ? undefined
+      : extractPacketEntityInfo({
+          version: input.version,
+          state: input.state,
+          direction: input.direction,
+          name: input.name,
+          data: input.data,
+        });
     const packet: StoredPacket = {
       id,
       sessionId: input.sessionId,
@@ -121,6 +134,7 @@ export class PacketStore {
       ...(input.channel ? { channel: input.channel } : {}),
       ...(input.codec ? { codec: input.codec } : {}),
       provenance: input.provenance ?? RELAYED_PACKET,
+      ...(entities ? { entities } : {}),
       ...(input.validity ? { validity: input.validity } : {}),
       ...(input.diagnostic ? { diagnostic: input.diagnostic } : {}),
       ...(metadataOnly ? { metadataOnly: true } : {}),

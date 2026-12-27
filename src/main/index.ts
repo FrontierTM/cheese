@@ -1,3 +1,4 @@
+import type { Pointer } from "bun:ffi";
 import { basename, isAbsolute, join } from "node:path";
 import type { WindowControlAction } from "@shared/contracts/models";
 import type { BunMessages, CheeseRPC } from "@shared/contracts/rpc";
@@ -10,7 +11,18 @@ import Electrobun, {
 } from "electrobun/main";
 import { fail, ok } from "./actionResult";
 import { AppService } from "./app/AppService";
-import { resolveWindowFrame, WindowStateStore, WindowStateTracker } from "./window/windowState";
+import {
+  sanitizeTitleBarMaxOverlayRect,
+  type TitleBarMaxOverlayRect,
+} from "./window/titleBarOverlay";
+import {
+  MIN_WINDOW_HEIGHT,
+  MIN_WINDOW_WIDTH,
+  resolveWindowFrame,
+  WindowStateStore,
+  WindowStateTracker,
+} from "./window/windowState";
+import { loadWindowsOverlayHelper, type WindowsOverlayHelper } from "./window/windowsOverlayHelper";
 
 const DEV_SERVER_URL = "http://localhost:5173";
 
@@ -54,6 +66,45 @@ let windowStateStore: WindowStateStore | undefined;
 let windowSaveTimer: ReturnType<typeof setTimeout> | null = null;
 let windowStateReady = false;
 let windowInitTimer: ReturnType<typeof setTimeout> | null = null;
+let overlayHelper: WindowsOverlayHelper | null = null;
+let overlayParent: Pointer | null = null;
+let titleBarMaxOverlayRect: TitleBarMaxOverlayRect | null = null;
+let currentPageZoom = 1;
+let overlayState = { hovered: false, pressed: false };
+
+function syncTitleBarOverlay(): void {
+  if (!overlayHelper || overlayParent === null) return;
+  try {
+    overlayHelper.update(
+      overlayParent,
+      titleBarMaxOverlayRect,
+      currentPageZoom,
+      MIN_WINDOW_WIDTH,
+      MIN_WINDOW_HEIGHT,
+    );
+  } catch {
+    // Native title-bar helpers are optional; keep the HTML controls usable.
+  }
+}
+
+function attachTitleBarOverlay(window: BrowserWindow): void {
+  if (process.platform !== "win32" || overlayParent !== null) return;
+  const helper = loadWindowsOverlayHelper();
+  if (!helper) return;
+  const parent = window.ptr;
+  if (!parent) return;
+  const attached = helper.attach(parent, (state) => {
+    const hovered = (state & 1) !== 0;
+    const pressed = (state & 2) !== 0;
+    if (overlayState.hovered === hovered && overlayState.pressed === pressed) return;
+    overlayState = { hovered, pressed };
+    sendToWebview?.("titleBarOverlay", overlayState);
+  });
+  if (!attached) return;
+  overlayHelper = helper;
+  overlayParent = parent;
+  syncTitleBarOverlay();
+}
 
 function persistWindowState(captureLiveWindow: boolean): void {
   if (!windowTracker || !windowStateStore) return;
@@ -147,11 +198,13 @@ const rpc = BrowserView.defineRPC<CheeseRPC>({
       updatePreferences: async ({ preferences }) => {
         const result = await service.updatePreferences(preferences);
         if (result.ok) {
+          currentPageZoom = result.data.preferences.ui.scale;
           try {
-            mainWindow?.setPageZoom(result.data.preferences.ui.scale);
+            mainWindow?.setPageZoom(currentPageZoom);
           } catch {
             // Keep the saved preference even if native zoom is unavailable.
           }
+          syncTitleBarOverlay();
         }
         return result;
       },
@@ -310,7 +363,16 @@ const rpc = BrowserView.defineRPC<CheeseRPC>({
       windowControl: ({ action }) => {
         const allowed: readonly string[] = ["query", "minimize", "toggleMaximize", "close"];
         if (!allowed.includes(action)) return { maximized: false };
-        return handleWindowControl(action);
+        const result = handleWindowControl(action);
+        if (action === "toggleMaximize" || action === "query") syncTitleBarOverlay();
+        return result;
+      },
+      setTitleBarMaxOverlay: ({ rect }) => {
+        const sanitized = sanitizeTitleBarMaxOverlayRect(rect);
+        if (sanitized === undefined) return { ok: false };
+        titleBarMaxOverlayRect = sanitized;
+        syncTitleBarOverlay();
+        return { ok: true };
       },
     },
     messages: {},
@@ -357,16 +419,21 @@ const window = new BrowserWindow({
   title: "Cheese",
   url,
   frame: resolvedWindow.frame,
-  titleBarStyle: "hidden",
+  // Windows hiddenInset keeps the native resize frame, DWM shadow and
+  // WebView2 non-client drag/snap behavior while still hiding the system
+  // titlebar. Other platforms keep the fully custom hidden chrome.
+  titleBarStyle: process.platform === "win32" ? "hiddenInset" : "hidden",
   rpc,
 });
 mainWindow = window;
 
+currentPageZoom = service.getPreferences().ui.scale;
 try {
-  window.setPageZoom(service.getPreferences().ui.scale);
+  window.setPageZoom(currentPageZoom);
 } catch {
   // The renderer remains usable at the webview's default zoom.
 }
+attachTitleBarOverlay(window);
 
 window.on("move", (event: unknown) => {
   if (!windowStateReady) return;

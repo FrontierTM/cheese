@@ -3,6 +3,7 @@ import { useMediaQuery } from "usehooks-ts";
 import { CodecsView } from "@/renderer/features/codecs/CodecsView";
 import { FiltersView } from "@/renderer/features/filters/FiltersView";
 import { PacketDetailPanel } from "@/renderer/features/monitor/detail/PacketDetailPanel";
+import { EntitiesView } from "@/renderer/features/monitor/entities/EntitiesView";
 import { PacketList } from "@/renderer/features/monitor/packets/PacketList";
 import { MonitorToolbar } from "@/renderer/features/monitor/toolbar/MonitorToolbar";
 import { SettingsView } from "@/renderer/features/settings/SettingsView";
@@ -22,9 +23,9 @@ import { useMonitorRuntime } from "./useMonitorRuntime";
 /**
  * Monitor stage: the navbar toggles between the packet workbench (resizable
  * packet list beside the detail panel, default 45/55), the traffic stats
- * dashboard, filters, codecs, and settings. Below 900px CSS pixels the list and
- * detail become a single column: the list, or the detail of the selected
- * packet with a back button.
+ * dashboard, the entities page, filters, codecs, and settings. Below 900px CSS
+ * pixels the list and detail become a single column: the list, or the detail
+ * of the selected packet with a back button.
  */
 export function MonitorScreen() {
   useMonitorRuntime();
@@ -80,6 +81,7 @@ export function MonitorScreen() {
       <MonitorNavbar />
 
       {monitorView === "stats" ? <StatsView /> : null}
+      {monitorView === "entities" ? <EntitiesView /> : null}
       {monitorView === "filters" ? <FiltersView /> : null}
       {monitorView === "codecs" ? <CodecsView /> : null}
       {monitorView === "settings" ? <SettingsView /> : null}

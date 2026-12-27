@@ -28,6 +28,7 @@ export interface RpcIncomingHandlers {
   filterConfigReloaded: (payload: BunMessages["filterConfigReloaded"]) => void;
   filterConfigReloadError: (payload: BunMessages["filterConfigReloadError"]) => void;
   logError: (payload: BunMessages["logError"]) => void;
+  titleBarOverlay: (payload: BunMessages["titleBarOverlay"]) => void;
 }
 
 type RawRequest = (
@@ -89,6 +90,7 @@ export function initRpc(handlers: RpcIncomingHandlers): void {
           filterConfigReloaded: (payload) => handlers.filterConfigReloaded(payload),
           filterConfigReloadError: (payload) => handlers.filterConfigReloadError(payload),
           logError: (payload) => handlers.logError(payload),
+          titleBarOverlay: (payload) => handlers.titleBarOverlay(payload),
         },
       },
     });

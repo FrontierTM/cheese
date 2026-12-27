@@ -37,19 +37,17 @@ export function CardHeader({
   className,
 }: CardHeaderProps) {
   return (
-    <header
-      className={cn("flex items-start gap-3.5 px-5 pb-4 pt-5 sm:px-6 sm:pb-5 sm:pt-6", className)}
-    >
-      <IconTile icon={icon} tone={tone} />
+    <header className={cn("flex items-start gap-3 px-5 pb-3 pt-4", className)}>
+      <IconTile icon={icon} tone={tone} size="sm" className="mt-0.5" />
       <div className="min-w-0 flex-1">
         <div className="flex flex-wrap items-center gap-2">
-          <h2 className="text-[17px] font-semibold leading-tight tracking-[-0.015em] text-cream">
+          <h2 className="text-[15px] font-semibold leading-tight tracking-[-0.015em] text-cream">
             {title}
           </h2>
           {trailing}
         </div>
         {description ? (
-          <p className="mt-1 text-[12.5px] leading-relaxed text-cream-dim">{description}</p>
+          <p className="mt-0.5 text-[12px] leading-snug text-cream-dim">{description}</p>
         ) : null}
       </div>
     </header>

@@ -10,6 +10,7 @@ hutch.lock
 build/
 dist/
 artifacts/
+native/win-x64/
 *.tsbuildinfo
 
 # environment and local tooling

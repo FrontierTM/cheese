@@ -1,4 +1,9 @@
-import type { PacketDirection, PacketSummary, ProtocolState } from "@shared/contracts/models";
+import type {
+  PacketDirection,
+  PacketPlayerSkin,
+  PacketSummary,
+  ProtocolState,
+} from "@shared/contracts/models";
 
 export interface PacketGroupStat {
   /** Aggregation key (`state` + `name`). */
@@ -112,6 +117,62 @@ export interface SizePercentiles {
   p99: number;
 }
 
+export interface EntityTypeStat {
+  /** Canonical entity type identifier (for example `zombie`). */
+  type: string;
+  /** Human display label derived from the type identifier. */
+  label: string;
+  /** Coarse category group used for grouping and fallback icons. */
+  category: string;
+  /** Total spawn events observed in scope. */
+  spawned: number;
+  /** Entities of this type alive when the capture ended. */
+  alive: number;
+  /** Highest number of simultaneous live entities of this type. */
+  peakAlive: number;
+  /** Removal events matching a live entity of this type. */
+  destroyed: number;
+  /** Share of all entity spawn events (0–1). */
+  spawnShare: number;
+  /** Share of spawns still alive at the end of the capture (0–1). */
+  survivalRate: number;
+  /** Number of sessions where this type spawned. */
+  sessions: number;
+  firstTimestamp: number;
+  lastTimestamp: number;
+}
+
+export interface PlayerSkinStat extends PacketPlayerSkin {
+  /** Session IDs where this player profile was captured. */
+  sessions: number[];
+  /** Java versions whose player-info packets carried this profile. */
+  versions: string[];
+  /** Number of profile packets seen for this player. */
+  updates: number;
+  firstSeenTimestamp: number;
+  lastSeenTimestamp: number;
+}
+
+export interface EntityStats {
+  /** Types sorted by spawn count, then alive, then label. */
+  types: EntityTypeStat[];
+  totalSpawns: number;
+  /** Live entities at the end of the capture across all sessions. */
+  alive: number;
+  /** Highest number of simultaneously live entities across sessions. */
+  peakAlive: number;
+  /** Removal events that matched a previously spawned entity. */
+  destroyed: number;
+  /** Removal events that referenced an entity that was never spawned. */
+  unknownRemovals: number;
+  /** Entity lifecycle packets skipped because only metadata was kept. */
+  metadataOnlySkipped: number;
+  /** Sessions with at least one entity spawn. */
+  trackedSessions: number;
+  /** Player profile skins captured from player-info / 1.7 spawn packets. */
+  playerSkins: PlayerSkinStat[];
+}
+
 export interface CaptureStats {
   totalPackets: number;
   totalBytes: number;
@@ -136,6 +197,8 @@ export interface CaptureStats {
   sizeBuckets: SizeBucketStat[];
   /** Sessions sorted by id ascending. */
   sessions: SessionStat[];
+  /** Entity spawn/removal statistics from play-state capture packets. */
+  entities: EntityStats;
 }
 
 export interface ComputeStatsOptions {

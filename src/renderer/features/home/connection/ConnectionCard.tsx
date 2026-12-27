@@ -79,7 +79,7 @@ export function ConnectionCard() {
         description="Choose where Cheese sends your client and where it listens for it."
       />
 
-      <form onSubmit={handleSubmit} noValidate className="space-y-4 px-5 pb-5 sm:px-6 sm:pb-6">
+      <form onSubmit={handleSubmit} noValidate className="space-y-3 px-5 pb-4">
         <div className="grid grid-cols-[minmax(0,1fr)_118px] gap-3">
           <Field
             id={INPUT_IDS.targetHost}
@@ -165,7 +165,7 @@ export function ConnectionCard() {
           update={update}
         />
 
-        <div className="mt-1 flex flex-col gap-3 border-t border-line/70 pt-4 sm:flex-row sm:items-center sm:justify-between">
+        <div className="mt-1 flex flex-col gap-2.5 border-t border-line/70 pt-3 sm:flex-row sm:items-center sm:justify-between">
           <div className="min-h-[18px] min-w-0 flex-1 space-y-1.5">
             {errors.selectedAccountId ? (
               <p
@@ -186,7 +186,7 @@ export function ConnectionCard() {
             variant="primary"
             loading={submitting}
             icon={<Wifi className="size-4" aria-hidden="true" />}
-            className="h-11 w-full text-[14px] sm:w-auto sm:min-w-[196px]"
+            className="h-10 w-full text-[13.5px] sm:w-auto sm:min-w-[184px]"
           >
             {submitting ? "Starting…" : "Start listening"}
           </Button>

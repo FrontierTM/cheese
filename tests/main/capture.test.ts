@@ -374,6 +374,28 @@ describe("PacketStore", () => {
     store.dispose();
   });
 
+  test("keeps all packets by default without packet-count or byte limits", () => {
+    const store = new PacketStore({ batchDelayMs: 1000 });
+    const raw = Buffer.from([0x00]);
+    for (let index = 0; index < 10_001; index += 1) {
+      store.add(record({ raw, data: {} }));
+    }
+    expect(store.size).toBe(10_001);
+    expect(store.getSummary(1)?.id).toBe(1);
+    expect(store.getSummary(10_001)?.id).toBe(10_001);
+    store.dispose();
+
+    const largeStore = new PacketStore({ batchDelayMs: 1000 });
+    const megabyte = Buffer.alloc(1024 * 1024, 0x41);
+    for (let index = 0; index < 65; index += 1) {
+      largeStore.add(record({ raw: megabyte, data: {} }));
+    }
+    expect(largeStore.size).toBe(65);
+    expect(largeStore.bytes).toBe(65 * 1024 * 1024);
+    expect(largeStore.getSummary(1)?.id).toBe(1);
+    largeStore.dispose();
+  });
+
   test("evicts the oldest packets when the packet or byte budget is exceeded", () => {
     const events: PacketStoreEvent[] = [];
     const store = new PacketStore({

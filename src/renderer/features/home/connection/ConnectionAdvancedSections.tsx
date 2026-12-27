@@ -48,7 +48,7 @@ function CollapsibleSection({
         aria-expanded={open}
         aria-controls={`${id}-content`}
         onClick={onToggle}
-        className="flex w-full items-center gap-2.5 px-3.5 py-3 text-left outline-none transition-colors hover:bg-white/[0.03] focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-cheese/50"
+        className="flex w-full items-center gap-2.5 px-3.5 py-2.5 text-left outline-none transition-colors hover:bg-white/[0.03] focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-cheese/50"
       >
         <span className="shrink-0 text-cream-faint" aria-hidden="true">
           {icon}
@@ -72,7 +72,7 @@ function CollapsibleSection({
       <div
         id={`${id}-content`}
         hidden={!open}
-        className="border-t border-line/70 px-3.5 pb-4 pt-3.5"
+        className="border-t border-line/70 px-3.5 pb-3.5 pt-3"
       >
         {children}
       </div>
@@ -104,7 +104,7 @@ export function ConnectionAdvancedSections({
   update,
 }: ConnectionAdvancedSectionsProps) {
   return (
-    <div className="space-y-2">
+    <div className="space-y-1.5">
       <CollapsibleSection
         id="listen-settings"
         open={listenOpen}

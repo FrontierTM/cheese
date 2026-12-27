@@ -193,8 +193,12 @@ export class AccountStore {
   }
 
   add(account: Account): void {
-    if (findDuplicateUsername(this.list(), account.username)) {
-      throw new Error("An account with this username already exists.");
+    if (findDuplicateUsername(this.list(), account.username, account.mode)) {
+      throw new Error(
+        account.mode === "offline"
+          ? "An offline account with this username already exists."
+          : "A Microsoft account with this username already exists.",
+      );
     }
     const accounts = this.list();
     accounts.push(account);

@@ -4,24 +4,22 @@ import {
   MAX_PROFILE_DESCRIPTION,
   MAX_PROFILE_NAME,
 } from "@shared/filters/filterProfiles";
-import { Layers, Save } from "lucide-react";
+import { Save } from "lucide-react";
 import { type SyntheticEvent, useState } from "react";
 import { Button } from "@/renderer/components/ui/actions/Button";
 import { Input } from "@/renderer/components/ui/forms/Input";
-import { PanelHeader } from "@/renderer/components/ui/layout/Card";
+import { Modal } from "@/renderer/components/ui/overlays/Modal";
+import { ModalHeader } from "@/renderer/components/ui/overlays/ModalHeader";
 import { FieldError } from "@/renderer/features/filters/FiltersControls";
-import { STATS_CARD } from "@/renderer/features/monitor/stats/StatsUi";
-import { cn } from "@/renderer/lib/ui/cn";
 import { useAppStore } from "@/renderer/store/appStore";
 import { FilterProfileRow } from "./FilterProfileRow";
 import { firstProfileError, validateProfileDraft } from "./filterProfilesModel";
 
 /**
- * Named filter profiles: save the current rules, hidden packet types, and
- * capture detail levels as a snapshot and switch between workflows. The active
- * profile stays synchronized with live filter edits.
+ * Named filter profiles modal: save the current rules, hidden packet types,
+ * and capture detail levels as a snapshot and switch between workflows.
  */
-export function FilterProfilesCard() {
+export function FilterProfilesModal({ onClose }: { onClose: () => void }) {
   const profiles = useAppStore((state) => state.profiles);
   const activeProfileId = useAppStore((state) => state.activeProfileId);
   const createFilterProfile = useAppStore((state) => state.createFilterProfile);
@@ -188,26 +186,31 @@ export function FilterProfilesCard() {
   const descriptionError = createErrors.description;
 
   return (
-    <section aria-label="Filter profiles" className={cn(STATS_CARD, "flex min-w-0 flex-col")}>
-      <PanelHeader
-        icon={Layers}
-        tone="accent"
-        title="Filter profiles"
-        badge={
-          <span className="inline-flex h-6 items-center rounded-full border border-cheese/25 bg-cheese/[0.08] px-2 font-mono text-[10.5px] tabular-nums text-cheese-soft">
-            {activeProfile ? `Active · ${activeProfile.name}` : "Working set"}
+    <Modal
+      open
+      onClose={onClose}
+      labelledBy="filter-profiles-title"
+      describedBy="filter-profiles-description"
+      className="max-w-[760px]"
+    >
+      <ModalHeader
+        eyebrow="Filters"
+        title={
+          <span className="flex flex-wrap items-center gap-2">
+            Filter profiles
+            <span className="inline-flex h-6 items-center rounded-full border border-cheese/25 bg-cheese/[0.08] px-2 font-mono text-[10.5px] tabular-nums text-cheese-soft">
+              {activeProfile ? `Active · ${activeProfile.name}` : "Working set"}
+            </span>
           </span>
         }
-        description={
-          <>
-            Named snapshots of saved rules, hidden packet types, and capture detail levels. Live
-            edits update the active profile automatically;{" "}
-            <span className="font-mono">filters.json</span> is hot-reloaded when edited externally.
-          </>
-        }
+        titleId="filter-profiles-title"
+        description="Named snapshots of saved rules, hidden packet types, and capture detail levels. Live edits update the active profile automatically; filters.json is hot-reloaded when edited externally."
+        descriptionId="filter-profiles-description"
+        closeLabel="Close filter profiles"
+        onClose={onClose}
       />
 
-      <div className="flex flex-col gap-3 p-3">
+      <div className="flex max-h-[min(68vh,620px)] flex-col gap-3 overflow-y-auto px-5 pb-5 sm:px-6 sm:pb-6">
         <form
           onSubmit={(event) => void handleCreate(event)}
           noValidate
@@ -312,6 +315,6 @@ export function FilterProfilesCard() {
           </ul>
         )}
       </div>
-    </section>
+    </Modal>
   );
 }

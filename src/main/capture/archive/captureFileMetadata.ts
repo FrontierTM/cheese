@@ -1,8 +1,4 @@
-import {
-  CAPTURE_ARCHIVE_FORMAT,
-  MAX_CAPTURE_IMPORT_PACKETS,
-  MAX_CAPTURE_IMPORT_RAW_BYTES,
-} from "@shared/contracts/captureFiles";
+import { CAPTURE_ARCHIVE_FORMAT } from "@shared/contracts/captureFiles";
 import type {
   PacketCodecSummary,
   PacketDirection,
@@ -142,7 +138,7 @@ export function readHeader(value: unknown): CaptureFileHeader {
     throw new CaptureFileError("Capture packet count is invalid.");
   if (!isNonNegativeInteger(value.chunkCount))
     throw new CaptureFileError("Capture chunk count is invalid.");
-  if (!Array.isArray(value.sessions) || value.sessions.length > MAX_CAPTURE_IMPORT_PACKETS) {
+  if (!Array.isArray(value.sessions)) {
     throw new CaptureFileError("Capture session list is invalid.");
   }
   return {
@@ -195,7 +191,7 @@ export function readPacketMeta(value: unknown): PacketMeta {
     throw new CaptureFileError("Packet validity is invalid.");
   }
   const diagnostic = readOptionalBoundedString(value.diagnostic, 4000, "Packet diagnostic");
-  if (!isNonNegativeInteger(value.length) || value.length > MAX_CAPTURE_IMPORT_RAW_BYTES) {
+  if (!isNonNegativeInteger(value.length) || value.length > 0xffffffff) {
     throw new CaptureFileError("Packet payload length is invalid.");
   }
   if (!isFiniteTimestamp(value.timestamp))

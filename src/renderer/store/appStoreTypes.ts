@@ -43,8 +43,8 @@ export type AppStoreSet = (
 export type AppStoreGet = () => AppStore;
 
 export type AppView = "home" | "monitor";
-/** Sub-views inside the Monitor stage: packet workbench, traffic stats, filters, codecs, or settings. */
-export type MonitorView = "packets" | "stats" | "filters" | "codecs" | "settings";
+/** Sub-views inside the Monitor stage: packet workbench, traffic stats, entities, filters, codecs, or settings. */
+export type MonitorView = "packets" | "stats" | "entities" | "filters" | "codecs" | "settings";
 export type BootStatus = "loading" | "ready" | "error";
 export type ToastKind = "success" | "error" | "info";
 

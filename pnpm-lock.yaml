@@ -8,6 +8,9 @@ importers:
 
   .:
     dependencies:
+      '@daidr/minecraft-skin-renderer':
+        specifier: ^0.3.3
+        version: 0.3.3
       '@floating-ui/react':
         specifier: ^0.27.20
         version: 0.27.20(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
@@ -235,6 +238,14 @@ packages:
     engines: {node: '>=14.21.3'}
     cpu: [x64]
     os: [win32]
+
+  '@daidr/minecraft-skin-renderer@0.3.3':
+    resolution: {integrity: sha512-CJPKthagcZru4dw7nRezQ4f7DxQb9P9edVp6WE6UhXSNNqlAcOLXllMN3B7ztX4cTV2D+Hwubb7mGDD+NdBqBQ==}
+    peerDependencies:
+      vue: ^3.3.0
+    peerDependenciesMeta:
+      vue:
+        optional: true
 
   '@emnapi/runtime@1.11.3':
     resolution: {integrity: sha512-Xz4Tpyki7XyrpbUK1jR1AhdAdaXyhhY4lZ3neLodmhpuWfy2PAQN5B46sAiU4liOXGLkHypn/qU+jvfWSCYYLA==}
@@ -1657,6 +1668,8 @@ snapshots:
 
   '@biomejs/cli-win32-x64@2.6.12':
     optional: true
+
+  '@daidr/minecraft-skin-renderer@0.3.3': {}
 
   '@emnapi/runtime@1.11.3':
     dependencies:

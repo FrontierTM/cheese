@@ -1,6 +1,8 @@
 import { BookmarkPlus, Copy, History, Play, Plus, Trash2 } from "lucide-react";
 import type { ReactNode } from "react";
 import { Button } from "@/renderer/components/ui/actions/Button";
+import { Modal } from "@/renderer/components/ui/overlays/Modal";
+import { ModalHeader } from "@/renderer/components/ui/overlays/ModalHeader";
 import { SECTION_TITLE, STATS_CARD } from "@/renderer/features/monitor/stats/StatsUi";
 import {
   FILTER_TEMPLATES,
@@ -161,23 +163,35 @@ function CodeTag({ children }: { children: ReactNode }) {
   );
 }
 
-export function QueryReferenceCard({
+export function QueryReferenceModal({
+  onClose,
   onTry,
   onCopyQuery,
 }: {
+  onClose: () => void;
   onTry: (query: string) => void;
   onCopyQuery: (query: string) => void;
 }) {
   return (
-    <section aria-label="Query reference" className={cn(STATS_CARD, "flex min-w-0 flex-col")}>
-      <div className="border-b border-line/80 px-4 py-3">
-        <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
-          <h3 className={SECTION_TITLE}>Query reference</h3>
-          <span className="font-mono text-[10px] uppercase tracking-[0.14em] text-cream-faint">
-            Click a query to copy
-          </span>
-        </div>
-        <p className="mt-1.5 text-[11.5px] leading-relaxed text-cream-faint">
+    <Modal
+      open
+      onClose={onClose}
+      labelledBy="query-reference-title"
+      describedBy="query-reference-description"
+      className="max-w-[840px]"
+    >
+      <ModalHeader
+        eyebrow="Filters"
+        title="Query reference"
+        titleId="query-reference-title"
+        description="Click a query to copy it, or run it in Monitor with Try."
+        descriptionId="query-reference-description"
+        closeLabel="Close query reference"
+        onClose={onClose}
+      />
+
+      <div className="flex max-h-[min(70vh,640px)] flex-col gap-3 overflow-y-auto px-5 pb-5 sm:px-6 sm:pb-6">
+        <p className="rounded-lg border border-line/70 bg-surface-2/35 px-3 py-2.5 text-[11.5px] leading-relaxed text-cream-faint">
           Space-separated terms are ANDed; combine them with <CodeTag>AND</CodeTag>,{" "}
           <CodeTag>OR</CodeTag>, and <CodeTag>NOT</CodeTag> (or a leading <CodeTag>-</CodeTag>), and
           group with parentheses. Quote text with <CodeTag>&quot;…&quot;</CodeTag> or use{" "}
@@ -186,48 +200,48 @@ export function QueryReferenceCard({
           <CodeTag>mb</CodeTag> units. Content views are Strings, JSON, and Hex — search them with{" "}
           <CodeTag>strings:</CodeTag>, <CodeTag>json:</CodeTag>, and <CodeTag>hex:</CodeTag>.
         </p>
-      </div>
 
-      <div className="grid gap-3 p-3 sm:grid-cols-2">
-        {QUERY_SNIPPETS.map((snippet) => (
-          <div
-            key={snippet.title}
-            className="flex min-w-0 flex-col gap-1.5 rounded-md border border-line/70 bg-surface-2/35 p-2.5"
-          >
-            <div className="flex items-start justify-between gap-2">
-              <h4 className="min-w-0 text-[12px] font-medium leading-snug text-cream">
-                {snippet.title}
-              </h4>
-              <Button
-                variant="outline"
-                size="xs"
-                icon={<Play className="size-3" aria-hidden="true" />}
-                onClick={() => onTry(snippet.query)}
-                aria-label={`Try ${snippet.query} in Monitor`}
-                title="Run this query in Monitor"
-              >
-                Try
-              </Button>
-            </div>
-
-            <button
-              type="button"
-              onClick={() => onCopyQuery(snippet.query)}
-              title="Copy query"
-              aria-label={`Copy query ${snippet.query}`}
-              className="group flex w-full min-w-0 items-start justify-between gap-2 rounded-md border border-line bg-ink/55 px-2 py-1.5 text-left font-mono text-[11px] leading-relaxed text-cheese-soft outline-none transition-colors hover:border-cheese/40 hover:bg-ink/80 focus-visible:ring-2 focus-visible:ring-cheese/50"
+        <div className="grid gap-3 sm:grid-cols-2">
+          {QUERY_SNIPPETS.map((snippet) => (
+            <div
+              key={snippet.title}
+              className="flex min-w-0 flex-col gap-1.5 rounded-lg border border-line/70 bg-surface-2/35 p-3"
             >
-              <span className="min-w-0 break-words whitespace-pre-wrap">{snippet.query}</span>
-              <Copy
-                className="mt-0.5 size-3 shrink-0 text-cream-faint transition-colors group-hover:text-cheese-soft"
-                aria-hidden="true"
-              />
-            </button>
+              <div className="flex items-start justify-between gap-2">
+                <h4 className="min-w-0 text-[12px] font-medium leading-snug text-cream">
+                  {snippet.title}
+                </h4>
+                <Button
+                  variant="outline"
+                  size="xs"
+                  icon={<Play className="size-3" aria-hidden="true" />}
+                  onClick={() => onTry(snippet.query)}
+                  aria-label={`Try ${snippet.query} in Monitor`}
+                  title="Run this query in Monitor"
+                >
+                  Try
+                </Button>
+              </div>
 
-            <p className="text-[11px] leading-snug text-cream-faint">{snippet.description}</p>
-          </div>
-        ))}
+              <button
+                type="button"
+                onClick={() => onCopyQuery(snippet.query)}
+                title="Copy query"
+                aria-label={`Copy query ${snippet.query}`}
+                className="group flex w-full min-w-0 items-start justify-between gap-2 rounded-md border border-line bg-ink/55 px-2 py-1.5 text-left font-mono text-[11px] leading-relaxed text-cheese-soft outline-none transition-colors hover:border-cheese/40 hover:bg-ink/80 focus-visible:ring-2 focus-visible:ring-cheese/50"
+              >
+                <span className="min-w-0 break-words whitespace-pre-wrap">{snippet.query}</span>
+                <Copy
+                  className="mt-0.5 size-3 shrink-0 text-cream-faint transition-colors group-hover:text-cheese-soft"
+                  aria-hidden="true"
+                />
+              </button>
+
+              <p className="text-[11px] leading-snug text-cream-faint">{snippet.description}</p>
+            </div>
+          ))}
+        </div>
       </div>
-    </section>
+    </Modal>
   );
 }

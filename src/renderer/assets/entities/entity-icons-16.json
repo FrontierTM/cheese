@@ -1,0 +1,522 @@
+{
+  "entities": {
+    "height": 176,
+    "width": 240,
+    "columns": 15,
+    "rows": 11,
+    "row_1": [
+      {
+        "entity": "minecraft:acacia_boat"
+      },
+      {
+        "entity": "minecraft:acacia_chest_boat"
+      },
+      {
+        "entity": "minecraft:allay"
+      },
+      {
+        "entity": "minecraft:area_effect_cloud"
+      },
+      {
+        "entity": "minecraft:armadillo"
+      },
+      {
+        "entity": "minecraft:armor_stand"
+      },
+      {
+        "entity": "minecraft:arrow"
+      },
+      {
+        "entity": "minecraft:axolotl"
+      },
+      {
+        "entity": "minecraft:bamboo_chest_raft"
+      },
+      {
+        "entity": "minecraft:bamboo_raft"
+      },
+      {
+        "entity": "minecraft:bat"
+      },
+      {
+        "entity": "minecraft:bee"
+      },
+      {
+        "entity": "minecraft:birch_boat"
+      },
+      {
+        "entity": "minecraft:birch_chest_boat"
+      },
+      {
+        "entity": "minecraft:blaze"
+      }
+    ],
+    "row_2": [
+      {
+        "entity": "minecraft:block_display"
+      },
+      {
+        "entity": "minecraft:boat"
+      },
+      {
+        "entity": "minecraft:bogged"
+      },
+      {
+        "entity": "minecraft:breeze"
+      },
+      {
+        "entity": "minecraft:breeze_wind_charge"
+      },
+      {
+        "entity": "minecraft:camel"
+      },
+      {
+        "entity": "minecraft:camel_husk"
+      },
+      {
+        "entity": "minecraft:cat"
+      },
+      {
+        "entity": "minecraft:cave_spider"
+      },
+      {
+        "entity": "minecraft:cherry_boat"
+      },
+      {
+        "entity": "minecraft:cherry_chest_boat"
+      },
+      {
+        "entity": "minecraft:chest_boat"
+      },
+      {
+        "entity": "minecraft:chest_minecart"
+      },
+      {
+        "entity": "minecraft:chicken"
+      },
+      {
+        "entity": "minecraft:cod"
+      }
+    ],
+    "row_3": [
+      {
+        "entity": "minecraft:command_block_minecart"
+      },
+      {
+        "entity": "minecraft:copper_golem"
+      },
+      {
+        "entity": "minecraft:cow"
+      },
+      {
+        "entity": "minecraft:creaking"
+      },
+      {
+        "entity": "minecraft:creeper"
+      },
+      {
+        "entity": "minecraft:dark_oak_boat"
+      },
+      {
+        "entity": "minecraft:dark_oak_chest_boat"
+      },
+      {
+        "entity": "minecraft:dolphin"
+      },
+      {
+        "entity": "minecraft:donkey"
+      },
+      {
+        "entity": "minecraft:dragon_fireball"
+      },
+      {
+        "entity": "minecraft:drowned"
+      },
+      {
+        "entity": "minecraft:egg"
+      },
+      {
+        "entity": "minecraft:elder_guardian"
+      },
+      {
+        "entity": "minecraft:end_crystal"
+      },
+      {
+        "entity": "minecraft:ender_dragon"
+      }
+    ],
+    "row_4": [
+      {
+        "entity": "minecraft:ender_pearl"
+      },
+      {
+        "entity": "minecraft:enderman"
+      },
+      {
+        "entity": "minecraft:endermite"
+      },
+      {
+        "entity": "minecraft:evoker"
+      },
+      {
+        "entity": "minecraft:evoker_fangs"
+      },
+      {
+        "entity": "minecraft:experience_bottle"
+      },
+      {
+        "entity": "minecraft:experience_orb"
+      },
+      {
+        "entity": "minecraft:eye_of_ender"
+      },
+      {
+        "entity": "minecraft:falling_block"
+      },
+      {
+        "entity": "minecraft:fireball"
+      },
+      {
+        "entity": "minecraft:firework_rocket"
+      },
+      {
+        "entity": "minecraft:fishing_bobber"
+      },
+      {
+        "entity": "minecraft:fox"
+      },
+      {
+        "entity": "minecraft:frog"
+      },
+      {
+        "entity": "minecraft:frostbite"
+      }
+    ],
+    "row_5": [
+      {
+        "entity": "minecraft:furnace_minecart"
+      },
+      {
+        "entity": "minecraft:ghast"
+      },
+      {
+        "entity": "minecraft:giant"
+      },
+      {
+        "entity": "minecraft:glow_item_frame"
+      },
+      {
+        "entity": "minecraft:glow_squid"
+      },
+      {
+        "entity": "minecraft:goat"
+      },
+      {
+        "entity": "minecraft:guardian"
+      },
+      {
+        "entity": "minecraft:happy_ghast"
+      },
+      {
+        "entity": "minecraft:hoglin"
+      },
+      {
+        "entity": "minecraft:hopper_minecart"
+      },
+      {
+        "entity": "minecraft:horse"
+      },
+      {
+        "entity": "minecraft:husk"
+      },
+      {
+        "entity": "minecraft:illusioner"
+      },
+      {
+        "entity": "minecraft:interaction"
+      },
+      {
+        "entity": "minecraft:iron_golem"
+      }
+    ],
+    "row_6": [
+      {
+        "entity": "minecraft:item"
+      },
+      {
+        "entity": "minecraft:item_display"
+      },
+      {
+        "entity": "minecraft:item_frame"
+      },
+      {
+        "entity": "minecraft:jungle_boat"
+      },
+      {
+        "entity": "minecraft:jungle_chest_boat"
+      },
+      {
+        "entity": "minecraft:leash_knot"
+      },
+      {
+        "entity": "minecraft:lightning_bolt"
+      },
+      {
+        "entity": "minecraft:lingering_potion"
+      },
+      {
+        "entity": "minecraft:llama"
+      },
+      {
+        "entity": "minecraft:llama_spit"
+      },
+      {
+        "entity": "minecraft:magma_cube"
+      },
+      {
+        "entity": "minecraft:mangrove_boat"
+      },
+      {
+        "entity": "minecraft:mangrove_chest_boat"
+      },
+      {
+        "entity": "minecraft:mannequin"
+      },
+      {
+        "entity": "minecraft:marker"
+      }
+    ],
+    "row_7": [
+      {
+        "entity": "minecraft:minecart"
+      },
+      {
+        "entity": "minecraft:mob"
+      },
+      {
+        "entity": "minecraft:monster"
+      },
+      {
+        "entity": "minecraft:mooshroom"
+      },
+      {
+        "entity": "minecraft:mule"
+      },
+      {
+        "entity": "minecraft:nautilus"
+      },
+      {
+        "entity": "minecraft:oak_boat"
+      },
+      {
+        "entity": "minecraft:oak_chest_boat"
+      },
+      {
+        "entity": "minecraft:ocelot"
+      },
+      {
+        "entity": "minecraft:ominous_item_spawner"
+      },
+      {
+        "entity": "minecraft:painting"
+      },
+      {
+        "entity": "minecraft:pale_oak_boat"
+      },
+      {
+        "entity": "minecraft:pale_oak_chest_boat"
+      },
+      {
+        "entity": "minecraft:panda"
+      },
+      {
+        "entity": "minecraft:parched"
+      }
+    ],
+    "row_8": [
+      {
+        "entity": "minecraft:parrot"
+      },
+      {
+        "entity": "minecraft:phantom"
+      },
+      {
+        "entity": "minecraft:pig"
+      },
+      {
+        "entity": "minecraft:piglin"
+      },
+      {
+        "entity": "minecraft:piglin_brute"
+      },
+      {
+        "entity": "minecraft:pillager"
+      },
+      {
+        "entity": "minecraft:player"
+      },
+      {
+        "entity": "minecraft:polar_bear"
+      },
+      {
+        "entity": "minecraft:potion"
+      },
+      {
+        "entity": "minecraft:pufferfish"
+      },
+      {
+        "entity": "minecraft:rabbit"
+      },
+      {
+        "entity": "minecraft:ravager"
+      },
+      {
+        "entity": "minecraft:salmon"
+      },
+      {
+        "entity": "minecraft:sheep"
+      },
+      {
+        "entity": "minecraft:shulker"
+      }
+    ],
+    "row_9": [
+      {
+        "entity": "minecraft:shulker_bullet"
+      },
+      {
+        "entity": "minecraft:silverfish"
+      },
+      {
+        "entity": "minecraft:skeleton"
+      },
+      {
+        "entity": "minecraft:skeleton_horse"
+      },
+      {
+        "entity": "minecraft:slime"
+      },
+      {
+        "entity": "minecraft:small_fireball"
+      },
+      {
+        "entity": "minecraft:sniffer"
+      },
+      {
+        "entity": "minecraft:snow_golem"
+      },
+      {
+        "entity": "minecraft:snowball"
+      },
+      {
+        "entity": "minecraft:spawner_minecart"
+      },
+      {
+        "entity": "minecraft:spectral_arrow"
+      },
+      {
+        "entity": "minecraft:spider"
+      },
+      {
+        "entity": "minecraft:splash_potion"
+      },
+      {
+        "entity": "minecraft:spruce_boat"
+      },
+      {
+        "entity": "minecraft:spruce_chest_boat"
+      }
+    ],
+    "row_10": [
+      {
+        "entity": "minecraft:squid"
+      },
+      {
+        "entity": "minecraft:stray"
+      },
+      {
+        "entity": "minecraft:strider"
+      },
+      {
+        "entity": "minecraft:sulfur_cube"
+      },
+      {
+        "entity": "minecraft:tadpole"
+      },
+      {
+        "entity": "minecraft:text_display"
+      },
+      {
+        "entity": "minecraft:tnt"
+      },
+      {
+        "entity": "minecraft:tnt_minecart"
+      },
+      {
+        "entity": "minecraft:trader_llama"
+      },
+      {
+        "entity": "minecraft:trident"
+      },
+      {
+        "entity": "minecraft:tropical_fish"
+      },
+      {
+        "entity": "minecraft:turtle"
+      },
+      {
+        "entity": "minecraft:vex"
+      },
+      {
+        "entity": "minecraft:villager"
+      },
+      {
+        "entity": "minecraft:vindicator"
+      }
+    ],
+    "row_11": [
+      {
+        "entity": "minecraft:wandering_trader"
+      },
+      {
+        "entity": "minecraft:warden"
+      },
+      {
+        "entity": "minecraft:wind_charge"
+      },
+      {
+        "entity": "minecraft:witch"
+      },
+      {
+        "entity": "minecraft:wither"
+      },
+      {
+        "entity": "minecraft:wither_skeleton"
+      },
+      {
+        "entity": "minecraft:wither_skull"
+      },
+      {
+        "entity": "minecraft:wolf"
+      },
+      {
+        "entity": "minecraft:zoglin"
+      },
+      {
+        "entity": "minecraft:zombie"
+      },
+      {
+        "entity": "minecraft:zombie_horse"
+      },
+      {
+        "entity": "minecraft:zombie_nautilus"
+      },
+      {
+        "entity": "minecraft:zombie_villager"
+      },
+      {
+        "entity": "minecraft:zombified_piglin"
+      }
+    ]
+  }
+}

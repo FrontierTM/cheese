@@ -1,8 +1,5 @@
 import { readFile, stat } from "node:fs/promises";
-import {
-  type CaptureImportFormat,
-  MAX_CAPTURE_IMPORT_FILE_BYTES,
-} from "@shared/contracts/captureFiles";
+import type { CaptureImportFormat } from "@shared/contracts/captureFiles";
 import type { ActionResult } from "@shared/contracts/models";
 import { fail, ok } from "@/main/actionResult";
 import {
@@ -27,7 +24,7 @@ function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
-/** Read a selected capture/replay file, enforcing the import size limit. */
+/** Read a selected capture/replay file. */
 export async function readCaptureImportFile(path: string): Promise<ActionResult<Buffer>> {
   try {
     const info = await stat(path);
@@ -37,13 +34,6 @@ export async function readCaptureImportFile(path: string): Promise<ActionResult<
         "Could not read capture file",
         "The selected path is not a file.",
         "Choose a .cheese capture or .mcpr replay exported from Cheese.",
-      );
-    }
-    if (!Number.isFinite(info.size) || info.size > MAX_CAPTURE_IMPORT_FILE_BYTES) {
-      return fail(
-        "capture_too_large",
-        "Capture file is too large",
-        "Cheese can import capture files up to 512 MiB.",
       );
     }
     return ok(await readFile(path));

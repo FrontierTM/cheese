@@ -2,6 +2,7 @@ import type {ElectrobunConfig} from "electrobun";
 import packageJson from "./package.json";
 
 const isDev = process.env.ELECTROBUN_BUILD_ENV === "dev";
+const isWindows = process.platform === "win32";
 
 export default {
     app: {
@@ -18,10 +19,16 @@ export default {
             sourcemap: isDev ? "inline" : false,
         },
         copy: {
+            ...(isWindows
+                ? { "native/win-x64/cheese-window-helper.dll": "native/cheese-window-helper.dll" }
+                : {}),
             "dist/index.html": "views/renderer/index.html",
             "dist/assets": "views/renderer/assets",
         },
-        watchIgnore: ["dist/**"],
+        scripts: {
+            preBuild: "scripts/build-window-helper.ts",
+        },
+        watchIgnore: ["dist/**", "native/win-x64/**"],
         win: {
             bundleCEF: false,
             icon: "assets/branding/icon.ico",

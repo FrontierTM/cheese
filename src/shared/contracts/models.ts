@@ -146,6 +146,45 @@ export interface PacketCodecSummary {
   error?: string;
 }
 
+/** One entity spawned by a play-state packet. */
+export interface PacketEntitySpawn {
+  /** Entity key scoped to one session: `e:<numeric entity id>`. */
+  key: string;
+  /** Canonical entity type identifier (for example `zombie` or `experience_orb`). */
+  type: string;
+  /** Lowercase player UUID when the spawned entity belongs to a player. */
+  uuid?: string;
+}
+
+/** Player profile skin details received from a player-info or 1.7 spawn packet. */
+export interface PacketPlayerSkin {
+  /** Lowercase player UUID. */
+  uuid: string;
+  /** Player profile name when present in the packet. */
+  name?: string;
+  /** HTTPS skin texture URL from the profile's `textures` property. */
+  skinUrl?: string;
+  /** HTTPS cape texture URL from the profile's `textures` property. */
+  capeUrl?: string;
+  /** True when the skin uses the slim (Alex) model. */
+  slim?: boolean;
+  /** Game mode reported by legacy player-info add-player entries. */
+  gamemode?: string;
+  /** Latency reported by player-info entries, when present. */
+  ping?: number;
+}
+
+/** Entity spawn/removal facts extracted from one captured packet. */
+export interface PacketEntityInfo {
+  spawns?: PacketEntitySpawn[];
+  /** Entity keys removed by this packet. */
+  removals?: string[];
+  /** Resets live entity tracking for the session (respawn / dimension change). */
+  reset?: boolean;
+  /** Player profile/skin updates carried by this packet. */
+  playerSkins?: PacketPlayerSkin[];
+}
+
 export interface PacketSummary {
   id: number;
   sessionId: number;
@@ -160,6 +199,8 @@ export interface PacketSummary {
   codec?: PacketCodecSummary;
   /** True wire origin: relayed unchanged, or generated/rewritten by Cheese. */
   provenance: PacketProvenance;
+  /** Entity spawn/removal events derived from decoded play-state packets. */
+  entities?: PacketEntityInfo;
   /**
    * Set to "invalid" when the base packet decoder failed (unknown packet id,
    * malformed body, or trailing bytes). Normally decoded packets omit this.

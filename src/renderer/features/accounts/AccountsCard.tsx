@@ -60,20 +60,20 @@ export function AccountsCard() {
         description="The identity Cheese presents to the target server."
       />
 
-      <div className="flex-1 px-5 pb-5 sm:px-6 sm:pb-6">
+      <div className="flex-1 px-5 pb-4">
         {accounts.length === 0 ? (
           <div
             role="status"
-            className="flex flex-col items-center rounded-xl border border-dashed border-line-strong/70 bg-surface-2/25 px-4 py-6 text-center"
+            className="flex flex-col items-center rounded-xl border border-dashed border-line-strong/70 bg-surface-2/25 px-4 py-4 text-center"
           >
             <span
-              className="inline-flex size-10 items-center justify-center rounded-xl border border-line bg-surface-2 text-cream-faint"
+              className="inline-flex size-9 items-center justify-center rounded-xl border border-line bg-surface-2 text-cream-faint"
               aria-hidden="true"
             >
-              <UserRound className="size-[18px]" />
+              <UserRound className="size-4" />
             </span>
-            <p className="mt-3 text-[13px] font-medium text-cream">No accounts yet.</p>
-            <p className="mt-1 max-w-[270px] text-[12px] leading-relaxed text-cream-dim">
+            <p className="mt-2 text-[12.5px] font-medium text-cream">No accounts yet.</p>
+            <p className="mt-1 max-w-[270px] text-[11.5px] leading-relaxed text-cream-dim">
               Add an offline username or sign in with Microsoft to choose how servers see you.
             </p>
           </div>
@@ -81,7 +81,7 @@ export function AccountsCard() {
           <div
             role="radiogroup"
             aria-label="Accounts"
-            className="-mr-1 max-h-[min(420px,46vh)] space-y-2 overflow-y-auto pr-1"
+            className="-mr-1 max-h-[min(300px,36vh)] space-y-1.5 overflow-y-auto pr-1"
           >
             {accounts.map((account, index) => (
               <AccountRow
@@ -103,12 +103,13 @@ export function AccountsCard() {
         )}
       </div>
 
-      <div className="border-t border-line/70 px-5 pb-5 pt-4 sm:px-6 sm:pb-6">
+      <div className="border-t border-line/70 px-5 pb-4 pt-3">
         <Button
           variant="outline"
-          icon={<Plus className="size-4" aria-hidden="true" />}
+          size="sm"
+          icon={<Plus className="size-3.5" aria-hidden="true" />}
           onClick={() => setAddAccountOpen(true)}
-          className="h-10 w-full border-dashed bg-transparent hover:bg-white/[0.03]"
+          className="h-9 w-full border-dashed bg-transparent text-[12.5px] hover:bg-white/[0.03]"
         >
           Add New Account
         </Button>
@@ -169,13 +170,13 @@ function AccountRow({
         tabIndex={tabIndex}
         onClick={onSelect}
         onKeyDown={onKeyDown}
-        className="flex min-w-0 flex-1 items-center gap-3 rounded-xl py-2 pl-3.5 pr-1 text-left outline-none focus-visible:ring-2 focus-visible:ring-cheese/55"
+        className="flex min-w-0 flex-1 items-center gap-2.5 rounded-xl py-1.5 pl-3 pr-1 text-left outline-none focus-visible:ring-2 focus-visible:ring-cheese/55"
       >
         <AccountAvatar
           mode={account.mode}
           username={account.username}
           uuid={account.uuid}
-          size={40}
+          size={36}
           className={cn(selected && "border-cheese/35")}
         />
         <span className="min-w-0 flex-1">
@@ -188,7 +189,7 @@ function AccountRow({
           >
             {displayName}
           </span>
-          <span className="mt-1.5 flex items-center gap-2">
+          <span className="mt-1 flex items-center gap-2">
             <ModeBadge mode={account.mode} />
             {selected ? (
               <span className="inline-flex items-center gap-1 text-[10.5px] font-medium text-cheese-soft">

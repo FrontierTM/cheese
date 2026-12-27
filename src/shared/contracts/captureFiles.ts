@@ -10,11 +10,6 @@ export const CAPTURE_GENERATOR = "Cheese 0.1.0";
 /** ReplayMod metadata file format version written by Cheese. */
 export const MCPR_FILE_FORMAT_VERSION = 14;
 
-/** Import limits matching the live capture ring (10,000 packets / 64 MiB payloads). */
-export const MAX_CAPTURE_IMPORT_PACKETS = 10_000;
-export const MAX_CAPTURE_IMPORT_RAW_BYTES = 64 * 1024 * 1024;
-export const MAX_CAPTURE_IMPORT_FILE_BYTES = 512 * 1024 * 1024;
-export const MAX_CAPTURE_IMPORT_UNCOMPRESSED_BYTES = 512 * 1024 * 1024;
 /** Defensive cap for one capture chunk's uncompressed payload. */
 export const MAX_CAPTURE_CHUNK_UNCOMPRESSED_BYTES = 16 * 1024 * 1024;
 

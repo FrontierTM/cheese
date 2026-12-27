@@ -137,6 +137,93 @@ describe("AccountService Microsoft device-code flow", () => {
     expect(account.authKey).toBe(code.flowId);
   });
 
+  test("allows one offline and one Microsoft account with the same username", async () => {
+    const factory: MicrosoftAuthFactory = (_flowId, _cacheDir, onCode) => ({
+      getMinecraftJavaToken(options) {
+        if (options.fetchCertificates) {
+          return Promise.resolve({ token: "t", profile: PROFILE });
+        }
+        onCode({
+          userCode: "CODE",
+          verificationUri: "https://microsoft.com/devicelogin",
+          expiresInSeconds: 900,
+        });
+        return Promise.resolve({ token: "t", profile: PROFILE });
+      },
+    });
+
+    const { service, store } = setup(factory);
+    const offline = service.addOffline("Notch");
+    const flow = await service.startMicrosoftSignIn();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    const microsoft = service.saveMicrosoftAccount(flow.flowId);
+
+    expect(microsoft.mode).toBe("microsoft");
+    expect(microsoft.username).toBe("Notch");
+    expect(service.list().map((account) => `${account.mode}:${account.username}`)).toEqual([
+      `offline:${offline.username}`,
+      `microsoft:${microsoft.username}`,
+    ]);
+    // Duplicate usernames within the same mode are still rejected.
+    expect(() => service.addOffline("notch")).toThrow("offline account");
+
+    store.add({
+      id: "offline-extra",
+      mode: "offline",
+      username: "SharedName",
+      uuid: "33333333-4444-4555-8666-777777777777",
+      createdAt: 1,
+    });
+    expect(() =>
+      store.add({
+        id: "microsoft-extra",
+        mode: "microsoft",
+        username: "sharedname",
+        uuid: "44444444-5555-4666-8777-888888888888",
+        authKey: "flow-extra",
+        createdAt: 2,
+      }),
+    ).not.toThrow();
+    expect(() =>
+      store.add({
+        id: "offline-extra-2",
+        mode: "offline",
+        username: "SHAREDNAME",
+        uuid: "55555555-6666-4777-8888-999999999999",
+        createdAt: 3,
+      }),
+    ).toThrow("offline account");
+  });
+
+  test("rejects a second Microsoft account with the same username", async () => {
+    let profile = PROFILE;
+    const factory: MicrosoftAuthFactory = (_flowId, _cacheDir, onCode) => ({
+      getMinecraftJavaToken(options) {
+        if (options.fetchCertificates) {
+          return Promise.resolve({ token: "t", profile });
+        }
+        onCode({
+          userCode: "CODE",
+          verificationUri: "https://microsoft.com/devicelogin",
+          expiresInSeconds: 900,
+        });
+        return Promise.resolve({ token: "t", profile });
+      },
+    });
+
+    const { service } = setup(factory);
+    const first = await service.startMicrosoftSignIn();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    service.saveMicrosoftAccount(first.flowId);
+
+    profile = { id: "11111111111111111111111111111111", name: "Notch" };
+    const second = await service.startMicrosoftSignIn();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(() => service.saveMicrosoftAccount(second.flowId)).toThrow(
+      "Microsoft account with this username already exists",
+    );
+  });
+
   test("rejects a duplicate Microsoft profile", async () => {
     const factory: MicrosoftAuthFactory = (_flowId, _cacheDir, onCode) => ({
       getMinecraftJavaToken(options) {

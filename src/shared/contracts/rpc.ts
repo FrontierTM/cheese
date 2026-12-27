@@ -311,6 +311,17 @@ export type BunRequests = {
     params: { action: import("./models").WindowControlAction };
     response: { maximized: boolean };
   };
+  setTitleBarMaxOverlay: {
+    params: {
+      rect: {
+        top: number;
+        right: number;
+        width: number;
+        height: number;
+      } | null;
+    };
+    response: { ok: boolean };
+  };
 };
 
 export type BunMessages = {
@@ -337,6 +348,7 @@ export type BunMessages = {
   filterConfigReloaded: FilterFileSnapshot & { reloadedAt: number };
   filterConfigReloadError: { message: string; timestamp: number };
   logError: { message: string; timestamp: number };
+  titleBarOverlay: { hovered: boolean; pressed: boolean };
 };
 
 export type WebviewMessages = Record<string, never>;

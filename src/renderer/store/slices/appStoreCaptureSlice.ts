@@ -60,7 +60,7 @@ export function createCaptureSlice({
       if (result.ok) {
         const detail = result.data.detail;
         if (detail === null) {
-          // The packet vanished (deleted or evicted) before it could be read.
+          // The packet vanished (deleted or cleared) before it could be read.
           set((current) => {
             const detailLoads = { ...current.detailLoads };
             delete detailLoads[id];

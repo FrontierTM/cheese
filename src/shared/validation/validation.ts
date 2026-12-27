@@ -75,14 +75,21 @@ export function normalizeUuid(value: string): string {
   return value.trim().toLowerCase();
 }
 
+/**
+ * Usernames are unique per account mode: an offline account and a Microsoft
+ * account may share the same username, but duplicates within one mode are
+ * rejected case-insensitively.
+ */
 export function findDuplicateUsername(
   accounts: readonly Account[],
   username: string,
+  mode: Account["mode"],
   exceptId?: string,
 ): Account | undefined {
   const needle = username.trim().toLowerCase();
   return accounts.find(
-    (account) => account.id !== exceptId && account.username.toLowerCase() === needle,
+    (account) =>
+      account.id !== exceptId && account.mode === mode && account.username.toLowerCase() === needle,
   );
 }
 
@@ -94,8 +101,8 @@ export function validateOfflineUsername(
   if (!isValidUsername(value)) {
     return "Use 3–30 letters, numbers or underscores.";
   }
-  if (findDuplicateUsername(accounts, value)) {
-    return "An account with this username already exists.";
+  if (findDuplicateUsername(accounts, value, "offline")) {
+    return "An offline account with this username already exists.";
   }
   return undefined;
 }

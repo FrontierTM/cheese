@@ -23,6 +23,7 @@
     "brand:build": "bun run scripts/build-brand-assets.ts"
   },
   "dependencies": {
+    "@daidr/minecraft-skin-renderer": "^0.3.3",
     "@floating-ui/react": "^0.27.20",
     "@fontsource-variable/geist": "^6.0.1",
     "@fontsource-variable/geist-mono": "^6.0.1",

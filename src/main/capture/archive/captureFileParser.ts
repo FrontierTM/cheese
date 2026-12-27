@@ -3,10 +3,6 @@ import { inflateRaw } from "node:zlib";
 import {
   CAPTURE_ARCHIVE_FORMAT,
   MAX_CAPTURE_CHUNK_UNCOMPRESSED_BYTES,
-  MAX_CAPTURE_IMPORT_FILE_BYTES,
-  MAX_CAPTURE_IMPORT_PACKETS,
-  MAX_CAPTURE_IMPORT_RAW_BYTES,
-  MAX_CAPTURE_IMPORT_UNCOMPRESSED_BYTES,
 } from "@shared/contracts/captureFiles";
 import { decodeCaptureData } from "./captureFileCodec";
 import {
@@ -70,7 +66,7 @@ function parseChunkRecords(rawChunk: Buffer): CaptureArchivePacket[] {
       throw new CaptureFileError("Capture record payload is truncated.");
     const rawLength = rawChunk.readUInt32BE(cursor);
     cursor += 4;
-    if (rawLength > MAX_CAPTURE_IMPORT_RAW_BYTES || cursor + rawLength > rawChunk.length) {
+    if (cursor + rawLength > rawChunk.length) {
       throw new CaptureFileError("Capture record payload is invalid.");
     }
     const raw =
@@ -112,12 +108,6 @@ function parseChunkRecords(rawChunk: Buffer): CaptureArchivePacket[] {
  * `complete: false` instead of hiding partial recovery.
  */
 export async function parseCaptureFile(data: Buffer): Promise<ParsedCaptureFile> {
-  if (data.length > MAX_CAPTURE_IMPORT_FILE_BYTES) {
-    throw new CaptureFileError(
-      "Capture file is too large to import (limit 512 MiB).",
-      "capture_too_large",
-    );
-  }
   if (data.length < HEADER_PREFIX_BYTES || !data.subarray(0, 8).equals(CAPTURE_FILE_MAGIC)) {
     throw new CaptureFileError("This is not a Cheese capture file (missing CHSCAP01 header).");
   }
@@ -150,7 +140,6 @@ export async function parseCaptureFile(data: Buffer): Promise<ParsedCaptureFile>
   let chunksRead = 0;
   let stoppedEarly = false;
   let totalUncompressed = 0;
-  let totalRawBytes = 0;
 
   while (chunksRead < header.chunkCount) {
     const remaining = data.length - cursor;
@@ -176,7 +165,6 @@ export async function parseCaptureFile(data: Buffer): Promise<ParsedCaptureFile>
     const payloadStart = cursor + CHUNK_HEADER_BYTES;
     if (
       rawLength > MAX_CAPTURE_CHUNK_UNCOMPRESSED_BYTES ||
-      compressedLength > MAX_CAPTURE_IMPORT_FILE_BYTES ||
       payloadStart + compressedLength > data.length
     ) {
       stoppedEarly = true;
@@ -185,12 +173,6 @@ export async function parseCaptureFile(data: Buffer): Promise<ParsedCaptureFile>
         `Capture chunk ${chunksRead + 1} is truncated or too large; recovered ${packets.length} of ${header.packetCount} packets before it.`,
       );
       break;
-    }
-    if (totalUncompressed + rawLength > MAX_CAPTURE_IMPORT_UNCOMPRESSED_BYTES) {
-      throw new CaptureFileError(
-        "Capture expands beyond the 512 MiB import limit.",
-        "capture_too_large",
-      );
     }
     const compressed = data.subarray(payloadStart, payloadStart + compressedLength);
     let rawChunk: Buffer;
@@ -226,19 +208,6 @@ export async function parseCaptureFile(data: Buffer): Promise<ParsedCaptureFile>
       break;
     }
     for (const record of records) {
-      if (packets.length >= MAX_CAPTURE_IMPORT_PACKETS) {
-        throw new CaptureFileError(
-          `Capture contains more than ${MAX_CAPTURE_IMPORT_PACKETS.toLocaleString()} packets, the Cheese workbench limit.`,
-          "capture_too_large",
-        );
-      }
-      totalRawBytes += record.raw.length;
-      if (totalRawBytes > MAX_CAPTURE_IMPORT_RAW_BYTES) {
-        throw new CaptureFileError(
-          "Capture payloads exceed the 64 MiB import limit.",
-          "capture_too_large",
-        );
-      }
       packets.push(record);
     }
     totalUncompressed += rawLength;

@@ -29,8 +29,7 @@ export const FOCUS_ORDER: readonly SettingsField[] = [
 ];
 
 export const VERSION_HINT = "Matched against the client handshake when a session starts.";
-export const TARGET_HINT =
-  "Hostname, IP or host:port. Without a port, Cheese tries DNS SRV and falls back to the Port field.";
+export const TARGET_HINT = "Host, IP or host:port. Without a port, Cheese tries DNS SRV first.";
 export const FORGE_FML_HINT =
   "Overrides or adds a Forge marker on the upstream handshake. Client Forge markers and 26.4+ connection properties are preserved automatically; leave empty unless you need to override them.";
 

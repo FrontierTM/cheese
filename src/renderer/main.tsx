@@ -3,6 +3,7 @@ import "@fontsource-variable/geist";
 import "@fontsource-variable/geist-mono";
 import "./index.css";
 import { initRpc } from "@/renderer/lib/platform/rpc";
+import { setTitleBarOverlayState } from "@/renderer/lib/platform/titleBarOverlay";
 import { App } from "./App";
 import { useAppStore } from "./store/appStore";
 
@@ -22,6 +23,7 @@ initRpc({
   filterConfigReloadError: (payload) =>
     useAppStore.getState().handleFilterConfigReloadError(payload),
   logError: (payload) => useAppStore.getState().handleLogError(payload),
+  titleBarOverlay: (payload) => setTitleBarOverlayState(payload),
 });
 
 const container = document.getElementById("root");

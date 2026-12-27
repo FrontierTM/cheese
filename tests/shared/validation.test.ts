@@ -71,10 +71,23 @@ describe("shared validation", () => {
     );
   });
 
-  test("detects duplicate usernames case-insensitively", () => {
-    expect(findDuplicateUsername(accounts, "tester")?.id).toBe("offline-1");
-    expect(findDuplicateUsername(accounts, "Tester", "offline-1")).toBeUndefined();
+  test("detects duplicate usernames case-insensitively per mode", () => {
+    const microsoftTester: Account = {
+      id: "microsoft-1",
+      mode: "microsoft",
+      username: "Tester",
+      uuid: "11111111-2222-4333-8444-555555555555",
+      authKey: "flow-1",
+      createdAt: 2,
+    };
+    expect(findDuplicateUsername(accounts, "tester", "offline")?.id).toBe("offline-1");
+    expect(findDuplicateUsername(accounts, "Tester", "offline", "offline-1")).toBeUndefined();
+    expect(findDuplicateUsername(accounts, "tester", "microsoft")).toBeUndefined();
+    expect(findDuplicateUsername([...accounts, microsoftTester], "tester", "microsoft")?.id).toBe(
+      "microsoft-1",
+    );
     expect(validateOfflineUsername("tester", accounts)).toContain("already exists");
+    expect(validateOfflineUsername("tester", [microsoftTester])).toBeUndefined();
     expect(validateOfflineUsername("OtherUser", accounts)).toBeUndefined();
     expect(validateOfflineUsername("x", accounts)).toContain("3–30");
   });

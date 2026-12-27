@@ -3,6 +3,7 @@ import type { LucideIcon } from "lucide-react";
 import {
   ArrowRight,
   Braces,
+  Bug,
   ChartColumn,
   CircleStop,
   House,
@@ -27,6 +28,7 @@ const NAV_LABEL = "hidden min-[1080px]:inline";
 const VIEW_ITEMS: { view: MonitorView; label: string; icon: LucideIcon }[] = [
   { view: "packets", label: "Monitor", icon: Server },
   { view: "stats", label: "Stats", icon: ChartColumn },
+  { view: "entities", label: "Entities", icon: Bug },
   { view: "filters", label: "Filters", icon: ListFilter },
   { view: "codecs", label: "Codecs", icon: Braces },
   { view: "settings", label: "Settings", icon: Settings },

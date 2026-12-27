@@ -67,6 +67,35 @@ export function buildStatsReport(stats: CaptureStats, options: StatsReportOption
   }
   lines.push("");
 
+  const entities = stats.entities;
+  if (entities.totalSpawns > 0 || entities.metadataOnlySkipped > 0) {
+    lines.push("## Entities", "");
+    lines.push(
+      `- Spawns: ${formatCount(entities.totalSpawns)} across ${formatCount(entities.types.length)} ${entities.types.length === 1 ? "entity type" : "entity types"} · alive at end ${formatCount(entities.alive)} · peak alive ${formatCount(entities.peakAlive)} · destroyed ${formatCount(entities.destroyed)}`,
+    );
+    if (entities.unknownRemovals > 0) {
+      lines.push(
+        `- Unmatched removal events: ${formatCount(entities.unknownRemovals)} (referenced entities that were never spawned in the captured scope)`,
+      );
+    }
+    if (entities.metadataOnlySkipped > 0) {
+      lines.push(
+        `- Skipped: ${formatCount(entities.metadataOnlySkipped)} entity lifecycle ${entities.metadataOnlySkipped === 1 ? "packet was" : "packets were"} metadata-only`,
+      );
+    }
+    if (entities.types.length > 0) {
+      lines.push("");
+      lines.push("| Entity | Category | Spawned | Alive | Peak | Destroyed | Share | Survival |");
+      lines.push("|:--|:--|--:|--:|--:|--:|--:|--:|");
+      for (const entity of entities.types) {
+        lines.push(
+          `| ${escapeTableCell(entity.label)} | ${escapeTableCell(entity.category)} | ${formatCount(entity.spawned)} | ${formatCount(entity.alive)} | ${formatCount(entity.peakAlive)} | ${formatCount(entity.destroyed)} | ${formatPercent(entity.spawned, entities.totalSpawns)} | ${formatPercent(entity.alive, entity.spawned)} |`,
+        );
+      }
+    }
+    lines.push("");
+  }
+
   if (stats.states.length > 0) {
     lines.push("## Protocol states", "");
     lines.push("| State | Packets | Share | Bandwidth | Share |");

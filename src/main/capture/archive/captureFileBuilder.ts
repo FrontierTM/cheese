@@ -4,8 +4,6 @@ import {
   CAPTURE_ARCHIVE_FORMAT,
   CAPTURE_GENERATOR,
   MAX_CAPTURE_CHUNK_UNCOMPRESSED_BYTES,
-  MAX_CAPTURE_IMPORT_PACKETS,
-  MAX_CAPTURE_IMPORT_RAW_BYTES,
 } from "@shared/contracts/captureFiles";
 import { encodeCaptureData } from "./captureFileCodec";
 import {
@@ -44,17 +42,10 @@ interface BuiltChunk {
  * fixed trailer, so a truncated file can recover every complete chunk.
  */
 export async function buildCaptureFile(input: BuildCaptureFileInput): Promise<Buffer> {
-  if (input.packets.length > MAX_CAPTURE_IMPORT_PACKETS) {
-    throw new CaptureFileError(
-      `Cheese can store at most ${MAX_CAPTURE_IMPORT_PACKETS.toLocaleString()} packets in one capture archive.`,
-      "capture_too_large",
-    );
-  }
   const builtChunks: BuiltChunk[] = [];
   let currentParts: Buffer[] = [];
   let currentPackets = 0;
   let currentCompressedSize = 0;
-  let totalRawBytes = 0;
 
   const flushChunk = async () => {
     if (currentPackets === 0) return;
@@ -83,13 +74,6 @@ export async function buildCaptureFile(input: BuildCaptureFileInput): Promise<Bu
       throw new CaptureFileError(
         `Packet ${packet.name} has a length mismatch while exporting.`,
         "invalid_capture_file",
-      );
-    }
-    totalRawBytes += raw.length;
-    if (totalRawBytes > MAX_CAPTURE_IMPORT_RAW_BYTES) {
-      throw new CaptureFileError(
-        "Capture payloads exceed the 64 MiB archive limit.",
-        "capture_too_large",
       );
     }
     const meta: PacketMeta = {

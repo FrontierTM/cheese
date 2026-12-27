@@ -4,7 +4,6 @@ import { join } from "node:path";
 import {
   countMcprOmissions,
   isMcprRecordablePacket,
-  MAX_CAPTURE_IMPORT_PACKETS,
   mcprOmissionReason,
   readCaptureExportInput,
   readCaptureImportInput,
@@ -1417,8 +1416,31 @@ describe("AppService capture export/import", () => {
     await service.dispose();
   });
 
-  test("keeps the capture import limit consistent with the workbench ring", () => {
-    expect(MAX_CAPTURE_IMPORT_PACKETS).toBe(10_000);
+  test("exports and re-imports captures larger than 10,000 packets", async () => {
+    const packets = Array.from({ length: 10_001 }, (_, index) =>
+      testPacket({
+        timestamp: 1_700_000_000_000 + index,
+        raw: Buffer.from([0x00]),
+        data: {},
+      }),
+    );
+    const built = await buildCaptureFile({
+      packets,
+      sessions: [
+        {
+          id: 1,
+          version: "1.20.4",
+          targetHost: "play.example.com",
+          targetPort: 25565,
+          startedAt: 1_700_000_000_000,
+        },
+      ],
+      exportedAt: "2026-12-25T00:00:00.000Z",
+    });
+    const parsed = await parseCaptureFile(built);
+    expect(parsed.complete).toBe(true);
+    expect(parsed.packets).toHaveLength(10_001);
+    expect(parsed.warnings).toEqual([]);
   });
 
   test("exports live loopback sessions with target metadata and imports the replay back", async () => {

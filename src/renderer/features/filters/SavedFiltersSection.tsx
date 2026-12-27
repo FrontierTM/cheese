@@ -1,5 +1,5 @@
 import type { FilterRule } from "@shared/contracts/models";
-import { ListFilter, Plus } from "lucide-react";
+import { Copy, Download, ListFilter, Plus, Upload } from "lucide-react";
 import { Button } from "@/renderer/components/ui/actions/Button";
 import { SECTION_TITLE, STATS_CARD } from "@/renderer/features/monitor/stats/StatsUi";
 import { formatCount } from "@/renderer/lib/text/format";
@@ -22,6 +22,9 @@ export interface SavedFiltersSectionProps {
   onExport: (rule: FilterRule) => void;
   onDelete: (rule: FilterRule) => void;
   onToggle: (rule: FilterRule, enabled: boolean) => void;
+  onImport: () => void;
+  onCopyAll: () => void;
+  onExportAll: () => void;
 }
 
 export function SavedFiltersSection({
@@ -39,6 +42,9 @@ export function SavedFiltersSection({
   onExport,
   onDelete,
   onToggle,
+  onImport,
+  onCopyAll,
+  onExportAll,
 }: SavedFiltersSectionProps) {
   return (
     <section aria-label="Saved filters" className={cn(STATS_CARD, "flex min-w-0 flex-col")}>
@@ -49,11 +55,50 @@ export function SavedFiltersSection({
             Select a filter to edit it · Apply opens its query in Monitor
           </p>
         </div>
-        {filters.length > 0 ? (
-          <span className="inline-flex h-6 shrink-0 items-center rounded-full border border-line bg-surface-2 px-2 font-mono text-[10.5px] tabular-nums text-cream-dim">
-            {formatCount(enabledCount)} of {formatCount(filters.length)} active
-          </span>
-        ) : null}
+        <div className="flex flex-wrap items-center justify-end gap-1.5">
+          {filters.length > 0 ? (
+            <span className="inline-flex h-6 shrink-0 items-center rounded-full border border-line bg-surface-2 px-2 font-mono text-[10.5px] tabular-nums text-cream-dim">
+              {formatCount(enabledCount)} of {formatCount(filters.length)} active
+            </span>
+          ) : null}
+          <Button
+            variant="outline"
+            size="xs"
+            icon={<Upload className="size-3" aria-hidden="true" />}
+            onClick={onImport}
+            title="Import filters from JSON"
+          >
+            Import
+          </Button>
+          <Button
+            variant="outline"
+            size="xs"
+            icon={<Copy className="size-3" aria-hidden="true" />}
+            disabled={filters.length === 0}
+            onClick={onCopyAll}
+            title={
+              filters.length === 0
+                ? "Save a filter before exporting"
+                : "Copy all saved filters as JSON"
+            }
+          >
+            Copy JSON
+          </Button>
+          <Button
+            variant="outline"
+            size="xs"
+            icon={<Download className="size-3" aria-hidden="true" />}
+            disabled={filters.length === 0}
+            onClick={onExportAll}
+            title={
+              filters.length === 0
+                ? "Save a filter before exporting"
+                : "Choose a location and export all saved filters as JSON"
+            }
+          >
+            Export JSON
+          </Button>
+        </div>
       </div>
 
       {filters.length === 0 ? (

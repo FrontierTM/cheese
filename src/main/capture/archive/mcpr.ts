@@ -3,10 +3,6 @@ import {
   type CaptureExportOmissions,
   countMcprOmissions,
   isMcprRecordablePacket,
-  MAX_CAPTURE_IMPORT_FILE_BYTES,
-  MAX_CAPTURE_IMPORT_PACKETS,
-  MAX_CAPTURE_IMPORT_RAW_BYTES,
-  MAX_CAPTURE_IMPORT_UNCOMPRESSED_BYTES,
   MCPR_FILE_FORMAT_VERSION,
 } from "@shared/contracts/captureFiles";
 import type { ProtocolState } from "@shared/contracts/models";
@@ -230,17 +226,11 @@ export async function buildMcprReplay(input: BuildMcprInput): Promise<BuiltMcprR
  * prefix if the recording stream ends mid-packet.
  */
 export async function parseMcprReplay(data: Buffer): Promise<ParsedMcprReplay> {
-  if (data.length > MAX_CAPTURE_IMPORT_FILE_BYTES) {
-    throw new CaptureFileError(
-      "ReplayMod file is too large to import (limit 512 MiB).",
-      "capture_too_large",
-    );
-  }
   let entries: Map<string, Buffer>;
   try {
     entries = await readZip(data, {
-      maxEntryBytes: MAX_CAPTURE_IMPORT_UNCOMPRESSED_BYTES,
-      maxTotalBytes: MAX_CAPTURE_IMPORT_UNCOMPRESSED_BYTES,
+      maxEntryBytes: Number.POSITIVE_INFINITY,
+      maxTotalBytes: Number.POSITIVE_INFINITY,
     });
   } catch (error) {
     throw new CaptureFileError(
@@ -262,7 +252,6 @@ export async function parseMcprReplay(data: Buffer): Promise<ParsedMcprReplay> {
   );
   let state: ProtocolState = fileFormatVersion >= MCPR_FILE_FORMAT_VERSION ? "login" : "play";
   let cursor = 0;
-  let totalRawBytes = 0;
 
   while (cursor < recording.length) {
     if (recording.length - cursor < 8) {
@@ -282,24 +271,11 @@ export async function parseMcprReplay(data: Buffer): Promise<ParsedMcprReplay> {
       break;
     }
     if (length === 0) continue;
-    if (length > MAX_CAPTURE_IMPORT_RAW_BYTES || cursor + length > recording.length) {
+    if (cursor + length > recording.length) {
       warnings.push(
         `Replay recording ended with an incomplete packet; recovered ${packets.length} packets.`,
       );
       break;
-    }
-    if (packets.length >= MAX_CAPTURE_IMPORT_PACKETS) {
-      throw new CaptureFileError(
-        `Replay contains more than ${MAX_CAPTURE_IMPORT_PACKETS.toLocaleString()} packets, the Cheese workbench limit.`,
-        "capture_too_large",
-      );
-    }
-    totalRawBytes += length;
-    if (totalRawBytes > MAX_CAPTURE_IMPORT_RAW_BYTES) {
-      throw new CaptureFileError(
-        "Replay payloads exceed the 64 MiB import limit.",
-        "capture_too_large",
-      );
     }
     const raw = Buffer.from(recording.subarray(cursor, cursor + length));
     cursor += length;

@@ -119,8 +119,11 @@ export class AccountService {
     if (!isValidUsername(username)) {
       throw new AccountError("invalid_username", "Use 3–30 letters, numbers or underscores.");
     }
-    if (findDuplicateUsername(this.list(), username)) {
-      throw new AccountError("duplicate_account", "An account with this username already exists.");
+    if (findDuplicateUsername(this.list(), username, "offline")) {
+      throw new AccountError(
+        "duplicate_account",
+        "An offline account with this username already exists.",
+      );
     }
 
     const account: Account = {
@@ -220,8 +223,11 @@ export class AccountService {
     ) {
       throw new AccountError("duplicate_account", "This Microsoft account has already been added.");
     }
-    if (findDuplicateUsername(existing, profile.username)) {
-      throw new AccountError("duplicate_account", "An account with this username already exists.");
+    if (findDuplicateUsername(existing, profile.username, "microsoft")) {
+      throw new AccountError(
+        "duplicate_account",
+        "A Microsoft account with this username already exists.",
+      );
     }
 
     const account: Account = {

@@ -58,7 +58,7 @@ export function StatsView() {
 
   const allStats = useMemo(() => computeCaptureStats(packets), [packets]);
 
-  // A scope whose session disappeared (capture cleared or oldest packets evicted)
+  // A scope whose session disappeared (capture cleared or packets deleted)
   // falls back to all sessions.
   const activeScope = resolveStatsScope(scope, allStats);
 
@@ -322,9 +322,9 @@ export function StatsView() {
         </div>
 
         <p className="px-1 pb-1 text-center text-[11px] leading-relaxed text-cream-faint">
-          Computed live from the in-memory capture ({formatCount(allStats.totalPackets)} packets,{" "}
-          {formatBytes(allStats.totalBytes)}) · the oldest packets are evicted after 10,000 packets
-          or 64 MiB.
+          Computed live from the full in-memory capture ({formatCount(allStats.totalPackets)}{" "}
+          packets, {formatBytes(allStats.totalBytes)}) · every packet stays available until you
+          clear the capture or close Cheese.
         </p>
       </div>
 

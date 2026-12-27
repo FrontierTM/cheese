@@ -1,33 +1,31 @@
 import type { FilterEvaluation } from "@shared/contracts/models";
-import { Copy, Download, ListFilter, Plus, TriangleAlert, Upload, X } from "lucide-react";
+import { BookOpen, Layers, ListFilter, Plus, TriangleAlert, X } from "lucide-react";
 import { Button } from "@/renderer/components/ui/actions/Button";
 import { IconButton } from "@/renderer/components/ui/actions/IconButton";
 import { PageHeader } from "@/renderer/components/ui/layout/PageHeader";
 import { formatBytes, formatCount } from "@/renderer/lib/text/format";
 
 export interface FiltersOverviewProps {
-  hasFilters: boolean;
   statsLine: string;
+  activeProfileName: string | null;
   filterEvaluation: FilterEvaluation;
   showExclusionNote: boolean;
   importReport: string[] | null;
   onNew: () => void;
-  onImport: () => void;
-  onCopyAll: () => void;
-  onExportAll: () => void;
+  onOpenProfiles: () => void;
+  onOpenQueryReference: () => void;
   onDismissImportReport: () => void;
 }
 
 export function FiltersOverview({
-  hasFilters,
   statsLine,
+  activeProfileName,
   filterEvaluation,
   showExclusionNote,
   importReport,
   onNew,
-  onImport,
-  onCopyAll,
-  onExportAll,
+  onOpenProfiles,
+  onOpenQueryReference,
   onDismissImportReport,
 }: FiltersOverviewProps) {
   return (
@@ -38,9 +36,36 @@ export function FiltersOverview({
           icon={ListFilter}
           title="Filters"
           meta={statsLine}
-          description="Saved searches, highlight colors, alerts, capture exclusions, named profiles, capture detail levels, and view-only hidden packet types for your packets."
+          description="Create and manage filter rules for highlights, alerts, and capture exclusions."
           actions={
             <>
+              <Button
+                variant="outline"
+                size="sm"
+                icon={<Layers className="size-3.5" aria-hidden="true" />}
+                onClick={onOpenProfiles}
+                title={
+                  activeProfileName
+                    ? `Manage filter profiles · active: ${activeProfileName}`
+                    : "Manage filter profiles"
+                }
+              >
+                Profiles
+                {activeProfileName ? (
+                  <span className="max-w-[110px] truncate rounded-md border border-cheese/25 bg-cheese/[0.08] px-1.5 py-0.5 font-mono text-[10px] leading-none text-cheese-soft">
+                    {activeProfileName}
+                  </span>
+                ) : null}
+              </Button>
+              <Button
+                variant="outline"
+                size="sm"
+                icon={<BookOpen className="size-3.5" aria-hidden="true" />}
+                onClick={onOpenQueryReference}
+                title="Open the query syntax reference"
+              >
+                Query reference
+              </Button>
               <Button
                 variant="primary"
                 size="sm"
@@ -48,40 +73,6 @@ export function FiltersOverview({
                 onClick={onNew}
               >
                 New filter
-              </Button>
-              <Button
-                variant="outline"
-                size="sm"
-                icon={<Upload className="size-3.5" aria-hidden="true" />}
-                onClick={onImport}
-              >
-                Import
-              </Button>
-              <Button
-                variant="outline"
-                size="sm"
-                icon={<Copy className="size-3.5" aria-hidden="true" />}
-                disabled={!hasFilters}
-                onClick={onCopyAll}
-                title={
-                  !hasFilters ? "Save a filter before exporting" : "Copy all saved filters as JSON"
-                }
-              >
-                Copy JSON
-              </Button>
-              <Button
-                variant="outline"
-                size="sm"
-                icon={<Download className="size-3.5" aria-hidden="true" />}
-                disabled={!hasFilters}
-                onClick={onExportAll}
-                title={
-                  !hasFilters
-                    ? "Save a filter before exporting"
-                    : "Choose a location and export all saved filters as JSON"
-                }
-              >
-                Export JSON
               </Button>
             </>
           }

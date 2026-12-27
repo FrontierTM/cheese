@@ -1,8 +1,12 @@
 import { Minus, X } from "lucide-react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { useDebounceCallback, useEventListener } from "usehooks-ts";
 import { CheeseMark } from "@/branding";
 import { request } from "@/renderer/lib/platform/rpc";
+import {
+  getTitleBarOverlayState,
+  subscribeTitleBarOverlay,
+} from "@/renderer/lib/platform/titleBarOverlay";
 import { cn } from "@/renderer/lib/ui/cn";
 import { useAppStore } from "@/renderer/store/appStore";
 
@@ -21,6 +25,44 @@ export function TitleBar() {
   const stage = bootStatus !== "ready" ? "Starting" : view === "monitor" ? "Monitor" : "Setup";
 
   const controlSeq = useRef(0);
+  const maxButtonRef = useRef<HTMLButtonElement | null>(null);
+  const overlay = useSyncExternalStore(subscribeTitleBarOverlay, getTitleBarOverlayState);
+
+  useEffect(() => {
+    let frame = 0;
+    const report = () => {
+      frame = 0;
+      const button = maxButtonRef.current;
+      if (!button) return;
+      const rect = button.getBoundingClientRect();
+      const viewportWidth = window.innerWidth || document.documentElement.clientWidth;
+      const next = {
+        top: rect.top,
+        right: Math.max(0, viewportWidth - rect.right),
+        width: rect.width,
+        height: rect.height,
+      };
+      void request("setTitleBarMaxOverlay", { rect: next }).catch(() => {
+        // The native title-bar helper is optional outside the Windows shell.
+      });
+    };
+    const schedule = () => {
+      if (frame) return;
+      frame = requestAnimationFrame(report);
+    };
+    schedule();
+    const button = maxButtonRef.current;
+    const observer = button ? new ResizeObserver(schedule) : null;
+    if (button && observer) observer.observe(button);
+    window.addEventListener("resize", schedule);
+    window.visualViewport?.addEventListener("resize", schedule);
+    return () => {
+      if (frame) cancelAnimationFrame(frame);
+      observer?.disconnect();
+      window.removeEventListener("resize", schedule);
+      window.visualViewport?.removeEventListener("resize", schedule);
+    };
+  }, []);
 
   const control = useCallback(async (action: WindowAction) => {
     const seq = ++controlSeq.current;
@@ -80,11 +122,19 @@ export function TitleBar() {
           <Minus className="size-[15px]" strokeWidth={1.8} aria-hidden="true" />
         </button>
         <button
+          ref={maxButtonRef}
           type="button"
           title={maximized ? "Restore" : "Maximize"}
           aria-label={maximized ? "Restore window" : "Maximize window"}
           onClick={() => void control("toggleMaximize")}
-          className={cn(TITLEBAR_BUTTON, "hover:bg-white/[0.06] hover:text-cream")}
+          className={cn(
+            TITLEBAR_BUTTON,
+            overlay.pressed
+              ? "bg-white/[0.1] text-cream"
+              : overlay.hovered
+                ? "bg-white/[0.06] text-cream"
+                : "hover:bg-white/[0.06] hover:text-cream",
+          )}
         >
           <MaximizeGlyph maximized={maximized} />
         </button>

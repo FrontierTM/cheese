@@ -1,6 +1,7 @@
 import type { PacketDirection, PacketSummary, ProtocolState } from "@shared/contracts/models";
 import { PROTOCOL_STATES, stateLabel } from "@/renderer/lib/packets/protocol";
 import { nearestRankPercentile, SIZE_BUCKETS, sizeBucketIndex } from "./statsBuckets";
+import { computeEntityStats } from "./statsEntities";
 import { sortPacketGroups } from "./statsGroups";
 import {
   type CaptureStats,
@@ -376,5 +377,6 @@ export function computeCaptureStats(
     states: stateStats,
     sizeBuckets,
     sessions: sessionStats,
+    entities: computeEntityStats(packets),
   };
 }

@@ -1,9 +1,4 @@
-import {
-  type CaptureImportMode,
-  type CaptureImportResult,
-  MAX_CAPTURE_IMPORT_PACKETS,
-  MAX_CAPTURE_IMPORT_RAW_BYTES,
-} from "@shared/contracts/captureFiles";
+import type { CaptureImportMode, CaptureImportResult } from "@shared/contracts/captureFiles";
 import type { ActionResult } from "@shared/contracts/models";
 import { fail, ok } from "@/main/actionResult";
 import type { CaptureFileSession } from "@/main/capture/archive/captureFile";
@@ -57,20 +52,6 @@ export async function applyImportedCapture(
       );
     }
   }
-  const importedRawBytes = sourcePackets.reduce((sum, packet) => sum + packet.raw.length, 0);
-  if (
-    mode === "append" &&
-    (options.packetStore.size + sourcePackets.length > MAX_CAPTURE_IMPORT_PACKETS ||
-      options.packetStore.bytes + importedRawBytes > MAX_CAPTURE_IMPORT_RAW_BYTES)
-  ) {
-    return fail(
-      "capture_too_large",
-      "Capture is full",
-      "Appending this file would exceed the 10,000 packet / 64 MiB capture limit.",
-      "Replace the current capture instead, or clear it before appending.",
-    );
-  }
-
   const { mapping, sessions: importedSessions } = remapImportedSessions(
     sourceSessions,
     sourcePackets,

@@ -168,7 +168,7 @@ export function SettingsView() {
         selected account on servers with secure profiles enforced. Applies to new sessions.
       </span>
     ) : (
-      "Used for new sessions. Requires Microsoft account profile keys; offline accounts cannot sign."
+      "Used for new sessions. Requires Microsoft account profile keys; offline accounts and offline-mode servers stay unsigned."
     );
 
   return (

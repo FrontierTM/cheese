@@ -4,6 +4,7 @@ import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { generateKeyPairSync, randomBytes, randomUUID } from "node:crypto";
 import { type AddressInfo, createServer as createTcpServer, type Socket } from "node:net";
 import type { AppError } from "@shared/contracts/models";
+import * as nbt from "prismarine-nbt";
 import {
   getProtocolVersion,
   loadVersionData,
@@ -1051,7 +1052,7 @@ describe("proxy protocol coverage", () => {
     }
   });
 
-  test("sends the chat session update, re-signs chat with the account key, and drops local acks/session updates", async () => {
+  test("keeps offline-mode servers unsigned, without a session update or local acks", async () => {
     const version = "1.20.5";
     const { publicKey, privateKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
     const profileKeys: ProfileKeys = {
@@ -1092,27 +1093,25 @@ describe("proxy protocol coverage", () => {
     });
     const harness = await startHarness(version, { identity, backend });
     try {
-      await waitUntil(() => received.sessions.length === 1, 5000, "chat session update");
-      const session = received.sessions[0];
-      expect(BigInt(session.expireTime)).toBe(BigInt(profileKeys.expiresOn!.getTime()));
-      expect(Buffer.from(session.publicKey)).toEqual(profileKeys.publicDER!);
-      expect(Buffer.from(session.signature)).toEqual(profileKeys.signatureV2!);
+      // The backend is offline-mode (no encryption, offline UUID). A real
+      // client sends no chat_session_update and signs nothing.
+      await delay(250);
+      expect(received.sessions).toHaveLength(0);
+      expect(
+        harness.captures.find(
+          (record) =>
+            record.direction === "outgoing" &&
+            record.state === "play" &&
+            record.name === "chat_session_update",
+        ),
+      ).toBeUndefined();
 
       const localChat = (harness.client as unknown as { chat(message: string): void }).chat;
-      localChat.call(harness.client, "hello secure");
-      await waitUntil(() => received.chats.length === 1, 5000, "rewritten chat message");
+      localChat.call(harness.client, "hello offline");
+      await waitUntil(() => received.chats.length === 1, 5000, "unsigned chat message");
       const chat = received.chats[0];
-      expect(chat.message).toBe("hello secure");
-      expect(Buffer.isBuffer(chat.signature)).toBe(true);
-      const signable = buildChatSignableForTests("sessions", {
-        senderUuid,
-        sessionUUID: session.sessionUUID as string,
-        index: 0,
-        message: "hello secure",
-        timestamp: BigInt(chat.timestamp),
-        salt: BigInt(chat.salt),
-      });
-      expect(ChatSigner.verifySignature(signable, chat.signature as Buffer, publicKey)).toBe(true);
+      expect(chat.message).toBe("hello offline");
+      expect(chat.signature?.length ?? 0).toBe(0);
 
       (harness.client as unknown as { write(name: string, data: unknown): void }).write(
         "message_acknowledgement",
@@ -1129,26 +1128,15 @@ describe("proxy protocol coverage", () => {
       );
       await delay(200);
       expect(received.acks).toHaveLength(0);
-      expect(received.sessions).toHaveLength(1);
+      expect(received.sessions).toHaveLength(0);
 
-      const capturedSession = harness.captures.find(
-        (record) =>
-          record.direction === "outgoing" &&
-          record.state === "play" &&
-          record.name === "chat_session_update",
-      );
-      expect(capturedSession).toBeDefined();
-      expect(capturedSession?.provenance).toEqual({
-        kind: "proxy_generated",
-        reason: "chat_session",
-      });
       const capturedChat = harness.captures.find(
         (record) =>
           record.direction === "outgoing" &&
           record.state === "play" &&
           record.name === "chat_message",
       );
-      expect(capturedChat?.data).toMatchObject({ message: "hello secure" });
+      expect(capturedChat?.data).toMatchObject({ message: "hello offline" });
       expect(capturedChat?.provenance).toEqual({
         kind: "proxy_rewritten",
         reason: "chat_signing",
@@ -1186,6 +1174,212 @@ describe("proxy protocol coverage", () => {
       expect(harness.errors).toEqual([]);
     } finally {
       await harness.stop();
+    }
+  });
+
+  test("opens a chat session and signs chat when an encrypted server assigns the account UUID", async () => {
+    const version = "1.20.1";
+    const serverKeys = generateKeyPairSync("rsa", { modulusLength: 1024 });
+    const serverPublicDer = serverKeys.publicKey.export({ type: "spki", format: "der" }) as Buffer;
+    const verifyToken = randomBytes(4);
+    const serverId = "local-test";
+    const accountKeys = generateKeyPairSync("rsa", { modulusLength: 2048 });
+    const accountPublicKey = accountKeys.publicKey;
+    const profileKeys: ProfileKeys = {
+      public: accountPublicKey,
+      private: accountKeys.privateKey,
+      publicDER: accountPublicKey.export({ type: "spki", format: "der" }) as Buffer,
+      privateDER: accountKeys.privateKey.export({ type: "pkcs8", format: "der" }) as Buffer,
+      signature: Buffer.alloc(256, 1),
+      signatureV2: Buffer.alloc(256, 2),
+      expiresOn: new Date(1_800_000_000_000),
+    };
+    const senderUuid = "11111111-2222-4333-8444-555555555555";
+    const identity: SessionIdentity = {
+      mode: "microsoft",
+      username: "ChatUser",
+      uuid: senderUuid,
+      profileId: "11111111222243338444555555555555",
+      accessToken: "test-access-token",
+      profileKeys,
+    };
+    const loginPacket = {
+      entityId: 1,
+      isHardcore: false,
+      gameMode: 0,
+      previousGameMode: -1,
+      worldNames: ["minecraft:overworld"],
+      dimensionCodec: nbt.comp({}),
+      worldType: "minecraft:overworld",
+      worldName: "minecraft:overworld",
+      hashedSeed: 0n,
+      maxPlayers: 20,
+      viewDistance: 10,
+      simulationDistance: 10,
+      reducedDebugInfo: false,
+      enableRespawnScreen: true,
+      isDebug: false,
+      isFlat: false,
+      death: undefined,
+      portalCooldown: 0,
+    };
+    const received = {
+      sessions: [] as any[],
+      chats: [] as any[],
+      acks: [] as any[],
+    };
+    let transportError: Error | undefined;
+
+    const server = createTcpServer((socket: Socket) => {
+      const remote = new mc.Client(true, version);
+      remote.on("packet", ((data: any, meta: { state: string; name: string }) => {
+        try {
+          if (meta.state === "handshaking" && meta.name === "set_protocol") {
+            remote.state = protocol.states.LOGIN;
+          } else if (meta.state === "login" && meta.name === "login_start") {
+            remote.write("encryption_begin", {
+              serverId,
+              publicKey: serverPublicDer,
+              verifyToken,
+            });
+          } else if (meta.state === "login" && meta.name === "encryption_begin") {
+            const sharedSecret = decryptPkcs1(serverKeys.privateKey, data.sharedSecret);
+            const decryptedToken = decryptPkcs1(serverKeys.privateKey, data.verifyToken);
+            if (!decryptedToken.equals(verifyToken)) {
+              transportError = new Error("verify token mismatch");
+              socket.destroy();
+              return;
+            }
+            (remote as unknown as { setEncryption(secret: Buffer): void }).setEncryption(
+              sharedSecret,
+            );
+            remote.write("success", { uuid: senderUuid, username: "ChatUser", properties: [] });
+            remote.state = protocol.states.PLAY;
+            remote.write("login", loginPacket);
+          } else if (meta.state === "play" && meta.name === "chat_session_update") {
+            received.sessions.push(data);
+          } else if (meta.state === "play" && meta.name === "chat_message") {
+            received.chats.push(data);
+          } else if (meta.state === "play" && meta.name === "message_acknowledgement") {
+            received.acks.push(data);
+          }
+        } catch (error) {
+          transportError = error instanceof Error ? error : new Error(String(error));
+          socket.destroy();
+        }
+      }) as NmpPacketHandler);
+      remote.on("error", (error) => {
+        transportError = error;
+      });
+      remote.setSocket(socket);
+    });
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    const serverPort = (server.address() as AddressInfo).port;
+
+    const joinCalls: unknown[][] = [];
+    const joinServer: SessionJoinClient = {
+      join(accessToken, selectedProfile, requestedServerId, sharedSecret, publicKey, callback) {
+        joinCalls.push([accessToken, selectedProfile, requestedServerId, sharedSecret, publicKey]);
+        callback(null);
+      },
+    };
+    const captures: CaptureRecordInput[] = [];
+    const errors: AppError[] = [];
+    const proxy = new ProxyServer({
+      host: "127.0.0.1",
+      port: 0,
+      version,
+      targetHost: "127.0.0.1",
+      targetPort: serverPort,
+      identity,
+      joinServer,
+      capture: (record) => captures.push(record),
+      onError: (error) => errors.push(error),
+    });
+    const bound = await proxy.start();
+    const client = mc.createClient({
+      version,
+      host: "127.0.0.1",
+      port: bound.port,
+      username: "LocalName",
+      auth: "offline",
+      hideErrors: true,
+      keepAlive: false,
+    });
+    client.on("error", () => undefined);
+
+    try {
+      await waitForEvent(client, "playerJoin", 8000);
+      await waitUntil(() => received.sessions.length === 1, 5000, "chat session update");
+      const session = received.sessions[0];
+      expect(BigInt(session.expireTime)).toBe(BigInt(profileKeys.expiresOn!.getTime()));
+      expect(Buffer.from(session.publicKey)).toEqual(profileKeys.publicDER!);
+      expect(Buffer.from(session.signature)).toEqual(profileKeys.signatureV2!);
+
+      const localChat = (client as unknown as { chat(message: string): void }).chat;
+      localChat.call(client, "hello secure");
+      await waitUntil(() => received.chats.length === 1, 5000, "signed chat message");
+      const chat = received.chats[0];
+      expect(chat.message).toBe("hello secure");
+      expect(Buffer.isBuffer(chat.signature)).toBe(true);
+      const signable = buildChatSignableForTests("sessions", {
+        senderUuid,
+        sessionUUID: session.sessionUUID as string,
+        index: 0,
+        message: "hello secure",
+        timestamp: BigInt(chat.timestamp),
+        salt: BigInt(chat.salt),
+      });
+      expect(ChatSigner.verifySignature(signable, chat.signature as Buffer, accountPublicKey)).toBe(
+        true,
+      );
+
+      (client as unknown as { write(name: string, data: unknown): void }).write(
+        "message_acknowledgement",
+        { count: 1 },
+      );
+      (client as unknown as { write(name: string, data: unknown): void }).write(
+        "chat_session_update",
+        {
+          sessionUUID: "22222222-2222-4222-8222-222222222222",
+          expireTime: BigInt(Date.now() + 100_000),
+          publicKey: Buffer.alloc(8, 3),
+          signature: Buffer.alloc(8, 4),
+        },
+      );
+      await delay(200);
+      expect(received.acks).toHaveLength(0);
+      expect(received.sessions).toHaveLength(1);
+
+      const capturedSession = captures.find(
+        (record) =>
+          record.direction === "outgoing" &&
+          record.state === "play" &&
+          record.name === "chat_session_update",
+      );
+      expect(capturedSession?.provenance).toEqual({
+        kind: "proxy_generated",
+        reason: "chat_session",
+      });
+      const capturedChat = captures.find(
+        (record) =>
+          record.direction === "outgoing" &&
+          record.state === "play" &&
+          record.name === "chat_message",
+      );
+      expect(capturedChat?.data).toMatchObject({ message: "hello secure" });
+      expect(capturedChat?.provenance).toEqual({
+        kind: "proxy_rewritten",
+        reason: "chat_signing",
+      });
+      expect(transportError).toBeUndefined();
+      expect(errors).toEqual([]);
+      expect(joinCalls).toHaveLength(1);
+    } finally {
+      client.end();
+      await proxy.stop();
+      server.close();
+      await delay(60);
     }
   });
 

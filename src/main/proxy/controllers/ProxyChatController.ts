@@ -11,6 +11,8 @@ export type LocalChatDecision =
 export interface ProxyChatHost {
   signer: ChatSigner | undefined;
   upstream: () => ProtocolClient | undefined;
+  /** Whether the upstream connection negotiated login encryption. */
+  upstreamEncrypted: () => boolean;
   localState: () => ProtocolState;
   upstreamState: () => ProtocolState;
   writeUpstream: (raw: Buffer) => void;
@@ -29,6 +31,18 @@ export class ProxyChatController {
   private sessionUpdateSent = false;
 
   constructor(private readonly host: ProxyChatHost) {}
+
+  /**
+   * Records the server-assigned login UUID together with the observed
+   * encryption state so the signer can mirror the vanilla client: no profile
+   * key signing or session update against offline-mode servers.
+   */
+  setServerIdentity(serverUuid: string | undefined): void {
+    this.host.signer?.setServerInfo({
+      encrypted: this.host.upstreamEncrypted(),
+      serverUuid,
+    });
+  }
 
   /** Send the signed chat session update once both sides reach play. */
   sendSessionUpdateIfNeeded(): void {

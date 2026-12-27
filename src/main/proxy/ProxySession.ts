@@ -65,6 +65,7 @@ export class ProxySession {
 
   private localState: ProtocolState = "handshaking";
   private upstreamState: ProtocolState = "handshaking";
+  private upstreamEncrypted = false;
   private statusMode = false;
   private gotLocalLoginStart = false;
   private awaitingLocalConfigAck = false;
@@ -176,6 +177,7 @@ export class ProxySession {
     this.chat = new ProxyChatController({
       signer: chatSigner,
       upstream: () => this.upstream,
+      upstreamEncrypted: () => this.upstreamEncrypted,
       localState: () => this.localState,
       upstreamState: () => this.upstreamState,
       writeUpstream: (raw) => this.upstream?.writeRaw(raw),
@@ -206,7 +208,10 @@ export class ProxySession {
       setAwaitingLocalConfigAck: (awaiting) => {
         this.awaitingLocalConfigAck = awaiting;
       },
-      sendChatSessionUpdateIfNeeded: () => this.chat.sendSessionUpdateIfNeeded(),
+      setUpstreamEncrypted: () => {
+        this.upstreamEncrypted = true;
+      },
+      setChatServerIdentity: (serverUuid) => this.chat.setServerIdentity(serverUuid),
       scheduleShutdown: (delayMs) => this.scheduleShutdown(delayMs),
       reportError: (error) => this.reportError(error),
       kickLocal: (message) => this.kickLocal(message),
@@ -474,7 +479,6 @@ export class ProxySession {
       this.relay.forwardToUpstream(raw, "configuration", name, _data);
       this.setUpstreamState("play");
       this.setLocalState("play");
-      this.chat.sendSessionUpdateIfNeeded();
       return;
     }
 
@@ -484,7 +488,6 @@ export class ProxySession {
   private onLocalPlayPacket(name: string, data: unknown, raw: Buffer): void {
     if (this.transfer.blocking) return;
     if (!this.upstream || this.upstreamState !== "play") return;
-    this.chat.sendSessionUpdateIfNeeded();
 
     if (name === "configuration_acknowledged" && this.pendingConfigReentry) {
       this.relay.forwardToUpstream(raw, "play", name, data);
@@ -600,6 +603,11 @@ export class ProxySession {
     }
 
     this.relay.forwardToLocal(raw, "play", name, data);
+    if (name === "login") {
+      // Vanilla opens its chat session when the play login packet arrives,
+      // not while the connection is still finishing configuration.
+      this.chat.sendSessionUpdateIfNeeded();
+    }
     this.chat.handleUpstreamPacket(name, data);
   }
 }

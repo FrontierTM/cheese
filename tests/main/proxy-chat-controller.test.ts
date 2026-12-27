@@ -12,6 +12,7 @@ function makeSigner(overrides: Partial<Record<string, unknown>> = {}): ChatSigne
     createSessionUpdateParams: () => ({ sessionId: 1 }),
     handleLocalPacket: () => null,
     handleUpstreamPacket: () => null,
+    setServerInfo: () => undefined,
     ...overrides,
   } as unknown as ChatSigner;
 }
@@ -20,6 +21,7 @@ function setup(
   options: {
     signer?: ChatSigner;
     hasUpstream?: boolean;
+    upstreamEncrypted?: boolean;
     localState?: ProtocolState;
     upstreamState?: ProtocolState;
     serializeOn?: ProxyChatHost["serializeOn"];
@@ -31,6 +33,7 @@ function setup(
   const host: ProxyChatHost = {
     signer: options.signer ?? makeSigner(),
     upstream: () => upstream,
+    upstreamEncrypted: () => options.upstreamEncrypted ?? true,
     localState: () => options.localState ?? "play",
     upstreamState: () => options.upstreamState ?? "play",
     writeUpstream: (raw) => events.push(`write:${raw.toString("hex")}`),
@@ -48,6 +51,22 @@ function setup(
 }
 
 describe("ProxyChatController", () => {
+  test("passes the login UUID and encryption state to the signer", () => {
+    const calls: unknown[] = [];
+    const { controller } = setup({
+      upstreamEncrypted: false,
+      signer: makeSigner({
+        setServerInfo: (info: unknown) => {
+          calls.push(info);
+        },
+      }),
+    });
+    controller.setServerIdentity("fb9c70b4-3665-3cc1-8115-e9780d99e705");
+    expect(calls).toEqual([
+      { encrypted: false, serverUuid: "fb9c70b4-3665-3cc1-8115-e9780d99e705" },
+    ]);
+  });
+
   test("sends the chat session update once both sides are in play", () => {
     const { controller, events } = setup();
     controller.sendSessionUpdateIfNeeded();

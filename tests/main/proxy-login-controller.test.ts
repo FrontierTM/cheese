@@ -63,7 +63,8 @@ function setup(
     },
     setLocalState: (state) => events.push(`localState:${state}`),
     setAwaitingLocalConfigAck: (awaiting) => events.push(`awaitingAck:${awaiting}`),
-    sendChatSessionUpdateIfNeeded: () => events.push("chatUpdate"),
+    setUpstreamEncrypted: () => events.push("upstreamEncrypted"),
+    setChatServerIdentity: (serverUuid) => events.push(`chatServerIdentity:${serverUuid}`),
     scheduleShutdown: (delayMs) => events.push(`shutdown:${delayMs}`),
     reportError: (error) => events.push(`error:${error.code}`),
     kickLocal: (message) => events.push(`kick:${message}`),
@@ -111,10 +112,10 @@ describe("ProxyLoginController", () => {
     const raw = Buffer.from([3]);
     controller.handlePacket("success", { uuid: "old" }, raw);
     expect(events).toEqual([
+      "chatServerIdentity:old",
       "capture:incoming:login:success",
       "upstreamState:play",
       "localState:play",
-      "chatUpdate",
     ]);
   });
 
@@ -126,6 +127,7 @@ describe("ProxyLoginController", () => {
     });
     controller.handlePacket("success", { uuid: "old" }, Buffer.from([4]));
     expect(events).toEqual([
+      "chatServerIdentity:old",
       "capture:incoming:login:success",
       "capture:outgoing:login:login_acknowledged",
       "upstreamState:configuration",
@@ -134,5 +136,16 @@ describe("ProxyLoginController", () => {
     expect(captured[0]?.raw.toString("utf8")).toBe("success:abc");
     expect(captured[0]?.provenance).toEqual({ kind: "proxy_rewritten", reason: "spoofed_uuid" });
     expect(captured[1]?.raw.toString("utf8")).toBe("login_acknowledged:");
+  });
+
+  test("reports a missing login UUID as unknown server identity", () => {
+    const { controller, events } = setup({ version: "1.19.4" });
+    controller.handlePacket("success", {}, Buffer.from([5]));
+    expect(events).toEqual([
+      "chatServerIdentity:undefined",
+      "capture:incoming:login:success",
+      "upstreamState:play",
+      "localState:play",
+    ]);
   });
 });

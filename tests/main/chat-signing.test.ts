@@ -5,7 +5,9 @@ import type { ProfileKeys } from "@/main/proxy/upstreamEncryption";
 
 const SENDER_UUID = "11111111-2222-4333-8444-555555555555";
 const OTHER_UUID = "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee";
+const OFFLINE_UUID = "fb9c70b4-3665-3cc1-8115-e9780d99e705";
 const TIMESTAMP = 1_700_000_000_000n;
+const ONLINE_SERVER = { encrypted: true, serverUuid: SENDER_UUID };
 
 function makeKeys(): ProfileKeys {
   const { publicKey, privateKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
@@ -38,6 +40,7 @@ describe("secure chat signing", () => {
       version: "1.19.3",
       senderUuid: SENDER_UUID,
       profileKeys: keys,
+      server: ONLINE_SERVER,
     });
     const session = signer.createSessionUpdateParams();
     expect(session).not.toBeNull();
@@ -104,6 +107,7 @@ describe("secure chat signing", () => {
       version: "1.20.5",
       senderUuid: SENDER_UUID,
       profileKeys: makeKeys(),
+      server: ONLINE_SERVER,
     });
     for (let index = 0; index < 64; index += 1) {
       const signature = Buffer.alloc(256, index);
@@ -118,6 +122,7 @@ describe("secure chat signing", () => {
       version: "1.20.5",
       senderUuid: SENDER_UUID,
       profileKeys: makeKeys(),
+      server: ONLINE_SERVER,
     });
     const hidden = Buffer.alloc(256, 3);
     hiddenSigner.handleUpstreamPacket("player_chat", { signature: hidden });
@@ -140,6 +145,7 @@ describe("secure chat signing", () => {
       version: "1.20.5",
       senderUuid: SENDER_UUID,
       profileKeys: keys,
+      server: ONLINE_SERVER,
     });
     signer.handleUpstreamPacket("declare_commands", commandTree());
     const result = signer.handleLocalPacket("chat_command", { command: "say hello world" });
@@ -201,6 +207,7 @@ describe("secure chat signing", () => {
       version: "26.1",
       senderUuid: SENDER_UUID,
       profileKeys: keys,
+      server: ONLINE_SERVER,
     });
     const message = checksumSigner.handleLocalPacket("chat_message", {
       message: "checksum",
@@ -218,6 +225,7 @@ describe("secure chat signing", () => {
       version: "1.20.4",
       senderUuid: SENDER_UUID,
       profileKeys: keys,
+      server: ONLINE_SERVER,
     });
     legacyCommandSigner.handleUpstreamPacket("declare_commands", commandTree());
     const command = legacyCommandSigner.handleLocalPacket("chat_command", {
@@ -387,5 +395,164 @@ describe("secure chat signing", () => {
     if (second?.action === "replace") {
       expect(second.params.signature).toBeUndefined();
     }
+  });
+
+  test("1.19.3+ against an offline-mode server skips the session update and signs nothing", () => {
+    const signer = new ChatSigner({
+      version: "1.20.5",
+      senderUuid: SENDER_UUID,
+      profileKeys: makeKeys(),
+      server: { encrypted: false, serverUuid: OFFLINE_UUID },
+    });
+    expect(signer.signingActive).toBe(false);
+    expect(signer.createSessionUpdateParams()).toBeNull();
+
+    signer.handleUpstreamPacket("declare_commands", commandTree());
+    const chat = signer.handleLocalPacket("chat_message", {
+      message: "hello",
+      timestamp: TIMESTAMP,
+      salt: 7n,
+      signature: Buffer.alloc(256, 9),
+      offset: 0,
+      acknowledged: Buffer.alloc(3),
+    });
+    expect(chat?.action).toBe("replace");
+    if (chat?.action === "replace") {
+      expect(chat.params.signature).toBeUndefined();
+      expect(chat.params.offset).toBe(0);
+      expect(chat.params.acknowledged).toEqual(Buffer.alloc(3));
+    }
+
+    expect(signer.handleLocalPacket("chat_command", { command: "say hi" })).toBeNull();
+    expect(
+      signer.handleLocalPacket("chat_command_signed", {
+        command: "say hi",
+        timestamp: TIMESTAMP,
+        salt: 1n,
+        argumentSignatures: [],
+        messageCount: 0,
+        acknowledged: Buffer.alloc(3),
+      }),
+    ).toEqual({ action: "replace", name: "chat_command", params: { command: "say hi" } });
+    expect(signer.handleLocalPacket("chat_session_update", {})).toEqual({ action: "drop" });
+    expect(signer.handleLocalPacket("message_acknowledgement", { count: 1 })).toEqual({
+      action: "drop",
+    });
+  });
+
+  test("1.19.3+ requires encryption and the account's own server-assigned UUID", () => {
+    const keys = makeKeys();
+    const { signatureV2: _signatureV2, ...keysWithoutSignatureV2 } = keys;
+    const cases: Array<{
+      label: string;
+      server: { encrypted: boolean; serverUuid?: string };
+      profileKeys?: ProfileKeys;
+      active: boolean;
+    }> = [
+      {
+        label: "encrypted with own UUID",
+        server: { encrypted: true, serverUuid: SENDER_UUID },
+        profileKeys: keys,
+        active: true,
+      },
+      {
+        label: "encrypted with undashed uppercase UUID",
+        server: {
+          encrypted: true,
+          serverUuid: SENDER_UUID.replaceAll("-", "").toUpperCase(),
+        },
+        profileKeys: keys,
+        active: true,
+      },
+      {
+        label: "unencrypted with offline UUID",
+        server: { encrypted: false, serverUuid: OFFLINE_UUID },
+        profileKeys: keys,
+        active: false,
+      },
+      {
+        label: "unencrypted even with own UUID",
+        server: { encrypted: false, serverUuid: SENDER_UUID },
+        profileKeys: keys,
+        active: false,
+      },
+      {
+        label: "encrypted with offline UUID",
+        server: { encrypted: true, serverUuid: OFFLINE_UUID },
+        profileKeys: keys,
+        active: false,
+      },
+      {
+        label: "missing server UUID",
+        server: { encrypted: true },
+        profileKeys: keys,
+        active: false,
+      },
+      {
+        label: "missing signatureV2",
+        server: ONLINE_SERVER,
+        profileKeys: keysWithoutSignatureV2,
+        active: false,
+      },
+      { label: "missing profile keys", server: ONLINE_SERVER, active: false },
+    ];
+
+    for (const entry of cases) {
+      const signer = new ChatSigner({
+        version: "1.20.5",
+        senderUuid: SENDER_UUID,
+        profileKeys: entry.profileKeys,
+        server: entry.server,
+      });
+      expect(`${entry.label}: active=${signer.signingActive}`).toBe(
+        `${entry.label}: active=${entry.active}`,
+      );
+      expect(`${entry.label}: session=${signer.createSessionUpdateParams() !== null}`).toBe(
+        `${entry.label}: session=${entry.active}`,
+      );
+    }
+  });
+
+  test("setServerInfo applies upstream login facts once they are known", () => {
+    const keys = makeKeys();
+    const signer = new ChatSigner({
+      version: "1.20.5",
+      senderUuid: SENDER_UUID,
+      profileKeys: keys,
+    });
+    expect(signer.signingActive).toBe(false);
+    expect(signer.createSessionUpdateParams()).toBeNull();
+
+    signer.setServerInfo({ encrypted: false, serverUuid: OFFLINE_UUID });
+    expect(signer.signingActive).toBe(false);
+    signer.setServerInfo({ encrypted: false, serverUuid: SENDER_UUID });
+    expect(signer.signingActive).toBe(false);
+
+    signer.setServerInfo(ONLINE_SERVER);
+    expect(signer.signingActive).toBe(true);
+    const session = signer.createSessionUpdateParams();
+    expect(session).not.toBeNull();
+    if (!session) return;
+
+    const message = signer.handleLocalPacket("chat_message", {
+      message: "online",
+      timestamp: TIMESTAMP,
+      salt: 3n,
+      offset: 0,
+      acknowledged: Buffer.alloc(3),
+    });
+    expect(message?.action).toBe("replace");
+    if (message?.action !== "replace") return;
+    const signable = buildChatSignableForTests("sessions", {
+      senderUuid: SENDER_UUID,
+      sessionUUID: session.sessionUUID as string,
+      index: 0,
+      message: "online",
+      timestamp: TIMESTAMP,
+      salt: 3n,
+    });
+    expect(
+      ChatSigner.verifySignature(signable, message.params.signature as Buffer, keys.public),
+    ).toBe(true);
   });
 });

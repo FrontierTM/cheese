@@ -1,5 +1,5 @@
 import { sign as cryptoSign, verify as cryptoVerify, randomUUID } from "node:crypto";
-import { loadVersionData } from "@/main/protocol/catalog";
+import { loadVersionData, stripUuidDashes } from "@/main/protocol/catalog";
 import type { ProfileKeys } from "@/main/proxy/upstreamEncryption";
 import { commandArgumentTarget, type PlayerInfoLike, parseCommandTree } from "./chatCommandTree";
 import {
@@ -23,11 +23,25 @@ export interface ChatGeneratedPacket {
 export type ChatLocalResult =
   { action: "drop" } | { action: "replace"; name: string; params: Record<string, unknown> };
 
+/** Upstream login facts that decide whether a real client would sign chat. */
+export interface ChatSignerServerInfo {
+  /** True when the upstream connection negotiated login encryption. */
+  encrypted: boolean;
+  /** UUID the upstream server assigned in login success, if any. */
+  serverUuid?: string;
+}
+
 export interface ChatSignerOptions {
   version: string;
   /** UUID the upstream server associates with the selected account. */
   senderUuid: string;
   profileKeys?: ProfileKeys;
+  /**
+   * Upstream login facts. Until `setServerInfo` is called, 1.19.3+ signing
+   * stays inactive; 1.19/1.19.2 keep signing with profile keys because their
+   * key travels in login_start.
+   */
+  server?: ChatSignerServerInfo;
 }
 
 /**
@@ -44,7 +58,8 @@ export class ChatSigner {
   private readonly checksumFeature: boolean;
   private readonly separateCommand: boolean;
   private readonly senderUuid: string;
-  private readonly keys?: ProfileKeys;
+  private readonly profileKeys?: ProfileKeys;
+  private keys?: ProfileKeys;
   private readonly sessionUUID = randomUUID();
   private readonly sessionLastSeen = new SessionLastSeen();
   private readonly chainedLastSeen = new ChainedLastSeen();
@@ -63,7 +78,33 @@ export class ChatSigner {
     this.checksumFeature = Boolean(data.supportFeature("chatGlobalIndexAndChecksum"));
     this.separateCommand = Boolean(data.supportFeature("seperateSignedChatCommandPacket"));
     this.senderUuid = options.senderUuid.toLowerCase();
-    this.keys = options.profileKeys;
+    this.profileKeys = options.profileKeys;
+    this.keys = this.profileKeysForServer(options.server ?? { encrypted: false });
+  }
+
+  /**
+   * Applies upstream login facts. A real 1.19.3+ client only opens a chat
+   * session on an encrypted connection where the server assigned the
+   * selected account's own UUID; offline-mode servers assign an offline UUID
+   * and get no session update or signatures.
+   */
+  setServerInfo(info: ChatSignerServerInfo): void {
+    this.keys = this.profileKeysForServer(info);
+  }
+
+  /** Whether outgoing chat/commands are signed with profile keys. */
+  get signingActive(): boolean {
+    return Boolean(this.keys);
+  }
+
+  private profileKeysForServer(info: ChatSignerServerInfo): ProfileKeys | undefined {
+    if (!this.profileKeys) return undefined;
+    if (!this.sessions) return this.profileKeys;
+    if (!this.profileKeys.signatureV2) return undefined;
+    if (!info.encrypted || !info.serverUuid) return undefined;
+    return stripUuidDashes(info.serverUuid) === stripUuidDashes(this.senderUuid)
+      ? this.profileKeys
+      : undefined;
   }
 
   /** Chat session update to send after entering play on 1.19.3+, if possible. */

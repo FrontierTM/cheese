@@ -42,7 +42,8 @@ export interface ProxyLoginHost {
   setUpstreamState: (state: ProtocolState) => void;
   setLocalState: (state: ProtocolState) => void;
   setAwaitingLocalConfigAck: (awaiting: boolean) => void;
-  sendChatSessionUpdateIfNeeded: () => void;
+  setUpstreamEncrypted: () => void;
+  setChatServerIdentity: (serverUuid: string | undefined) => void;
   scheduleShutdown: (delayMs: number) => void;
   reportError: (error: AppError) => void;
   kickLocal: (message: string) => void;
@@ -105,6 +106,7 @@ export class ProxyLoginController {
         this.host.version,
         this.host.joinServer,
       );
+      this.host.setUpstreamEncrypted();
     } catch (error) {
       this.encryptionInFlight = false;
       if (this.host.isStopping()) return;
@@ -131,6 +133,11 @@ export class ProxyLoginController {
   private handleLoginSuccess(data: Record<string, unknown>, raw: Buffer): void {
     const upstream = this.host.upstream();
     if (!upstream) return;
+
+    // The server-assigned UUID, before any local spoof-UUID rewrite, is what
+    // the real client compares against its account profile to decide whether
+    // secure chat signing is available on this connection.
+    this.host.setChatServerIdentity(typeof data.uuid === "string" ? data.uuid : undefined);
 
     let buffer = raw;
     let packetData: unknown = data;
@@ -163,7 +170,6 @@ export class ProxyLoginController {
     } else {
       this.host.setUpstreamState("play");
       this.host.setLocalState("play");
-      this.host.sendChatSessionUpdateIfNeeded();
     }
   }
 }

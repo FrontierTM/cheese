@@ -1,0 +1,63 @@
+/* highlight.js token colors, aligned with the JSON tree viewer palette. */
+.hljs-keyword {
+  color: #ff8f73;
+}
+
+.hljs-string {
+  color: #8fe3b0;
+}
+
+.hljs-number {
+  color: #ffa347;
+}
+
+.hljs-literal {
+  color: #ff8a6a;
+}
+
+.hljs-comment {
+  color: #6f7782;
+  font-style: italic;
+}
+
+.hljs-attr,
+.hljs-property {
+  color: #ffb454;
+}
+
+.hljs-title,
+.hljs-title.function_,
+.hljs-section {
+  color: #7dd3fc;
+}
+
+.hljs-variable.language_,
+.hljs-built_in {
+  color: #c9b6ff;
+}
+
+.hljs-variable,
+.hljs-params {
+  color: inherit;
+}
+
+.hljs-regexp {
+  color: #e0a6ff;
+}
+
+.hljs-operator {
+  color: #e0a06a;
+}
+
+.hljs-punctuation {
+  color: #9d988f;
+}
+
+.hljs-meta {
+  color: #858179;
+}
+
+/* CodeMirror surface tweaks shared by every code editor. */
+.cm-editor .cm-line {
+  padding: 0;
+}

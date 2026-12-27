@@ -43,6 +43,42 @@ export function delay(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
+function installConsoleWarningCapture(): { warnings: string[]; restore: () => void } {
+  const warnings: string[] = [];
+  const original = console.warn;
+  console.warn = (...args: unknown[]) => {
+    warnings.push(args.map((arg) => String(arg)).join(" "));
+  };
+  return {
+    warnings,
+    restore: () => {
+      console.warn = original;
+    },
+  };
+}
+
+/** Run a synchronous test step that intentionally triggers console warnings. */
+export function captureConsoleWarnings<T>(fn: (warnings: string[]) => T): T {
+  const { warnings, restore } = installConsoleWarningCapture();
+  try {
+    return fn(warnings);
+  } finally {
+    restore();
+  }
+}
+
+/** Run an asynchronous test step that intentionally triggers console warnings. */
+export async function captureConsoleWarningsAsync<T>(
+  fn: (warnings: string[]) => Promise<T>,
+): Promise<T> {
+  const { warnings, restore } = installConsoleWarningCapture();
+  try {
+    return await fn(warnings);
+  } finally {
+    restore();
+  }
+}
+
 export async function waitUntil(
   predicate: () => boolean,
   timeoutMs = 5000,

@@ -3,7 +3,10 @@ import { type ReactNode, type SyntheticEvent, useRef, useState } from "react";
 import { Button } from "@/renderer/components/ui/actions/Button";
 import { Label } from "@/renderer/components/ui/forms/Label";
 import { Radio } from "@/renderer/components/ui/forms/Radio";
-import { Textarea } from "@/renderer/components/ui/forms/Textarea";
+import {
+  CodeEditor,
+  type CodeEditorHandle,
+} from "@/renderer/components/ui/viewers/code/CodeEditor";
 import { cn } from "@/renderer/lib/ui/cn";
 import { Modal } from "./Modal.tsx";
 import { ModalHeader } from "./ModalHeader.tsx";
@@ -55,7 +58,7 @@ export function ImportJsonModal<Mode extends string = string>({
   const [mode, setMode] = useState<Mode>(() => modes[0]?.value as Mode);
   const [error, setError] = useState<string | null>(null);
   const [importing, setImporting] = useState(false);
-  const textareaRef = useRef<HTMLTextAreaElement | null>(null);
+  const textareaRef = useRef<CodeEditorHandle | null>(null);
 
   const titleId = `${idPrefix}-title`;
   const descriptionId = `${idPrefix}-description`;
@@ -89,7 +92,6 @@ export function ImportJsonModal<Mode extends string = string>({
       onClose={requestClose}
       labelledBy={titleId}
       describedBy={descriptionId}
-      initialFocusRef={textareaRef}
       layer="base"
       className={className}
     >
@@ -122,21 +124,22 @@ export function ImportJsonModal<Mode extends string = string>({
                 </button>
               ) : null}
             </div>
-            <Textarea
+            <CodeEditor
               ref={textareaRef}
               id={jsonId}
+              language="json"
               value={text}
               onValueChange={(value) => {
                 setText(value);
                 if (error) setError(null);
               }}
               rows={rows}
-              spellCheck={false}
-              autoComplete="off"
               placeholder={placeholder}
-              aria-invalid={error ? true : undefined}
-              aria-describedby={error ? errorId : undefined}
-              className="bg-ink-deep p-3 font-mono text-caption leading-relaxed"
+              invalid={Boolean(error)}
+              ariaLabel={jsonLabel}
+              ariaDescribedBy={error ? errorId : undefined}
+              autoFocus
+              className="bg-ink-deep"
             />
           </div>
 

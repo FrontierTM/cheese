@@ -24,6 +24,8 @@ initRpc({
     useAppStore.getState().handleFilterConfigReloadError(payload),
   logError: (payload) => useAppStore.getState().handleLogError(payload),
   titleBarOverlay: (payload) => setTitleBarOverlayState(payload),
+  scriptsChanged: (payload) => useAppStore.getState().handleScriptsChanged(payload),
+  scriptLogs: (payload) => useAppStore.getState().handleScriptLogs(payload),
 });
 
 const container = document.getElementById("root");

@@ -15,6 +15,7 @@ import { Label } from "@/renderer/components/ui/forms/Label";
 import { Textarea } from "@/renderer/components/ui/forms/Textarea";
 import { Modal } from "@/renderer/components/ui/overlays/Modal";
 import { ModalHeader } from "@/renderer/components/ui/overlays/ModalHeader";
+import { CodeBlock } from "@/renderer/components/ui/viewers/code/CodeBlock";
 import { SECTION_TITLE } from "@/renderer/features/monitor/stats/StatsUi";
 import { cn } from "@/renderer/lib/ui/cn";
 import { useAppStore } from "@/renderer/store/appStore";
@@ -326,9 +327,11 @@ export function CodecBuilderModal({ codec, onClose, onSaved }: CodecBuilderModal
             <summary className="cursor-pointer select-none rounded-lg px-3 py-2 text-caption font-medium text-cream-dim outline-none transition-colors hover:text-cream focus-visible:ring-2 focus-visible:ring-cheese/50">
               Manifest preview
             </summary>
-            <pre className="max-h-[220px] overflow-auto border-t border-line bg-ink p-3 font-mono text-micro leading-relaxed text-cream-dim">
-              {manifestPreview}
-            </pre>
+            <CodeBlock
+              code={manifestPreview}
+              language="json"
+              className="max-h-[220px] overflow-auto border-t border-line bg-ink p-3 text-micro leading-relaxed text-cream-dim"
+            />
           </details>
         </div>
 

@@ -5,7 +5,7 @@ import type {
   ProtocolState,
 } from "@shared/contracts/models";
 import { payloadBasePacketName } from "@shared/protocol/customPayload";
-import { loadVersionData, protocol } from "@/main/protocol/catalog";
+import { serializerForPacket } from "@/main/protocol/packetSerialize";
 import { reportProtocolDiagnostic } from "@/main/proxy/packetResilience";
 
 export interface ValidationPacketInput {
@@ -17,48 +17,6 @@ export interface ValidationPacketInput {
   data: unknown;
   validity?: PacketValidity;
   diagnostic?: string;
-}
-
-type Serializer = ReturnType<typeof protocol.createSerializer>;
-
-const serializerCache = new Map<string, Serializer>();
-
-function nmpState(state: ProtocolState): (typeof protocol.states)[keyof typeof protocol.states] {
-  switch (state) {
-    case "handshaking":
-      return protocol.states.HANDSHAKING;
-    case "status":
-      return protocol.states.STATUS;
-    case "login":
-      return protocol.states.LOGIN;
-    case "configuration":
-      return protocol.states.CONFIGURATION;
-    case "play":
-      return protocol.states.PLAY;
-  }
-}
-
-function serializerFor(
-  version: string,
-  state: ProtocolState,
-  direction: PacketDirection,
-): Serializer {
-  const codecVersion = loadVersionData(version).version.minecraftVersion ?? version;
-  // Incoming packets are clientbound (toClient), which NMP serializes with the
-  // server-side codec; outgoing packets are serverbound (toServer).
-  const isServer = direction === "incoming";
-  const key = `${codecVersion}\u0000${state}\u0000${isServer ? "toClient" : "toServer"}`;
-  let serializer = serializerCache.get(key);
-  if (!serializer) {
-    serializer = protocol.createSerializer({
-      isServer,
-      version: codecVersion,
-      state: nmpState(state),
-      customPackets: undefined,
-    });
-    serializerCache.set(key, serializer);
-  }
-  return serializer;
 }
 
 function firstDifference(captured: Buffer, reencoded: Buffer): number {
@@ -97,7 +55,7 @@ export function validateStoredPacket(input: ValidationPacketInput): PacketValida
   const baseName = payloadBasePacketName(input.name);
   let reencoded: Buffer;
   try {
-    const serializer = serializerFor(input.version, input.state, input.direction);
+    const serializer = serializerForPacket(input.version, input.state, input.direction);
     const result = serializer.createPacketBuffer({ name: baseName, params: input.data });
     reencoded = Buffer.isBuffer(result) ? result : Buffer.from(result);
   } catch (error) {

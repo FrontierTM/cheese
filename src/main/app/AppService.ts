@@ -17,6 +17,11 @@ import {
   DEFAULT_WIKI_URL as WIKI_URL,
 } from "@shared/contracts/models";
 import type { BunMessages } from "@shared/contracts/rpc";
+import type {
+  ScriptSendPacketRequest,
+  ScriptSendPacketResult,
+  ScriptsSnapshot,
+} from "@shared/scripts";
 import type { LogStatus } from "@shared/settings/logging";
 import type { McpStatus } from "@shared/settings/mcp";
 import {
@@ -41,6 +46,7 @@ import { getVersionCatalog } from "@/main/protocol/catalog";
 import type { SessionStartInfo } from "@/main/proxy/ProxyServer";
 import type { SrvResolver } from "@/main/proxy/targetResolver";
 import { createJoinClient, type SessionJoinClient } from "@/main/proxy/upstreamEncryption";
+import { ScriptService } from "@/main/scripts/ScriptService";
 import { AccountStore } from "@/main/storage/AppStorage";
 
 export type OutboundMessage = {
@@ -79,6 +85,7 @@ export class AppService {
 
   private readonly transferRequests: TransferRequestBroker;
   private readonly proxyLifecycle: ProxyLifecycleService;
+  private readonly scriptService: ScriptService;
   private readonly accountActions: AccountActionsService;
   private readonly captureTransfer: CaptureTransferService;
   private readonly mcp: McpService;
@@ -153,11 +160,23 @@ export class AppService {
       joinServerFactory: this.joinServerFactory,
       capture: (record) => this.filterService.handleCapturedRecord(record),
       decodeCustomPayload: (input) => this.codecs.decode(input),
+      interceptPacket: (input) => this.scriptService.interceptPacket(input),
       onSessionStarted: (session) => this.handleSessionStarted(session),
       onSessionEnded: (sessionId) => this.handleSessionEnded(sessionId),
       onProxyError: (error) => this.handleProxyError(error),
       logger: this.logging.logger,
       emitProxyStateChanged: (proxy) => this.emit("proxyStateChanged", { proxy }),
+    });
+    this.scriptService = new ScriptService({
+      dataDir: options.dataDir,
+      now: this.now,
+      host: {
+        sendPacket: (request) => this.sendScriptPacket(request),
+        listSessions: () => this.proxyLifecycle.listSessions(),
+        getProxyState: () => this.proxyLifecycle.getState(),
+      },
+      onChanged: (snapshot) => this.emit("scriptsChanged", { snapshot }),
+      onLogs: (entries) => this.emit("scriptLogs", { entries }),
     });
     this.packetActions = new PacketActionsService({
       packetStore: this.packetStore,
@@ -252,6 +271,7 @@ export class AppService {
       profiles: filterConfig.profiles,
       activeProfileId: filterConfig.activeProfileId,
       codecs: this.codecs.catalog(),
+      scripts: this.scriptService.snapshot(),
     };
   }
 
@@ -316,6 +336,42 @@ export class AppService {
     const startedAt = this.now();
     this.captureTransfer.sessionStarted(session, startedAt);
     this.logging.logSessionStarted(session, startedAt);
+    this.scriptService.sessionStarted({
+      sessionId: session.sessionId,
+      version: session.version,
+      targetHost: session.targetHost,
+      targetPort: session.targetPort,
+      timestamp: startedAt,
+    });
+  }
+
+  private sendScriptPacket(request: ScriptSendPacketRequest): ScriptSendPacketResult {
+    let sessionId = request.sessionId;
+    if (sessionId === null || sessionId === undefined) {
+      const sessions = this.proxyLifecycle.listSessions();
+      if (sessions.length === 0) {
+        return {
+          ok: false,
+          reason: "No active proxy session. Connect a Minecraft client first.",
+        };
+      }
+      if (sessions.length > 1) {
+        return {
+          ok: false,
+          reason: `Multiple sessions are active; pass { sessionId } (${sessions
+            .map((session) => session.sessionId)
+            .join(", ")}).`,
+        };
+      }
+      sessionId = sessions[0]!.sessionId;
+    }
+    return this.proxyLifecycle.sendFromScript(
+      sessionId,
+      request.direction,
+      request.state ?? undefined,
+      request.name,
+      request.data,
+    );
   }
 
   async startListening(input: unknown): Promise<ActionResult<{ proxy: ProxyState }>> {
@@ -374,6 +430,7 @@ export class AppService {
     this.captureTransfer.sessionEnded(sessionId, endedAt);
     this.logging.logSessionEnded(sessionId, endedAt);
     this.transferRequests.cancelSession(sessionId);
+    this.scriptService.sessionEnded(sessionId);
   }
 
   addOfflineAccount(username: unknown) {
@@ -492,6 +549,31 @@ export class AppService {
   }
 
   /* ------------------------------------------------------------------ */
+  /* Event-driven JavaScript scripts                                      */
+
+  /* ------------------------------------------------------------------ */
+
+  getScriptsSnapshot(): ScriptsSnapshot {
+    return this.scriptService.snapshot();
+  }
+
+  saveScript(input: unknown, originalId: unknown = null) {
+    return this.scriptService.saveScript(input, originalId);
+  }
+
+  deleteScript(id: unknown) {
+    return this.scriptService.deleteScript(id);
+  }
+
+  setScriptEnabled(id: unknown, enabled: unknown) {
+    return this.scriptService.setScriptEnabled(id, enabled);
+  }
+
+  clearScriptLogs(scriptId?: unknown) {
+    return this.scriptService.clearLogs(scriptId);
+  }
+
+  /* ------------------------------------------------------------------ */
   /* Saved filters, profiles, hidden types, detail levels, alerts         */
 
   /* ------------------------------------------------------------------ */
@@ -569,6 +651,7 @@ export class AppService {
   }
 
   async dispose(): Promise<void> {
+    this.scriptService.dispose();
     this.filterService.dispose();
     await this.mcp.dispose();
     await this.stopListening();

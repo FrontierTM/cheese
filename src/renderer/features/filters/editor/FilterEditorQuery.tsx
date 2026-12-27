@@ -4,7 +4,11 @@ import type { KeyboardEvent as ReactKeyboardEvent, Ref } from "react";
 import { Button } from "@/renderer/components/ui/actions/Button";
 import { DirectionIcon } from "@/renderer/components/ui/feedback/Badges";
 import { Spinner } from "@/renderer/components/ui/feedback/Spinner";
-import { Textarea } from "@/renderer/components/ui/forms/Textarea";
+import { InlineCode } from "@/renderer/components/ui/viewers/code/CodeBlock";
+import {
+  CodeEditor,
+  type CodeEditorHandle,
+} from "@/renderer/components/ui/viewers/code/CodeEditor";
 import { FieldError } from "@/renderer/features/filters/FiltersControls";
 import { SECTION_TITLE, SegmentedRadio } from "@/renderer/features/monitor/stats/StatsUi";
 import { DIRECTION_META } from "@/renderer/lib/packets/protocol";
@@ -47,7 +51,7 @@ export interface FilterEditorQuerySectionProps {
   sectionRef: Ref<HTMLDivElement>;
   builderTabRef: Ref<HTMLButtonElement>;
   queryTabRef: Ref<HTMLButtonElement>;
-  queryTextareaRef: Ref<HTMLTextAreaElement>;
+  queryTextareaRef: Ref<CodeEditorHandle>;
   onSelectMode: (mode: EditorMode) => void;
   onTabKeyDown: (event: ReactKeyboardEvent<HTMLButtonElement>, tab: EditorMode) => void;
   onRowChange: (id: string, nextRow: FilterBuilderRow) => void;
@@ -156,7 +160,13 @@ export function FilterEditorQuerySection({
               className="min-w-0 max-w-full flex-1 truncate text-right font-mono text-micro text-cream-faint"
               title={draftQuery || "Empty query"}
             >
-              {draftQuery ? `→ ${draftQuery}` : "Empty query"}
+              {draftQuery ? (
+                <>
+                  → <InlineCode code={draftQuery} language="query" />
+                </>
+              ) : (
+                "Empty query"
+              )}
             </span>
           </div>
 
@@ -177,22 +187,21 @@ export function FilterEditorQuerySection({
           aria-labelledby="filter-tab-query"
           className="flex flex-col gap-2"
         >
-          <Textarea
+          <CodeEditor
             ref={queryTextareaRef}
             id="filter-query"
-            aria-label="Filter query"
+            language="query"
             value={draftQuery}
             onValueChange={onQueryChange}
             rows={3}
             maxLength={MAX_QUERY_LENGTH}
-            spellCheck={false}
-            autoComplete="off"
             placeholder={
               "packet:chat_message OR packet:system_chat\nsize:>16kb · json:health · hex:1a 02 ?? ff"
             }
-            aria-invalid={queryFieldError || queryState.blocked ? true : undefined}
-            aria-describedby="filter-query-diagnostic"
-            className="bg-ink px-2.5 py-2 font-mono text-label leading-relaxed placeholder:text-cream-faint selection:bg-cheese/30 focus:border-cheese focus:bg-ink focus:ring-cheese/15"
+            invalid={Boolean(queryFieldError || queryState.blocked)}
+            ariaLabel="Filter query"
+            ariaDescribedBy="filter-query-diagnostic"
+            className="bg-ink"
           />
 
           <FilterQueryStatusLine

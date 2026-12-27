@@ -2,6 +2,7 @@ import type { JsonMatch, JsonPathSegment } from "@shared/contracts/models";
 import { Braces, TriangleAlert } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Button } from "@/renderer/components/ui/actions/Button";
+import { CodeBlock } from "@/renderer/components/ui/viewers/code/CodeBlock";
 import {
   buildMatchIndex,
   buildPathRevealState,
@@ -269,9 +270,11 @@ export function JsonTreeView({
           <TriangleAlert className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
           <span>This preview can't be shown as a tree: {message}</span>
         </div>
-        <pre className="mt-3 whitespace-pre-wrap break-words font-mono text-label leading-[1.7] text-[#e8e1d6]">
-          {text}
-        </pre>
+        <CodeBlock
+          code={text}
+          language="json"
+          className="mt-3 whitespace-pre-wrap break-words text-label leading-[1.7] text-[#e8e1d6]"
+        />
       </div>
     );
   }

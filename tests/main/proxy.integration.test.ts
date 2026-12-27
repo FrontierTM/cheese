@@ -20,7 +20,13 @@ import {
   type SessionIdentity,
 } from "@/main/proxy/ProxySession";
 import type { ProfileKeys, SessionJoinClient } from "@/main/proxy/upstreamEncryption";
-import { decryptPkcs1, delay, waitForEvent, waitUntil } from "../support/helpers";
+import {
+  captureConsoleWarningsAsync,
+  decryptPkcs1,
+  delay,
+  waitForEvent,
+  waitUntil,
+} from "../support/helpers";
 
 setDefaultTimeout(180_000);
 
@@ -411,33 +417,43 @@ describe("proxy protocol coverage", () => {
       await startLoginRejectionTest();
 
     try {
-      const client = mc.createClient({
-        version: "1.20.1",
-        host: "127.0.0.1",
-        port: bound.port,
-        username: "WrongVersion",
-        auth: "offline",
-        hideErrors: true,
-      });
-      client.on("error", () => undefined);
-      const disconnectReason = new Promise<string>((resolve, reject) => {
-        const timer = setTimeout(() => reject(new Error("disconnect timeout")), 5000);
-        client.on("packet", ((data: { reason?: string }, meta: { state: string; name: string }) => {
-          if (meta.state === "login" && meta.name === "disconnect") {
-            clearTimeout(timer);
-            resolve(String(data.reason ?? ""));
-          }
-        }) as NmpPacketHandler);
-      });
-      const reason = await disconnectReason;
-      await waitForEvent(client, "end", 5000);
-      await delay(150);
+      await captureConsoleWarningsAsync(async (warnings) => {
+        const client = mc.createClient({
+          version: "1.20.1",
+          host: "127.0.0.1",
+          port: bound.port,
+          username: "WrongVersion",
+          auth: "offline",
+          hideErrors: true,
+        });
+        client.on("error", () => undefined);
+        const disconnectReason = new Promise<string>((resolve, reject) => {
+          const timer = setTimeout(() => reject(new Error("disconnect timeout")), 5000);
+          client.on("packet", ((
+            data: { reason?: string },
+            meta: { state: string; name: string },
+          ) => {
+            if (meta.state === "login" && meta.name === "disconnect") {
+              clearTimeout(timer);
+              resolve(String(data.reason ?? ""));
+            }
+          }) as NmpPacketHandler);
+        });
+        const reason = await disconnectReason;
+        await waitForEvent(client, "end", 5000);
+        await delay(150);
 
-      expect(reason).toContain("1.20.4");
-      expect(reason).toContain("1.20.1");
-      expect(didReachBackend()).toBe(false);
-      expect(captures).toHaveLength(0);
-      expect(errors).toEqual([]);
+        expect(reason).toContain("1.20.4");
+        expect(reason).toContain("1.20.1");
+        expect(didReachBackend()).toBe(false);
+        expect(captures).toHaveLength(0);
+        expect(errors).toEqual([]);
+        expect(
+          warnings.some(
+            (line) => line.includes("Protocol diagnostic") && line.includes("login_start"),
+          ),
+        ).toBe(true);
+      });
     } finally {
       await proxy.stop();
       backend.close();

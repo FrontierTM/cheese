@@ -31,6 +31,7 @@ import type {
   VersionCatalog,
 } from "@shared/contracts/models";
 import type { BunMessages } from "@shared/contracts/rpc";
+import type { ScriptDefinition, ScriptRecord, ScriptsSnapshot } from "@shared/scripts";
 import type { LogStatus } from "@shared/settings/logging";
 import type { McpStatus } from "@shared/settings/mcp";
 import type { UiPreferences } from "@shared/settings/uiPreferences";
@@ -44,8 +45,9 @@ export type AppStoreSet = (
 export type AppStoreGet = () => AppStore;
 
 export type AppView = "home" | "monitor";
-/** Sub-views inside the Monitor stage: packet workbench, traffic stats, entities, filters, codecs, or settings. */
-export type MonitorView = "packets" | "stats" | "entities" | "filters" | "codecs" | "settings";
+/** Sub-views inside the Monitor stage: packet workbench, stats, entities, filters, codecs, scripts, or settings. */
+export type MonitorView =
+  "packets" | "stats" | "entities" | "filters" | "codecs" | "scripts" | "settings";
 export type BootStatus = "loading" | "ready" | "error";
 export type ToastKind = "success" | "error" | "info";
 
@@ -141,6 +143,7 @@ export interface AppStoreState {
   filterEvaluation: FilterEvaluation;
   filterDraftSeed: FilterDraftSeed | null;
   codecs: CodecCatalogEntry[];
+  scripts: ScriptsSnapshot;
 
   /** Last query without blocking errors; drives list filtering, search, and matches. */
   appliedSearchQuery: string;
@@ -331,6 +334,17 @@ export interface AppStoreActions {
   deleteCodec: (id: string) => Promise<ActionResult<{ codecs: CodecCatalogEntry[] }>>;
   setCodecEnabled: (id: string, enabled: boolean) => Promise<boolean>;
 
+  saveScript: (
+    script: ScriptDefinition,
+    originalId: string | null,
+  ) => Promise<ActionResult<{ script: ScriptRecord; snapshot: ScriptsSnapshot }>>;
+  deleteScript: (id: string) => Promise<ActionResult<{ snapshot: ScriptsSnapshot }>>;
+  setScriptEnabled: (
+    id: string,
+    enabled: boolean,
+  ) => Promise<ActionResult<{ snapshot: ScriptsSnapshot }>>;
+  clearScriptLogs: (scriptId?: string | null) => Promise<void>;
+
   setAddAccountOpen: (open: boolean) => void;
   pushToast: (input: ToastInput) => void;
   dismissToast: (id: number) => void;
@@ -350,6 +364,8 @@ export interface AppStoreActions {
   handleFilterConfigReloaded: (payload: BunMessages["filterConfigReloaded"]) => void;
   handleFilterConfigReloadError: (payload: BunMessages["filterConfigReloadError"]) => void;
   handleLogError: (payload: BunMessages["logError"]) => void;
+  handleScriptsChanged: (payload: BunMessages["scriptsChanged"]) => void;
+  handleScriptLogs: (payload: BunMessages["scriptLogs"]) => void;
 }
 
 export interface AppStore extends AppStoreState, AppStoreActions {}

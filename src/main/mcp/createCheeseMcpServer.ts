@@ -1,4 +1,5 @@
 import { McpServer } from "@modelcontextprotocol/server";
+import { SCRIPT_EVENTS, SCRIPT_EXAMPLE, scriptApiReference } from "@shared/scripts";
 import { z } from "zod";
 import type { AppService } from "@/main/app/AppService";
 import { computeCaptureStats } from "@/renderer/lib/stats/statsCompute";
@@ -6,17 +7,19 @@ import { buildSearchSyntaxMarkdown } from "./searchSyntax";
 import { registerExportTools } from "./tools/exportTools";
 import { registerFilterTools } from "./tools/filterTools";
 import { registerPacketTools } from "./tools/packetTools";
+import { registerScriptTools } from "./tools/scriptTools";
 import { registerWorkspaceTools } from "./tools/workspaceTools";
 
 export const MCP_SERVER_NAME = "cheese";
-export const MCP_SERVER_VERSION = "0.1.0";
+export const MCP_SERVER_VERSION = "0.2.0";
 
 export const MCP_INSTRUCTIONS = [
-  "Cheese is a local Minecraft: Java Edition packet workbench. This MCP server exposes the live capture, proxy, filters, codecs, settings, and exports.",
+  "Cheese is a local Minecraft: Java Edition packet workbench. This MCP server exposes the live capture, proxy, filters, codecs, event scripts, settings, and exports.",
   "Start with get_overview, then use get_search_syntax and search_packets (or list_packets) to find packets.",
   "Inspect packets with get_packet, get_packet_json, get_packet_hex, get_packet_field_map, get_packet_wiki, and get_packet_matches.",
+  "Automate live traffic with event scripts: read get_script_api_reference, then list_scripts, get_script, save_script, set_script_enabled, get_script_logs, and delete_script. Scripts have Node.js access (require, process, fs, fetch) and can drop, rewrite, or send live packets.",
   "Analyze traffic with get_stats and list_sessions. Export single packets with save_packet, packet data with export_packets, captures with export_capture, and a complete backup bundle with export_everything.",
-  "Read tools are safe; write/destructive tools change live app state (settings, capture, filters, proxy, accounts) and should only be used when the user asks for that change.",
+  "Read tools are safe; write/destructive tools change live app state (settings, capture, filters, proxy, accounts, scripts) and should only be used when the user asks for that change.",
 ].join(" ");
 
 function jsonResource(uri: URL, value: unknown) {
@@ -43,6 +46,7 @@ export function createCheeseMcpServer(backend: AppService): McpServer {
   registerWorkspaceTools(server, backend);
   registerPacketTools(server, backend);
   registerFilterTools(server, backend);
+  registerScriptTools(server, backend);
   registerExportTools(server, backend);
 
   server.registerResource(
@@ -95,6 +99,28 @@ export function createCheeseMcpServer(backend: AppService): McpServer {
       mimeType: "application/json",
     },
     async (uri) => jsonResource(uri, { codecs: backend.getCodecsCatalog() }),
+  );
+
+  server.registerResource(
+    "scripts",
+    "cheese://scripts",
+    {
+      title: "Cheese scripts",
+      description: "Saved event scripts, runtime statuses, and recent console lines as JSON.",
+      mimeType: "application/json",
+    },
+    async (uri) => jsonResource(uri, backend.getScriptsSnapshot()),
+  );
+
+  server.registerResource(
+    "script-api",
+    "cheese://script-api",
+    {
+      title: "Cheese scripting API reference",
+      description: "Events, script API signatures, limits, notes, and example for Cheese scripts.",
+      mimeType: "application/json",
+    },
+    async (uri) => jsonResource(uri, scriptApiReference()),
   );
 
   server.registerResource(
@@ -163,6 +189,40 @@ export function createCheeseMcpServer(backend: AppService): McpServer {
         ],
       };
     },
+  );
+
+  server.registerPrompt(
+    "write_script",
+    {
+      title: "Write an event script",
+      description:
+        "Guide creation of a Cheese JavaScript script that reacts to proxy events, with validation and console checks.",
+      argsSchema: z.object({
+        goal: z
+          .string()
+          .describe("What the script should do, including which packets or sessions."),
+        name: z.string().optional().describe("Optional script name."),
+      }),
+    },
+    ({ goal, name }) => ({
+      description: "Create, save, and verify a Cheese event script.",
+      messages: [
+        {
+          role: "user",
+          content: {
+            type: "text",
+            text: [
+              `Write a Cheese script${name ? ` named "${name}"` : ""} that: ${goal}`,
+              "Call get_script_api_reference first and follow its event names, limits, and synchronous handler rules.",
+              "Scripts have full Node.js access (require, process, fs, fetch); keep packet decisions synchronous and handle async errors.",
+              "Save it with save_script (enabled: false unless the user explicitly wants it running immediately), enable it with set_script_enabled only when appropriate, then inspect get_script_logs to verify behavior and report the script id, status, and any errors.",
+              `Available events: ${SCRIPT_EVENTS.map((event) => event.name).join(", ")}.`,
+              `Example:\n${SCRIPT_EXAMPLE}`,
+            ].join("\n\n"),
+          },
+        },
+      ],
+    }),
   );
 
   server.registerPrompt(

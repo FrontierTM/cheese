@@ -16,6 +16,7 @@ import {
   toJsonSafe,
 } from "@/main/capture/preview/formatters";
 import type { CaptureRecordInput } from "@/main/proxy/ProxySession";
+import { captureConsoleWarnings } from "../support/helpers";
 
 function record(overrides: Partial<CaptureRecordInput> = {}): CaptureRecordInput {
   return {
@@ -291,7 +292,12 @@ describe("PacketStore", () => {
     if (events[0]?.type === "added") {
       expect(events[0].packets.map((p) => p.name)).toEqual(["keep_alive", "chat"]);
     }
-    expect(store.getDetail(1)?.preview.json).toContain("42");
+    const detail = captureConsoleWarnings((warnings) => {
+      const result = store.getDetail(1);
+      expect(warnings.some((line) => line.includes("Re-encoded keep_alive differs"))).toBe(true);
+      return result;
+    });
+    expect(detail?.preview.json).toContain("42");
     expect(store.getRaw(1)?.raw.equals(record().raw)).toBe(true);
     expect(store.getRowPreview(1)).toBe("0x21002a");
     expect(store.getRowPreview(999)).toBeNull();
@@ -317,7 +323,12 @@ describe("PacketStore", () => {
     const expected: PacketProvenance = { kind: "proxy_generated", reason: "login_start" };
     expect(generated.provenance).toEqual(expected);
     expect(store.getSummary(generated.id)?.provenance).toEqual(expected);
-    expect(store.getDetail(generated.id)?.provenance).toEqual(expected);
+    const detail = captureConsoleWarnings((warnings) => {
+      const result = store.getDetail(generated.id);
+      expect(warnings.some((line) => line.includes("Re-encoded login_start differs"))).toBe(true);
+      return result;
+    });
+    expect(detail?.provenance).toEqual(expected);
     expect(store.getRaw(generated.id)?.summary.provenance).toEqual(expected);
     expect(store.getSummaries().map((packet) => packet.provenance)).toEqual([
       { kind: "relayed" },
@@ -367,7 +378,11 @@ describe("PacketStore", () => {
 
     const mismatched = store.add(record());
     expect(store.getRowPreview(mismatched.id)).toBe('{"keepAliveId":"42"}');
-    const validation = store.getValidation(mismatched.id);
+    const validation = captureConsoleWarnings((warnings) => {
+      const result = store.getValidation(mismatched.id);
+      expect(warnings.some((line) => line.includes("Re-encoded keep_alive differs"))).toBe(true);
+      return result;
+    });
     expect(validation?.validity).toBe("invalid");
     expect(store.getRowPreview(mismatched.id)).toBe("0x21002a");
     expect(store.getSummary(mismatched.id)?.validity).toBeUndefined();

@@ -2,6 +2,7 @@ import type { AddressInfo } from "node:net";
 import { createServer, type Server, type Socket } from "node:net";
 import type { CustomPayloadDecoder } from "@shared/codecs";
 import type { AppError, PacketDirection, ProtocolState } from "@shared/contracts/models";
+import type { PacketInterceptor } from "./controllers/proxySessionTypes";
 import {
   type CaptureRecordInput,
   ProxySession,
@@ -17,6 +18,15 @@ export interface SessionStartInfo {
   version: string;
   targetHost: string;
   targetPort: number;
+}
+
+/** Active session facts exposed to scripts through `cheese.sessions()`. */
+export interface ProxySessionSummary {
+  sessionId: number;
+  version: string;
+  targetHost: string;
+  targetPort: number;
+  startedAt: number;
 }
 
 export interface ProxyServerOptions {
@@ -36,6 +46,9 @@ export interface ProxyServerOptions {
   /** Optional payload codec resolver; built-in codecs are used when omitted. */
   decodeCustomPayload?: CustomPayloadDecoder;
   joinServer?: SessionJoinClient;
+
+  /** Optional script packet interceptor applied to every relayed packet. */
+  interceptPacket?: PacketInterceptor;
 
   authorizeTransfer?(request: TransferAuthorizationDetails): Promise<TransferVerdict>;
 
@@ -104,6 +117,7 @@ export class ProxyServer {
   private readonly options: ProxyServerOptions;
   private server?: Server;
   private readonly sessions = new Map<number, ProxySession>();
+  private readonly sessionSummaries = new Map<number, ProxySessionSummary>();
   private readonly redirects = new Map<number, RedirectEntry>();
   private closing = false;
 
@@ -185,6 +199,7 @@ export class ProxyServer {
       session.close();
     }
     this.sessions.clear();
+    this.sessionSummaries.clear();
     this.notifySessionCount();
 
     try {
@@ -214,6 +229,28 @@ export class ProxyServer {
     return session.resend(state, direction, name, raw);
   }
 
+  /** Summary of active proxied sessions, oldest first. */
+  listSessions(): ProxySessionSummary[] {
+    return [...this.sessionSummaries.values()].sort(
+      (left, right) => left.sessionId - right.sessionId,
+    );
+  }
+
+  /** Send a script-generated packet through one live session. */
+  sendFromScript(
+    sessionId: number,
+    direction: PacketDirection,
+    state: ProtocolState | undefined,
+    name: string,
+    data: Record<string, unknown>,
+  ): { ok: true; sessionId: number } | { ok: false; reason: string } {
+    const session = this.sessions.get(sessionId);
+    if (!session?.isAlive) return { ok: false, reason: `Session ${sessionId} is not active.` };
+    const result = session.sendGenerated(direction, state, name, data);
+    if (!result.ok) return result;
+    return { ok: true, sessionId };
+  }
+
   private accept(socket: Socket, redirect?: RedirectEndpoint): void {
     if (this.closing) {
       socket.destroy();
@@ -221,11 +258,13 @@ export class ProxyServer {
     }
 
     const sessionId = allocateSessionId();
+    const targetHost = redirect?.host ?? this.options.targetHost;
+    const targetPort = redirect?.port ?? this.options.targetPort;
     const session = new ProxySession(socket, {
       sessionId,
       version: this.options.version,
-      targetHost: redirect?.host ?? this.options.targetHost,
-      targetPort: redirect?.port ?? this.options.targetPort,
+      targetHost,
+      targetPort,
       spoofHost: this.options.spoofHost,
       spoofUuid: this.options.spoofUuid,
       forgeFml: this.options.forgeFml,
@@ -234,23 +273,32 @@ export class ProxyServer {
       capture: this.options.capture,
       decodeCustomPayload: this.options.decodeCustomPayload,
       joinServer: this.options.joinServer,
+      interceptPacket: this.options.interceptPacket,
       authorizeTransfer: this.options.authorizeTransfer,
       createTransferRedirect: (targetHost, targetPort, localAddress) =>
         this.createTransferRedirect(targetHost, targetPort, localAddress),
       onError: (error) => this.options.onError(error),
       onEnd: () => {
         if (this.sessions.delete(sessionId)) {
+          this.sessionSummaries.delete(sessionId);
           this.options.onSessionEnded?.(sessionId);
           this.notifySessionCount();
         }
       },
     });
     this.sessions.set(sessionId, session);
+    this.sessionSummaries.set(sessionId, {
+      sessionId,
+      version: this.options.version,
+      targetHost,
+      targetPort,
+      startedAt: Date.now(),
+    });
     this.options.onSessionStarted?.({
       sessionId,
       version: this.options.version,
-      targetHost: redirect?.host ?? this.options.targetHost,
-      targetPort: redirect?.port ?? this.options.targetPort,
+      targetHost,
+      targetPort,
     });
     this.notifySessionCount();
   }

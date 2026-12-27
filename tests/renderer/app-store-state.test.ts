@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import type { Account, Bootstrap, ConnectionSettings } from "@shared/contracts/models";
 import { DEFAULT_WIKI_URL } from "@shared/contracts/models";
 import { createDefaultCaptureDetailLevels } from "@shared/filters/captureDetail";
+import { emptyScriptsSnapshot } from "@shared/scripts";
 import { createDefaultLogSettings } from "@shared/settings/logging";
 import { createDefaultMcpStatus, DEFAULT_MCP_SETTINGS } from "@shared/settings/mcp";
 import {
@@ -57,6 +58,7 @@ function bootstrap(overrides: Partial<Bootstrap> = {}): Bootstrap {
     profiles: [],
     activeProfileId: null,
     codecs: [],
+    scripts: emptyScriptsSnapshot(),
     ...overrides,
   };
 }

@@ -15,7 +15,13 @@ import { fail, ok } from "@/main/actionResult";
 import { readSettingsShape } from "@/main/app/settings/settingsInput";
 import type { TransferRequestBroker } from "@/main/app/transfer/transferRequests";
 import type { Logger } from "@/main/logging/logger";
-import { ProxyBindError, ProxyServer, type SessionStartInfo } from "@/main/proxy/ProxyServer";
+import type { PacketInterceptor } from "@/main/proxy/controllers/proxySessionTypes";
+import {
+  ProxyBindError,
+  ProxyServer,
+  type ProxySessionSummary,
+  type SessionStartInfo,
+} from "@/main/proxy/ProxyServer";
 import type { CaptureRecordInput, ResendResult, SessionIdentity } from "@/main/proxy/ProxySession";
 import { resolveTargetEndpoint, type SrvResolver } from "@/main/proxy/targetResolver";
 import type { SessionJoinClient } from "@/main/proxy/upstreamEncryption";
@@ -35,6 +41,7 @@ export interface ProxyLifecycleServiceOptions {
   joinServerFactory: () => SessionJoinClient;
   capture: (record: CaptureRecordInput) => void;
   decodeCustomPayload: CustomPayloadDecoder;
+  interceptPacket?: PacketInterceptor;
   onSessionStarted: (session: SessionStartInfo) => void;
   onSessionEnded: (sessionId: number) => void;
   onProxyError: (error: AppError) => void;
@@ -68,6 +75,21 @@ export class ProxyLifecycleService {
   ): ResendResult | null {
     if (!this.proxy) return null;
     return this.proxy.resend(sessionId, state, direction, name, raw);
+  }
+
+  listSessions(): ProxySessionSummary[] {
+    return this.proxy?.listSessions() ?? [];
+  }
+
+  sendFromScript(
+    sessionId: number,
+    direction: PacketDirection,
+    state: ProtocolState | undefined,
+    name: string,
+    data: Record<string, unknown>,
+  ): { ok: true; sessionId: number } | { ok: false; reason: string } {
+    if (!this.proxy) return { ok: false, reason: "The proxy is not listening." };
+    return this.proxy.sendFromScript(sessionId, direction, state, name, data);
   }
 
   private startCancelled(): ActionResult<{ proxy: ProxyState }> {
@@ -195,6 +217,7 @@ export class ProxyLifecycleService {
         chatSigning: this.options.getPreferences().chatSigning !== "off",
         capture: (record) => this.options.capture(record),
         decodeCustomPayload: (input) => this.options.decodeCustomPayload(input),
+        interceptPacket: this.options.interceptPacket,
         joinServer,
         authorizeTransfer: (details) =>
           this.options.transferRequests.authorize(

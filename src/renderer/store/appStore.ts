@@ -1,6 +1,7 @@
 import { create } from "zustand";
 import { createCaptureSlice } from "@/renderer/store/slices/appStoreCaptureSlice";
 import { createFilterSlice } from "@/renderer/store/slices/appStoreFilterSlice";
+import { createScriptSlice } from "@/renderer/store/slices/appStoreScriptSlice";
 import { createSearchSlice } from "@/renderer/store/slices/appStoreSearchSlice";
 import { createSessionSlice } from "@/renderer/store/slices/appStoreSessionSlice";
 import { createUiSlice } from "@/renderer/store/slices/appStoreUiSlice";
@@ -41,6 +42,7 @@ export const useAppStore = create<AppStore>()((set, get) => {
     ...createCaptureSlice(context),
     ...createSearchSlice(context),
     ...createFilterSlice(context),
+    ...createScriptSlice(context),
     ...createUiSlice(context),
   };
 });

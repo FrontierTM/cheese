@@ -52,6 +52,70 @@ describe("ProxySessionRelay", () => {
     expect(captured[0]?.raw).toEqual(Buffer.from([1, 2]));
   });
 
+  test("lets a packet interceptor drop or replace relayed packets with script provenance", () => {
+    const localWrites: string[] = [];
+    const upstreamWrites: string[] = [];
+    const captured: CaptureRecordInput[] = [];
+    const local = fakeClient(localWrites);
+    const upstream = fakeClient(upstreamWrites);
+    const relay = new ProxySessionRelay({
+      sessionId: 7,
+      version: "1.20.4",
+      capture: (record) => captured.push(record),
+      local,
+      upstream: () => upstream,
+      interceptPacket: (input) => {
+        if (input.direction === "incoming" && input.name === "keep_alive") {
+          return { action: "drop" };
+        }
+        if (input.direction === "outgoing") {
+          return {
+            action: "replace",
+            raw: Buffer.from("ff", "hex"),
+            data: { ...(input.data as Record<string, unknown>), patched: true },
+          };
+        }
+        return { action: "allow" };
+      },
+    });
+
+    relay.forwardToLocal(Buffer.from("01", "hex"), "play", "keep_alive", { keepAliveId: 1n });
+    relay.forwardToUpstream(Buffer.from("02", "hex"), "play", "chat_command", { command: "hi" });
+    relay.forwardToLocal(Buffer.from("03", "hex"), "play", "set_time", { time: 5n });
+
+    expect(localWrites).toEqual(["03"]);
+    expect(upstreamWrites).toEqual(["ff"]);
+    expect(captured).toHaveLength(2);
+    expect(captured[0]).toMatchObject({
+      direction: "outgoing",
+      name: "chat_command",
+      data: { command: "hi", patched: true },
+      provenance: { kind: "proxy_rewritten", reason: "script_rewritten" },
+    });
+    expect(captured[0]?.raw).toEqual(Buffer.from("ff", "hex"));
+    expect(captured[1]).toMatchObject({
+      direction: "incoming",
+      name: "set_time",
+      provenance: { kind: "relayed" },
+    });
+  });
+
+  test("allows the packet when the interceptor throws", () => {
+    const writes: string[] = [];
+    const relay = new ProxySessionRelay({
+      sessionId: 8,
+      version: "1.20.4",
+      capture: () => {},
+      local: fakeClient(writes),
+      upstream: () => undefined,
+      interceptPacket: () => {
+        throw new Error("hook failed");
+      },
+    });
+    relay.forwardToLocal(Buffer.from("0a", "hex"), "play", "set_time", {});
+    expect(writes).toEqual(["0a"]);
+  });
+
   test("forwards to upstream only when connected and captures outgoing packets", () => {
     const writes: string[] = [];
     const captured: CaptureRecordInput[] = [];

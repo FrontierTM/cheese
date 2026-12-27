@@ -20,6 +20,7 @@ import { Field } from "@/renderer/components/ui/forms/Field";
 import { Input } from "@/renderer/components/ui/forms/Input";
 import { Switch } from "@/renderer/components/ui/forms/Switch";
 import { PanelHeader } from "@/renderer/components/ui/layout/Card";
+import { CodeBlock } from "@/renderer/components/ui/viewers/code/CodeBlock";
 import { STATS_CARD } from "@/renderer/features/monitor/stats/StatsUi";
 import { copyToClipboard } from "@/renderer/lib/platform/clipboard";
 import { cn } from "@/renderer/lib/ui/cn";
@@ -385,9 +386,11 @@ export function McpSettingsCard({
 
           <div className="min-w-0">
             <p className="mb-1.5 text-cream-faint">Client config preview</p>
-            <pre className="max-h-40 overflow-auto rounded-md border border-line bg-ink p-2.5 font-mono text-caption leading-relaxed text-cream-dim">
-              {previewConfig}
-            </pre>
+            <CodeBlock
+              code={previewConfig}
+              language="json"
+              className="max-h-40 overflow-auto rounded-md border border-line bg-ink p-2.5 text-caption leading-relaxed text-cream-dim"
+            />
           </div>
         </fieldset>
       </div>

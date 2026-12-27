@@ -323,6 +323,21 @@ const scenarios = {
     await click(clickContains("button", "Profiles"));
     await waitForText("Filter profiles");
   },
+  async "filters-query-typed"() {
+    await load("live");
+    await waitForText("Follow tail");
+    await clickNav("Filters");
+    await waitForText("Saved filters");
+    await click(clickText("New filter", "button"));
+    await sleep(300);
+    await click(clickContains('[role="tab"]', "Query"));
+    await sleep(300);
+    await evaluate(`document.querySelector("#filter-query")?.focus()`);
+    await send("Input.insertText", {
+      text: 'packet:/^entity_/c OR size:>16kb -packet:keep_alive strings:"Welcome to"',
+    });
+    await sleep(350);
+  },
   async "filters-query-ref"() {
     await load("live");
     await waitForText("Follow tail");
@@ -461,6 +476,65 @@ const scenarios = {
     await click(clickText("Import codecs", "button"));
     await waitForText("Import codecs");
     await sleep(250);
+  },
+  async scripts() {
+    await load("live");
+    await waitForText("Follow tail");
+    await clickNav("Scripts");
+    await waitForText("Your scripts");
+  },
+  async "scripts-reference"() {
+    await load("live");
+    await waitForText("Follow tail");
+    await clickNav("Scripts");
+    await waitForText("Your scripts");
+    await click(clickText("Reference", "button"));
+    await waitForText("Scripting reference");
+  },
+  async "scripts-new"() {
+    await load("live");
+    await waitForText("Follow tail");
+    await clickNav("Scripts");
+    await waitForText("Your scripts");
+    await click(clickText("New script", "button"));
+    await waitForText("Unsaved changes");
+  },
+  async "scripts-saved"() {
+    await load("live");
+    await waitForText("Follow tail");
+    await clickNav("Scripts");
+    await waitForText("Your scripts");
+    await click(clickText("New script", "button"));
+    await waitForText("Unsaved changes");
+    await click(clickText("Save", "button"));
+    await waitForText("Script created");
+  },
+  async "scripts-save-error"() {
+    await load("live");
+    await waitForText("Follow tail");
+    await clickNav("Scripts");
+    await waitForText("Your scripts");
+    await click(clickText("New script", "button"));
+    await waitForText("Unsaved changes");
+    await evaluate(`document.querySelector("#script-source")?.focus()`);
+    await send("Input.dispatchKeyEvent", {
+      type: "keyDown",
+      modifiers: 2,
+      key: "a",
+      code: "KeyA",
+      windowsVirtualKeyCode: 65,
+    });
+    await send("Input.dispatchKeyEvent", {
+      type: "keyUp",
+      modifiers: 2,
+      key: "a",
+      code: "KeyA",
+      windowsVirtualKeyCode: 65,
+    });
+    await send("Input.insertText", { text: "cheese.on('packet.incoming', (event) => {" });
+    await sleep(200);
+    await click(clickText("Save", "button"));
+    await waitForText("Script has a syntax error");
   },
   async "boot-error"() {
     await load("booterror");

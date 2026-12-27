@@ -12,6 +12,7 @@ import {
 } from "@shared/filters/captureDetail";
 import { sanitizeFilterProfilesState } from "@shared/filters/filterProfiles";
 import { sanitizeHiddenPacketTypesState } from "@shared/filters/hiddenPackets";
+import { emptyScriptsSnapshot } from "@shared/scripts";
 import {
   createDefaultLogSettings,
   sanitizeLogSettings,
@@ -26,6 +27,7 @@ import { sanitizeUiPreferences } from "@shared/settings/uiPreferences";
 import { DEFAULT_FOLLOW_TAIL } from "@/renderer/lib/monitor/followTail";
 import { DEFAULT_MONITOR_FILTERS, normalizePackets } from "@/renderer/lib/packets/packets";
 import { FALLBACK_SETTINGS, normalizeSettings } from "@/renderer/lib/platform/settings";
+import { sanitizeScriptsSnapshot } from "@/renderer/lib/scripts/scriptsUi";
 import type { AppStoreState, ContentSearchState, PacketMatchesState } from "./appStoreTypes";
 
 const EMPTY_CATALOG: VersionCatalog = { versions: [], defaultVersion: "" };
@@ -139,6 +141,7 @@ export function buildBootstrapState(
     filterEvaluation: EMPTY_FILTER_EVALUATION,
     filterDraftSeed: null,
     codecs: Array.isArray(data.codecs) ? data.codecs : [],
+    scripts: sanitizeScriptsSnapshot(data.scripts),
     appliedSearchQuery: "",
     contentSearch: EMPTY_CONTENT_SEARCH,
     packetMatches: EMPTY_PACKET_MATCHES,
@@ -184,6 +187,7 @@ export function createInitialAppState(): AppStoreState {
     filterEvaluation: EMPTY_FILTER_EVALUATION,
     filterDraftSeed: null,
     codecs: [],
+    scripts: emptyScriptsSnapshot(),
 
     appliedSearchQuery: "",
     contentSearch: EMPTY_CONTENT_SEARCH,

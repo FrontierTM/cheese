@@ -11,6 +11,7 @@ import {
   useRef,
   useState,
 } from "react";
+import type { CodeEditorHandle } from "@/renderer/components/ui/viewers/code/CodeEditor";
 import {
   builderRowsToQuery,
   createBuilderRow,
@@ -79,7 +80,7 @@ export function useFilterEditorController({
 
   const cardRef = useRef<HTMLFormElement | null>(null);
   const nameInputRef = useRef<HTMLInputElement | null>(null);
-  const queryTextareaRef = useRef<HTMLTextAreaElement | null>(null);
+  const queryTextareaRef = useRef<CodeEditorHandle | null>(null);
   const querySectionRef = useRef<HTMLDivElement | null>(null);
   const actionsSelectRef = useRef<HTMLButtonElement | null>(null);
   const builderTabRef = useRef<HTMLButtonElement | null>(null);

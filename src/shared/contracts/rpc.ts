@@ -1,4 +1,10 @@
 import type { CodecCatalogEntry, PayloadCodecDefinition } from "@shared/codecs";
+import type {
+  ScriptDefinition,
+  ScriptLogEntry,
+  ScriptRecord,
+  ScriptsSnapshot,
+} from "@shared/scripts";
 import type { LogStatus } from "@shared/settings/logging";
 import type { McpStatus } from "@shared/settings/mcp";
 import type { RPCSchema } from "electrobun/rpc";
@@ -304,6 +310,23 @@ export type BunRequests = {
     params: { id: string; enabled: boolean };
     response: ActionResult<{ codecs: CodecCatalogEntry[] }>;
   };
+  getScripts: { params: Record<string, never>; response: ScriptsSnapshot };
+  saveScript: {
+    params: { script: ScriptDefinition; originalId: string | null };
+    response: ActionResult<{ script: ScriptRecord; snapshot: ScriptsSnapshot }>;
+  };
+  deleteScript: {
+    params: { id: string };
+    response: ActionResult<{ snapshot: ScriptsSnapshot }>;
+  };
+  setScriptEnabled: {
+    params: { id: string; enabled: boolean };
+    response: ActionResult<{ snapshot: ScriptsSnapshot }>;
+  };
+  clearScriptLogs: {
+    params: { scriptId?: string | null };
+    response: ActionResult<{ snapshot: ScriptsSnapshot }>;
+  };
   copyText: {
     params: { text: string };
     response: ActionResult<{ copied: true }>;
@@ -354,6 +377,8 @@ export type BunMessages = {
   filterConfigReloadError: { message: string; timestamp: number };
   logError: { message: string; timestamp: number };
   titleBarOverlay: { hovered: boolean; pressed: boolean };
+  scriptsChanged: { snapshot: ScriptsSnapshot };
+  scriptLogs: { entries: ScriptLogEntry[] };
 };
 
 export type WebviewMessages = Record<string, never>;

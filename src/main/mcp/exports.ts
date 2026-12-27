@@ -11,6 +11,7 @@ import {
 } from "@shared/contracts/exports";
 import type { ActionResult, AppError, PacketSummary } from "@shared/contracts/models";
 import { FILTERS_EXPORT_FORMAT, stripRuleForExport } from "@shared/filters/filters";
+import { SCRIPTS_EXPORT_FORMAT } from "@shared/scripts";
 import { fail, ok } from "@/main/actionResult";
 import type { AppService } from "@/main/app/AppService";
 import { resolveExportDirectory, writeUniqueFile } from "@/main/app/capture/exportFiles";
@@ -530,6 +531,11 @@ export async function exportEverythingBundle(
       format: CODEC_MANIFEST_FORMAT,
       exportedAt,
       codecs: customCodecs.map(stripCodecForExport),
+    });
+    await addJson("scripts.json", {
+      format: SCRIPTS_EXPORT_FORMAT,
+      exportedAt,
+      scripts: bootstrap.scripts.scripts,
     });
 
     await addJson("settings.json", bootstrap.settings);

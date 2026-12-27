@@ -130,7 +130,9 @@ export type PacketProvenanceReason =
   | "chat_session"
   | "chat_signing"
   | "chat_acknowledgement"
-  | "transfer_redirect";
+  | "transfer_redirect"
+  | "script_sent"
+  | "script_rewritten";
 
 /**
  * Origin provenance for one captured packet. Direction identifies the leg the
@@ -511,6 +513,7 @@ export interface Bootstrap {
   profiles: FilterProfile[];
   activeProfileId: string | null;
   codecs: import("@shared/codecs").CodecCatalogEntry[];
+  scripts: import("@shared/scripts").ScriptsSnapshot;
 }
 
 export interface MicrosoftDeviceCode {

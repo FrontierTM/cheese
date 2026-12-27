@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 import { Button } from "@/renderer/components/ui/actions/Button";
 import { Modal } from "@/renderer/components/ui/overlays/Modal";
 import { ModalHeader } from "@/renderer/components/ui/overlays/ModalHeader";
+import { InlineCode } from "@/renderer/components/ui/viewers/code/CodeBlock";
 import { SECTION_TITLE, STATS_CARD } from "@/renderer/features/monitor/stats/StatsUi";
 import {
   FILTER_TEMPLATES,
@@ -54,7 +55,7 @@ export function TemplatesSection({
                 className="mt-2.5 line-clamp-3 break-words whitespace-pre-wrap rounded border border-line bg-ink px-2 py-1.5 font-mono text-micro leading-relaxed text-cream-dim"
                 title={template.query}
               >
-                {template.query}
+                <InlineCode code={template.query} language="query" />
               </div>
               <div className="mt-auto pt-3">
                 <Button
@@ -123,7 +124,7 @@ export function RecentSearchesCard({
                 className="min-w-0 flex-1 basis-[180px] truncate font-mono text-caption text-cream-dim"
                 title={query}
               >
-                {query}
+                <InlineCode code={query} language="query" />
               </span>
               <div className="flex shrink-0 items-center gap-1.5">
                 <Button
@@ -226,7 +227,11 @@ export function QueryReferenceModal({
                 aria-label={`Copy query ${snippet.query}`}
                 className="group flex w-full min-w-0 items-start justify-between gap-2 rounded border border-line bg-ink px-2 py-1.5 text-left font-mono text-caption leading-relaxed text-cheese-soft outline-none transition-colors hover:border-cheese focus-visible:ring-2 focus-visible:ring-cheese/50"
               >
-                <span className="min-w-0 break-words whitespace-pre-wrap">{snippet.query}</span>
+                <InlineCode
+                  code={snippet.query}
+                  language="query"
+                  className="min-w-0 whitespace-pre-wrap break-words"
+                />
                 <Copy
                   className="mt-0.5 size-3 shrink-0 text-cream-faint transition-colors group-hover:text-cheese-soft"
                   aria-hidden="true"

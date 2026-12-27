@@ -136,7 +136,7 @@ export function registerExportTools(server: McpServer, backend: AppService): voi
     {
       title: "Export everything",
       description:
-        "Create a timestamped cheese-everything folder containing: capture.cheese archive, per-session ReplayMod .mcpr replays, full packets.jsonl (decoded + raw hex), stats.json, stats.md, importable filters.json + filter-config.json, importable codecs.json, settings.json, redacted preferences.json + accounts.json, catalog.json, packet-types.json for captured versions, log files (includeLogs=true), and manifest.json. Use this for a complete backup or to hand the capture to another tool.",
+        "Create a timestamped cheese-everything folder containing: capture.cheese archive, per-session ReplayMod .mcpr replays, full packets.jsonl (decoded + raw hex), stats.json, stats.md, importable filters.json + filter-config.json, importable codecs.json, scripts.json, settings.json, redacted preferences.json + accounts.json, catalog.json, packet-types.json for captured versions, log files (includeLogs=true), and manifest.json. Use this for a complete backup or to hand the capture to another tool.",
       inputSchema: z.object({
         directory: directoryField,
         includeLogs: z

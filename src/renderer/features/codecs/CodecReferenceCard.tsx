@@ -8,6 +8,7 @@ import {
 import { Copy } from "lucide-react";
 import { Button } from "@/renderer/components/ui/actions/Button";
 import { PanelHeader } from "@/renderer/components/ui/layout/Card";
+import { CodeBlock } from "@/renderer/components/ui/viewers/code/CodeBlock";
 import { STATS_CARD } from "@/renderer/features/monitor/stats/StatsUi";
 import { cn } from "@/renderer/lib/ui/cn";
 
@@ -62,9 +63,11 @@ export function CodecReferenceCard({ onCopyExample }: { onCopyExample: () => voi
 
         <div>
           <h4 className="text-caption font-medium text-cream-faint">Example</h4>
-          <pre className="mt-1.5 max-h-[360px] overflow-auto rounded-md border border-line bg-ink p-3 font-mono text-caption leading-relaxed text-cream-dim">
-            {CODEC_MANIFEST_EXAMPLE}
-          </pre>
+          <CodeBlock
+            code={CODEC_MANIFEST_EXAMPLE}
+            language="json"
+            className="mt-1.5 max-h-[360px] overflow-auto rounded-md border border-line bg-ink p-3 text-caption leading-relaxed text-cream-dim"
+          />
         </div>
 
         <p className="font-minecraft text-label leading-relaxed text-cream-faint">

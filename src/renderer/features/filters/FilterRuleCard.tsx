@@ -3,6 +3,7 @@ import { Copy, Download, Pencil, Play, Trash2 } from "lucide-react";
 import { Button } from "@/renderer/components/ui/actions/Button";
 import { IconButton } from "@/renderer/components/ui/actions/IconButton";
 import { Switch } from "@/renderer/components/ui/forms/Switch";
+import { InlineCode } from "@/renderer/components/ui/viewers/code/CodeBlock";
 import { filterColorMeta } from "@/renderer/lib/filters/filtersUi";
 import { formatBytes, formatCount } from "@/renderer/lib/text/format";
 import { cn } from "@/renderer/lib/ui/cn";
@@ -123,7 +124,7 @@ export function FilterRuleCard({
           ) : null}
 
           <div className={cn("mt-2 break-words whitespace-pre-wrap", CODE_WELL)}>
-            {rule.query || "—"}
+            {rule.query ? <InlineCode code={rule.query} language="query" /> : "—"}
           </div>
 
           <p className="mt-1.5 font-mono text-caption leading-snug tabular-nums text-cream-faint">

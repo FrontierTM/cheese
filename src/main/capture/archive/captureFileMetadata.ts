@@ -30,6 +30,8 @@ const PROVENANCE_REASONS: readonly PacketProvenanceReason[] = [
   "chat_signing",
   "chat_acknowledgement",
   "transfer_redirect",
+  "script_sent",
+  "script_rewritten",
 ];
 
 /* ------------------------------------------------------------------ */

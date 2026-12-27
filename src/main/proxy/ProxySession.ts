@@ -104,6 +104,7 @@ export class ProxySession {
       capture: options.capture,
       local,
       upstream: () => this.upstream,
+      interceptPacket: options.interceptPacket,
     });
     this.upstreamLink = new ProxyUpstreamLink({
       options,
@@ -247,6 +248,63 @@ export class ProxySession {
 
     target.writeRaw(Buffer.from(raw));
     return { ok: true };
+  }
+
+  /**
+   * Encode and send a script-generated packet to the local client (incoming)
+   * or upstream server (outgoing). The packet must target the peer's current
+   * protocol state, and scripts may send during login, configuration, or play.
+   */
+  sendGenerated(
+    direction: PacketDirection,
+    state: ProtocolState | undefined,
+    name: string,
+    data: Record<string, unknown>,
+  ): { ok: true; state: ProtocolState } | { ok: false; reason: string } {
+    if (this.ended || this.finishing) {
+      return { ok: false, reason: "The session is no longer active." };
+    }
+    const target = direction === "outgoing" ? this.upstream : this.local;
+    const targetState = direction === "outgoing" ? this.upstreamState : this.localState;
+    if (!target || target.ended) {
+      return {
+        ok: false,
+        reason:
+          direction === "outgoing"
+            ? "The upstream server is not connected."
+            : "The local client is not connected.",
+      };
+    }
+    const resolvedState = state ?? targetState;
+    if (resolvedState !== targetState) {
+      return {
+        ok: false,
+        reason: `Cannot send ${name} in state ${resolvedState}; session ${this.options.sessionId} is in ${targetState}.`,
+      };
+    }
+    if (
+      resolvedState !== "login" &&
+      resolvedState !== "configuration" &&
+      resolvedState !== "play"
+    ) {
+      return {
+        ok: false,
+        reason: "Scripts can only send packets during login, configuration, or play.",
+      };
+    }
+
+    let raw: Buffer;
+    try {
+      raw = this.relay.serializeOn(target, name, data);
+    } catch (error) {
+      return {
+        ok: false,
+        reason: `Could not encode ${name}: ${error instanceof Error ? error.message : String(error)}`,
+      };
+    }
+    target.writeRaw(raw);
+    this.relay.capture(direction, resolvedState, name, raw, data, proxyGenerated("script_sent"));
+    return { ok: true, state: resolvedState };
   }
 
   /** Closes the session immediately and releases both sockets. */

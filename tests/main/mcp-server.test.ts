@@ -129,8 +129,16 @@ describe("embedded MCP server security and lifecycle", () => {
       expect(names).toContain("export_packets");
       expect(names).toContain("create_filter");
       expect(names).toContain("save_codec");
+      expect(names).toContain("get_script_api_reference");
+      expect(names).toContain("list_scripts");
+      expect(names).toContain("get_script");
+      expect(names).toContain("save_script");
+      expect(names).toContain("delete_script");
+      expect(names).toContain("set_script_enabled");
+      expect(names).toContain("get_script_logs");
+      expect(names).toContain("clear_script_logs");
       expect(names).toContain("start_listening");
-      expect(names.length).toBeGreaterThanOrEqual(55);
+      expect(names.length).toBeGreaterThanOrEqual(63);
       const searchTool = tools.tools.find((tool) => tool.name === "search_packets");
       expect(searchTool?.annotations?.readOnlyHint).toBe(true);
       const clearTool = tools.tools.find((tool) => tool.name === "clear_packets");
@@ -143,12 +151,16 @@ describe("embedded MCP server security and lifecycle", () => {
       expect(uris).toContain("cheese://filters");
       expect(uris).toContain("cheese://codecs");
       expect(uris).toContain("cheese://stats");
+      expect(uris).toContain("cheese://scripts");
+      expect(uris).toContain("cheese://script-api");
       const syntax = await client.readResource({ uri: "cheese://search-syntax" });
       const syntaxBlock = syntax.contents[0];
       expect(syntaxBlock && "text" in syntaxBlock ? syntaxBlock.text : "").toContain("packet:");
 
       const prompts = await client.listPrompts();
-      expect(prompts.prompts.map((prompt) => prompt.name)).toContain("analyze_capture");
+      const promptNames = prompts.prompts.map((prompt) => prompt.name);
+      expect(promptNames).toContain("analyze_capture");
+      expect(promptNames).toContain("write_script");
       const prompt = await client.getPrompt({
         name: "find_and_export",
         arguments: { query: "packet:keep_alive" },
@@ -161,10 +173,12 @@ describe("embedded MCP server security and lifecycle", () => {
       const overview = await callTool<{
         proxy: { status: string };
         capture: { packets: number };
+        scripts: { total: number; enabled: number; errors: number; logLines: number };
         mcpServer: { status: string; url: string };
       }>(client, "get_overview");
       expect(overview.proxy.status).toBe("stopped");
       expect(overview.capture.packets).toBe(0);
+      expect(overview.scripts).toEqual({ total: 0, enabled: 0, errors: 0, logLines: 0 });
       expect(overview.mcpServer).toMatchObject({ status: "listening", url });
 
       const language = await callTool<{
@@ -561,6 +575,145 @@ describe("MCP configuration and codec tools", () => {
   });
 });
 
+describe("MCP scripting tools", () => {
+  test("manages scripts, exposes reference resources and prompt, and reads live console logs", async () => {
+    const { service } = setupApp();
+    const port = await getFreePort();
+    const token = generateMcpAuthToken();
+    const enabled = await enableMcp(service, port, token);
+    expect(enabled.ok).toBe(true);
+    if (!enabled.ok) return;
+    const { client } = await connectClient(enabled.data.mcpStatus.url!, token);
+    try {
+      const reference = await callTool<{
+        events: Array<{ name: string }>;
+        api: Array<{ signature: string }>;
+        example: string;
+        limits: string[];
+      }>(client, "get_script_api_reference");
+      expect(reference.events.map((event) => event.name)).toContain("packet.incoming");
+      expect(reference.api.length).toBeGreaterThan(0);
+      expect(reference.api.some((entry) => entry.signature.includes("require("))).toBe(true);
+      expect(reference.example).toContain("cheese.on");
+      expect(reference.limits.length).toBeGreaterThan(0);
+
+      const initial = await callTool<{ total: number; scripts: unknown[] }>(client, "list_scripts");
+      expect(initial.total).toBe(0);
+
+      const syntax = await client.callTool({
+        name: "save_script",
+        arguments: { script: { name: "Bad", source: "cheese.on(" } },
+      });
+      expect(syntax.isError).toBe(true);
+      expect(toolText(syntax)).toContain("script_syntax_error");
+
+      const source = [
+        'cheese.on("session.start", (event) => console.log("hello", event.sessionId));',
+        'cheese.on("packet.incoming", (event) => { if (event.name === "keep_alive") console.log("ka", event.data.keepAliveId); });',
+      ].join("\n");
+      const saved = await callTool<{
+        script: { id: string; name: string; description: string; enabled: boolean; source: string };
+        status: { state: string };
+      }>(client, "save_script", {
+        script: { name: "Chat log", description: "Logs session starts", source },
+      });
+      expect(saved.script.enabled).toBe(false);
+      expect(saved.status.state).toBe("disabled");
+      const id = saved.script.id;
+
+      const listed = await callTool<{
+        total: number;
+        scripts: Array<{ id: string; source?: string; status: { state: string } }>;
+      }>(client, "list_scripts");
+      expect(listed.total).toBe(1);
+      expect(listed.scripts[0]?.id).toBe(id);
+      expect(listed.scripts[0]?.source).toBeUndefined();
+
+      const fetched = await callTool<{
+        script: { source: string };
+        status: { state: string };
+        logs: unknown[];
+      }>(client, "get_script", { id });
+      expect(fetched.script.source).toContain("session.start");
+
+      const updated = await callTool<{
+        script: { description: string; enabled: boolean };
+        status: { state: string };
+      }>(client, "save_script", {
+        originalId: id,
+        script: { name: "Chat log", source, enabled: true },
+      });
+      expect(updated.script.description).toBe("Logs session starts");
+      expect(updated.script.enabled).toBe(true);
+      expect(updated.status.state).toBe("ready");
+
+      // A live session triggers script logs visible through MCP.
+      expect(service.addOfflineAccount("McpScriptUser").ok).toBe(true);
+      const { client: minecraftClient } = await startBackendProxy({
+        service,
+        openBackends,
+        version: "1.20.4",
+      });
+      await waitUntil(
+        () => service.getScriptsSnapshot().logs.some((entry) => entry.message.startsWith("hello ")),
+        4000,
+        "MCP script log",
+      );
+      const logs = await callTool<{
+        total: number;
+        logs: Array<{ scriptId: string; message: string }>;
+      }>(client, "get_script_logs", { scriptId: id, limit: 10 });
+      expect(logs.total).toBeGreaterThan(0);
+      expect(logs.logs.some((entry) => entry.message.startsWith("hello "))).toBe(true);
+      minecraftClient.end();
+      await service.stopListening();
+
+      const disabled = await callTool<{
+        script: { enabled: boolean; status: { state: string } };
+      }>(client, "set_script_enabled", { id, enabled: false });
+      expect(disabled.script.enabled).toBe(false);
+      expect(disabled.script.status.state).toBe("disabled");
+
+      const cleared = await callTool<{ cleared: boolean }>(client, "clear_script_logs", {
+        scriptId: id,
+      });
+      expect(cleared.cleared).toBe(true);
+      const afterClear = await callTool<{ total: number }>(client, "get_script_logs", {
+        scriptId: id,
+      });
+      expect(afterClear.total).toBe(0);
+
+      const scriptResource = await client.readResource({ uri: "cheese://scripts" });
+      const scriptBlock = scriptResource.contents[0];
+      expect(scriptBlock && "text" in scriptBlock ? scriptBlock.text : "").toContain(id);
+      const apiResource = await client.readResource({ uri: "cheese://script-api" });
+      const apiBlock = apiResource.contents[0];
+      expect(apiBlock && "text" in apiBlock ? apiBlock.text : "").toContain("packet.incoming");
+      const prompt = await client.getPrompt({
+        name: "write_script",
+        arguments: { goal: "Drop keep-alives", name: "No pings" },
+      });
+      const promptBlock = prompt.messages[0]?.content;
+      const promptText = promptBlock?.type === "text" ? promptBlock.text : "";
+      expect(promptText).toContain("Drop keep-alives");
+      expect(promptText).toContain("save_script");
+
+      const deleted = await callTool<{ deleted: boolean; remaining: number }>(
+        client,
+        "delete_script",
+        {
+          id,
+        },
+      );
+      expect(deleted.deleted).toBe(true);
+      expect(deleted.remaining).toBe(0);
+    } finally {
+      await client.close();
+      await service.dispose();
+    }
+  }, 30_000);
+});
+
 describe("MCP search, inspection, and export tools", () => {
   test("searches captured packets, inspects them, and exports everything", async () => {
     const { downloadsDir, service } = setupApp();
@@ -791,6 +944,7 @@ describe("MCP search, inspection, and export tools", () => {
         "filters.json",
         "filter-config.json",
         "codecs.json",
+        "scripts.json",
         "settings.json",
         "preferences.json",
         "accounts.json",

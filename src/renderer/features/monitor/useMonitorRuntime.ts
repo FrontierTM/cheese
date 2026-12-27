@@ -57,7 +57,7 @@ export function useMonitorRuntime(): void {
 
   // Saved-filter evaluation (counts, highlight rules, ignored counters).
   useEffect(() => {
-    if (monitorView === "stats" || monitorView === "codecs") return;
+    if (monitorView === "stats" || monitorView === "codecs" || monitorView === "scripts") return;
     if (filters.length === 0 && monitorView !== "filters") return;
 
     let lastSignature = "";

@@ -6,6 +6,7 @@ import {
   Bug,
   ChartColumn,
   CircleStop,
+  FileCode2,
   House,
   ListFilter,
   Server,
@@ -31,6 +32,7 @@ const VIEW_ITEMS: { view: MonitorView; label: string; icon: LucideIcon }[] = [
   { view: "entities", label: "Entities", icon: Bug },
   { view: "filters", label: "Filters", icon: ListFilter },
   { view: "codecs", label: "Codecs", icon: Braces },
+  { view: "scripts", label: "Scripts", icon: FileCode2 },
   { view: "settings", label: "Settings", icon: Settings },
 ];
 

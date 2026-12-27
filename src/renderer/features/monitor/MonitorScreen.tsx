@@ -6,6 +6,7 @@ import { PacketDetailPanel } from "@/renderer/features/monitor/detail/PacketDeta
 import { EntitiesView } from "@/renderer/features/monitor/entities/EntitiesView";
 import { PacketList } from "@/renderer/features/monitor/packets/PacketList";
 import { MonitorToolbar } from "@/renderer/features/monitor/toolbar/MonitorToolbar";
+import { ScriptsView } from "@/renderer/features/scripts/ScriptsView";
 import { SettingsView } from "@/renderer/features/settings/SettingsView";
 import { useElementWidth } from "@/renderer/lib/hooks/useElementWidth";
 import {
@@ -84,6 +85,7 @@ export function MonitorScreen() {
       {monitorView === "entities" ? <EntitiesView /> : null}
       {monitorView === "filters" ? <FiltersView /> : null}
       {monitorView === "codecs" ? <CodecsView /> : null}
+      {monitorView === "scripts" ? <ScriptsView /> : null}
       {monitorView === "settings" ? <SettingsView /> : null}
       {monitorView === "packets" ? (
         <div className="min-h-0 flex-1 p-3">

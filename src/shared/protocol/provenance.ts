@@ -32,6 +32,8 @@ export const PROVENANCE_REASON_LABELS: Record<PacketProvenanceReason, string> = 
   chat_signing: "Chat signing",
   chat_acknowledgement: "Chat acknowledgement",
   transfer_redirect: "Transfer redirect",
+  script_sent: "Script packet",
+  script_rewritten: "Script rewrite",
 };
 
 /** Short label for a detail-header badge; empty for relayed packets. */

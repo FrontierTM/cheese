@@ -62,6 +62,24 @@ export interface RedirectEndpoint {
   port: number;
 }
 
+export interface PacketInterceptInput {
+  sessionId: number;
+  version: string;
+  state: ProtocolState;
+  direction: PacketDirection;
+  name: string;
+  packetId: number;
+  data: unknown;
+  raw: Buffer;
+  timestamp: number;
+}
+
+export type PacketInterceptDecision =
+  { action: "allow" } | { action: "drop" } | { action: "replace"; raw: Buffer; data: unknown };
+
+/** Hook invoked for every relayed packet before it is written to the target socket. */
+export type PacketInterceptor = (input: PacketInterceptInput) => PacketInterceptDecision;
+
 export interface ProxySessionOptions {
   sessionId: number;
   version: string;
@@ -79,6 +97,9 @@ export interface ProxySessionOptions {
   /** Optional payload codec resolver; built-in codecs are used when omitted. */
   decodeCustomPayload?: CustomPayloadDecoder;
   joinServer?: SessionJoinClient;
+
+  /** Optional script packet interceptor; return allow to relay unchanged. */
+  interceptPacket?: PacketInterceptor;
 
   authorizeTransfer?(request: TransferAuthorizationDetails): Promise<TransferVerdict>;
 

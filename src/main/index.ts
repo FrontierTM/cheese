@@ -323,6 +323,11 @@ const rpc = BrowserView.defineRPC<CheeseRPC>({
       saveCodec: ({ codec, originalId }) => service.saveCodec(codec, originalId),
       deleteCodec: ({ id }) => service.deleteCodec(id),
       setCodecEnabled: ({ id, enabled }) => service.setCodecEnabled(id, enabled),
+      getScripts: () => service.getScriptsSnapshot(),
+      saveScript: ({ script, originalId }) => service.saveScript(script, originalId),
+      deleteScript: ({ id }) => service.deleteScript(id),
+      setScriptEnabled: ({ id, enabled }) => service.setScriptEnabled(id, enabled),
+      clearScriptLogs: ({ scriptId }) => service.clearScriptLogs(scriptId),
       copyText: ({ text }) => {
         if (typeof text !== "string" || text.length > 4_000_000) {
           return fail("invalid_clipboard", "Could not copy", "The text is too large to copy.");

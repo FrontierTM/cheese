@@ -15,6 +15,13 @@ import type {
   ProtocolState,
   VersionCatalog,
 } from "@shared/contracts/models";
+import {
+  emptyScriptsSnapshot,
+  SCRIPT_EXAMPLE,
+  type ScriptDefinition,
+  type ScriptRecord,
+  type ScriptsSnapshot,
+} from "@shared/scripts";
 
 /**
  * Browser preview shim for `electrobun/view`. It implements the tiny RPC
@@ -390,6 +397,88 @@ const MCP_STATUS = {
   startedAt: now - 30_000,
 };
 
+let scriptSequence = 1;
+
+function createPreviewScripts(): ScriptsSnapshot {
+  const chatLogger: ScriptRecord = {
+    id: "script-chat-logger",
+    name: "Chat logger",
+    description: "Logs chat and session lifecycle lines to the console.",
+    source: SCRIPT_EXAMPLE,
+    enabled: true,
+    createdAt: now - 120_000,
+    updatedAt: now - 60_000,
+  };
+  const keepAliveGuard: ScriptRecord = {
+    id: "script-keepalive-guard",
+    name: "Keep-alive guard",
+    description: "Drops empty keep-alive noise during packet capture tests.",
+    source: `cheese.on("packet.incoming", (event) => {\n  if (event.name !== "keep_alive") return;\n  console.log("keep alive", event.data.keepAliveId);\n});\n`,
+    enabled: false,
+    createdAt: now - 90_000,
+    updatedAt: now - 45_000,
+  };
+  return {
+    scripts: [chatLogger, keepAliveGuard],
+    statuses: {
+      [chatLogger.id]: {
+        state: "ready",
+        lastError: null,
+        loadedAt: now - 60_000,
+        eventsHandled: 148,
+        actionsTaken: 0,
+      },
+      [keepAliveGuard.id]: {
+        state: "disabled",
+        lastError: null,
+        loadedAt: null,
+        eventsHandled: 0,
+        actionsTaken: 0,
+      },
+    },
+    logs: [
+      {
+        id: 1,
+        scriptId: chatLogger.id,
+        scriptName: chatLogger.name,
+        level: "log",
+        message: "Session 1 connected (1.21.4)",
+        timestamp: now - 54_000,
+      },
+      {
+        id: 2,
+        scriptId: chatLogger.id,
+        scriptName: chatLogger.name,
+        level: "log",
+        message: 'Outgoing command: "msg Alex chunk borders fixed"',
+        timestamp: now - 42_000,
+      },
+      {
+        id: 3,
+        scriptId: chatLogger.id,
+        scriptName: chatLogger.name,
+        level: "info",
+        message: '{"senderName":"Alex","message":"chunk borders fixed after relog"}',
+        timestamp: now - 30_000,
+      },
+      {
+        id: 4,
+        scriptId: chatLogger.id,
+        scriptName: chatLogger.name,
+        level: "warn",
+        message: "update_light handler took 42 ms; close to the 50 ms budget",
+        timestamp: now - 18_000,
+      },
+    ],
+  };
+}
+
+const previewScripts: ScriptsSnapshot = createPreviewScripts();
+
+function cloneScriptsSnapshot(): ScriptsSnapshot {
+  return structuredClone(previewScripts);
+}
+
 function variant(): string {
   return new URLSearchParams(window.location.search).get("state") ?? "live";
 }
@@ -450,6 +539,8 @@ function buildBootstrap(): Bootstrap {
           ],
     activeProfileId: state === "empty" ? null : "profile-pvp",
     codecs: state === "empty" ? CODECS.filter((codec) => codec.builtin) : CODECS,
+    scripts:
+      state === "empty" || state === "home" ? emptyScriptsSnapshot() : cloneScriptsSnapshot(),
   };
 }
 
@@ -581,6 +672,65 @@ function previewError(method: string): ActionResult<never> {
     message: `The preview shim has no response for ${method}.`,
   };
   return { ok: false, error };
+}
+
+function previewFail(code: string, title: string, message: string): ActionResult<never> {
+  return { ok: false, error: { code, title, message } };
+}
+
+function savePreviewScript(input: {
+  script: ScriptDefinition;
+  originalId: string | null;
+}): ActionResult<{ script: ScriptRecord; snapshot: ScriptsSnapshot }> {
+  const source = input.script?.source;
+  const name = (input.script?.name ?? "").trim();
+  if (!name) return previewFail("invalid_script", "Invalid script", "Script name is required.");
+  if (typeof source !== "string" || !source.trim()) {
+    return previewFail("invalid_script", "Invalid script", "Script source cannot be empty.");
+  }
+  try {
+    new Function(source);
+  } catch (error) {
+    return previewFail(
+      "script_syntax_error",
+      "Script has a syntax error",
+      error instanceof Error ? error.message : String(error),
+    );
+  }
+  if (
+    previewScripts.scripts.some(
+      (script) =>
+        script.id !== input.originalId && script.name.toLowerCase() === name.toLowerCase(),
+    )
+  ) {
+    return previewFail(
+      "script_exists",
+      "Script name already exists",
+      `A script named “${name}” already exists. Choose another name.`,
+    );
+  }
+  const timestamp = Date.now();
+  const existing = previewScripts.scripts.find((script) => script.id === input.originalId);
+  const record: ScriptRecord = {
+    id: existing?.id ?? `script-preview-${scriptSequence++}`,
+    name,
+    description: (input.script.description ?? "").trim(),
+    source,
+    enabled: Boolean(input.script.enabled),
+    createdAt: existing?.createdAt ?? timestamp,
+    updatedAt: timestamp,
+  };
+  previewScripts.scripts = existing
+    ? previewScripts.scripts.map((script) => (script.id === record.id ? record : script))
+    : [...previewScripts.scripts, record];
+  previewScripts.statuses[record.id] = {
+    state: record.enabled ? "ready" : "disabled",
+    lastError: null,
+    loadedAt: record.enabled ? timestamp : null,
+    eventsHandled: existing?.enabled ? (previewScripts.statuses[record.id]?.eventsHandled ?? 0) : 0,
+    actionsTaken: 0,
+  };
+  return ok({ script: record, snapshot: cloneScriptsSnapshot() });
 }
 
 function handleRequest(method: string, params: unknown): unknown {
@@ -741,6 +891,49 @@ function handleRequest(method: string, params: unknown): unknown {
     }
     case "getPacketTypes":
       return ok({ types: PACKET_TYPES });
+    case "getScripts":
+      return cloneScriptsSnapshot();
+    case "saveScript":
+      return savePreviewScript(input as { script: ScriptDefinition; originalId: string | null });
+    case "deleteScript": {
+      const id = String(input.id ?? "");
+      previewScripts.scripts = previewScripts.scripts.filter((script) => script.id !== id);
+      delete previewScripts.statuses[id];
+      previewScripts.logs = previewScripts.logs.filter((entry) => entry.scriptId !== id);
+      return ok({ snapshot: cloneScriptsSnapshot() });
+    }
+    case "setScriptEnabled": {
+      const id = String(input.id ?? "");
+      const enabled = input.enabled === true;
+      const timestamp = Date.now();
+      const previous = previewScripts.scripts.find((script) => script.id === id);
+      previewScripts.scripts = previewScripts.scripts.map((script) =>
+        script.id === id ? { ...script, enabled, updatedAt: timestamp } : script,
+      );
+      const current = previewScripts.statuses[id];
+      previewScripts.statuses[id] = enabled
+        ? {
+            state: "ready",
+            lastError: null,
+            loadedAt: timestamp,
+            eventsHandled: previous?.enabled ? (current?.eventsHandled ?? 0) : 0,
+            actionsTaken: 0,
+          }
+        : {
+            state: "disabled",
+            lastError: null,
+            loadedAt: null,
+            eventsHandled: 0,
+            actionsTaken: 0,
+          };
+      return ok({ snapshot: cloneScriptsSnapshot() });
+    }
+    case "clearScriptLogs": {
+      const scriptId = typeof input.scriptId === "string" ? input.scriptId : null;
+      previewScripts.logs =
+        scriptId === null ? [] : previewScripts.logs.filter((entry) => entry.scriptId !== scriptId);
+      return ok({ snapshot: cloneScriptsSnapshot() });
+    }
     case "updatePreferences": {
       const preferences = input.preferences as AppPreferences;
       return ok({ preferences, logStatus: LOG_STATUS, mcpStatus: MCP_STATUS });

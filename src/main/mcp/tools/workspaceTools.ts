@@ -91,6 +91,14 @@ export function registerWorkspaceTools(server: McpServer, backend: AppService): 
           custom: customCodecs.length,
           customEnabled: customCodecs.filter((codec) => codec.enabled).length,
         },
+        scripts: {
+          total: bootstrap.scripts.scripts.length,
+          enabled: bootstrap.scripts.scripts.filter((script) => script.enabled).length,
+          errors: bootstrap.scripts.scripts.filter(
+            (script) => script.enabled && bootstrap.scripts.statuses[script.id]?.state === "error",
+          ).length,
+          logLines: bootstrap.scripts.logs.length,
+        },
         logging: { status: bootstrap.logStatus, preferences: bootstrap.preferences.logging },
         preferences: {
           ...bootstrap.preferences,

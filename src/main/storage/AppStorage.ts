@@ -9,6 +9,7 @@ import {
   type FilterFileSnapshot,
 } from "@shared/contracts/models";
 import { sanitizeFilterFileState } from "@shared/filters/filterConfig";
+import { readScriptRecord, type ScriptRecord } from "@shared/scripts";
 import {
   createDefaultLogSettings,
   type LogSettings,
@@ -61,6 +62,10 @@ const preferencesLoadSchema = z.object({
 
 const codecsFileSchema = z.object({
   codecs: z.array(z.unknown()),
+});
+
+const scriptsFileSchema = z.object({
+  scripts: z.array(z.unknown()),
 });
 
 export function defaultSettings(defaultVersion: string): ConnectionSettings {
@@ -329,5 +334,40 @@ export class CodecStore {
     const validated = codecsFileSchema.parse({ codecs: [...codecs] });
     this.conf.set("codecs", validated.codecs);
     return [...codecs];
+  }
+}
+
+/** Event-driven JavaScript scripts, stored in `scripts.json`. */
+export class ScriptStore {
+  private readonly conf: Conf<{ scripts: unknown[] }>;
+
+  constructor(dataDir: string) {
+    mkdirSync(dataDir, { recursive: true });
+    this.conf = new Conf<{ scripts: unknown[] }>({
+      cwd: dataDir,
+      configName: "scripts",
+      defaults: { scripts: [] },
+    });
+  }
+
+  list(): ScriptRecord[] {
+    try {
+      const parsed = scriptsFileSchema.safeParse({ scripts: this.conf.get("scripts") });
+      if (!parsed.success) return [];
+      const scripts: ScriptRecord[] = [];
+      for (const raw of parsed.data.scripts) {
+        const record = readScriptRecord(raw);
+        if (record) scripts.push(record);
+      }
+      return scripts;
+    } catch {
+      return [];
+    }
+  }
+
+  saveAll(scripts: readonly ScriptRecord[]): ScriptRecord[] {
+    const validated = scriptsFileSchema.parse({ scripts: [...scripts] });
+    this.conf.set("scripts", validated.scripts);
+    return [...scripts];
   }
 }

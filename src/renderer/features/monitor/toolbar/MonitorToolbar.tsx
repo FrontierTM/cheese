@@ -20,7 +20,7 @@ import { MonitorClearPopover } from "./MonitorClearPopover";
 import { MonitorHiddenPopover } from "./MonitorHiddenPopover";
 
 const TOOL_BUTTON =
-  "inline-flex h-8 items-center gap-1.5 rounded-lg border border-line/80 bg-surface-2/60 px-2.5 text-[12px] font-medium text-cream-dim outline-none transition-colors hover:border-line-strong hover:bg-surface-2 hover:text-cream focus-visible:ring-2 focus-visible:ring-cheese/50 disabled:pointer-events-none disabled:opacity-35";
+  "inline-flex h-8 items-center gap-1.5 rounded-md border border-line bg-surface-2 px-2.5 text-label font-medium text-cream-dim outline-none transition-colors hover:border-line-strong hover:bg-surface-3 hover:text-cream focus-visible:ring-2 focus-visible:ring-cheese/50 disabled:pointer-events-none disabled:opacity-40";
 
 const DIRECTIONS: {
   value: DirectionFilter;
@@ -33,21 +33,21 @@ const DIRECTIONS: {
     value: "all",
     label: "All",
     icon: ArrowLeftRight,
-    activeClass: "bg-surface-4 text-cream shadow-[inset_0_1px_0_rgba(255,255,255,0.06)]",
+    activeClass: "bg-surface-4 text-cream",
     iconClass: "text-cream-dim",
   },
   {
     value: "incoming",
     label: "Incoming",
     icon: ArrowDown,
-    activeClass: "bg-mint/[0.14] text-mint ring-1 ring-inset ring-mint/25",
+    activeClass: "bg-mint/10 text-mint ring-1 ring-inset ring-mint/25",
     iconClass: "text-mint",
   },
   {
     value: "outgoing",
     label: "Outgoing",
     icon: ArrowUp,
-    activeClass: "bg-coral/[0.14] text-coral ring-1 ring-inset ring-coral/25",
+    activeClass: "bg-coral/10 text-coral ring-1 ring-inset ring-coral/25",
     iconClass: "text-coral",
   },
 ];
@@ -166,12 +166,12 @@ export function MonitorToolbar() {
   };
 
   return (
-    <div className="relative z-30 border-b border-line/70 bg-surface-2/40 px-3 py-2.5">
+    <div className="relative z-30 border-b border-line bg-surface px-3 py-2">
       <div className="flex flex-wrap items-center gap-2">
         <div
           role="radiogroup"
           aria-label="Packet direction"
-          className="inline-flex h-8 shrink-0 items-center gap-0.5 rounded-lg border border-line/80 bg-ink/50 p-0.5"
+          className="inline-flex h-8 shrink-0 items-center gap-0.5 rounded-md border border-line bg-ink p-0.5"
         >
           {DIRECTIONS.map((entry, index) => {
             const active = filters.direction === entry.value;
@@ -189,7 +189,7 @@ export function MonitorToolbar() {
                 onClick={() => setMonitorFilters({ direction: entry.value })}
                 onKeyDown={(event) => handleDirectionKeyDown(event, index)}
                 className={cn(
-                  "inline-flex h-7 items-center gap-1.5 rounded-md px-2.5 text-[12px] font-medium outline-none transition-colors focus-visible:ring-2 focus-visible:ring-cheese/50",
+                  "inline-flex h-7 items-center gap-1.5 rounded px-2.5 text-label font-medium outline-none transition-colors focus-visible:ring-2 focus-visible:ring-cheese/50",
                   active
                     ? entry.activeClass
                     : "text-cream-dim hover:bg-white/[0.04] hover:text-cream",
@@ -213,7 +213,7 @@ export function MonitorToolbar() {
           <div
             aria-live="polite"
             title="Visible packets out of captured packets"
-            className="mr-1 flex items-center gap-1.5 font-mono text-[11px] tabular-nums whitespace-nowrap"
+            className="mr-1 flex items-center gap-1.5 font-mono text-caption tabular-nums whitespace-nowrap"
           >
             {contentPending ? (
               <>
@@ -245,7 +245,7 @@ export function MonitorToolbar() {
                   <>
                     {" "}
                     <span
-                      className="text-sky-300/90"
+                      className="text-cream-dim"
                       title="Rows hidden by view-only hidden packet types"
                     >
                       · {formatCount(hidden.length)} hidden
@@ -255,7 +255,7 @@ export function MonitorToolbar() {
                       onClick={() => void handleShowAllHidden()}
                       disabled={hiddenBusy}
                       title="Clear hidden packet types and show every row"
-                      className="ml-0.5 rounded-sm text-[11px] font-medium text-sky-300 underline-offset-2 outline-none transition-colors hover:text-sky-200 hover:underline focus-visible:ring-2 focus-visible:ring-cheese/50 disabled:opacity-50"
+                      className="ml-0.5 rounded-sm text-caption font-medium text-cheese-soft underline-offset-2 outline-none transition-colors hover:text-cheese-bright hover:underline focus-visible:ring-2 focus-visible:ring-cheese/50 disabled:opacity-50"
                     >
                       Show all
                     </button>

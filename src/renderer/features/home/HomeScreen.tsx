@@ -7,10 +7,10 @@ import { HomeMasthead } from "./HomeMasthead";
 export function HomeScreen() {
   return (
     <div className="h-full overflow-y-auto">
-      <div className="mx-auto flex min-h-full w-full max-w-[1120px] flex-col px-5 pb-4 pt-5 sm:px-8 sm:pt-6">
+      <div className="mx-auto flex min-h-full w-full max-w-[1120px] flex-col px-5 pb-5 pt-6 sm:px-8 sm:pt-8">
         <HomeMasthead />
 
-        <div className="mt-5 grid grid-cols-1 items-start gap-4 lg:grid-cols-12">
+        <div className="mt-6 grid grid-cols-1 items-start gap-4 lg:grid-cols-12">
           <section className="min-w-0 lg:col-span-7" aria-label="Connection">
             <ConnectionCard />
           </section>
@@ -23,7 +23,7 @@ export function HomeScreen() {
           <CapturesCard />
         </section>
 
-        <footer className="mt-auto pt-5 text-center text-[11.5px] leading-relaxed text-cream-faint">
+        <footer className="mt-auto pt-6 text-center font-minecraft text-label leading-relaxed text-cream-faint">
           Local proxy · captured packets stay on this machine unless you save or export them.
         </footer>
       </div>

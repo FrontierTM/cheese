@@ -47,7 +47,7 @@ export function SearchSuggestionList({
           <div key={group.section}>
             <div
               role="presentation"
-              className="flex items-center gap-1.5 px-2.5 pb-1 pt-1.5 font-mono text-[9.5px] font-medium uppercase tracking-[0.16em] text-cream-faint"
+              className="flex items-center gap-1.5 px-2.5 pb-1 pt-1.5 text-caption font-medium text-cream-faint"
             >
               <SectionIcon className="size-3" aria-hidden="true" />
               {SECTION_LABEL[group.section]}
@@ -78,7 +78,7 @@ export function SearchSuggestionList({
                 >
                   <span
                     className={cn(
-                      "shrink-0 truncate font-mono text-[12px]",
+                      "shrink-0 truncate font-mono text-label",
                       suggestion.section === "filters"
                         ? "text-cheese-soft"
                         : suggestion.section === "values"
@@ -88,7 +88,7 @@ export function SearchSuggestionList({
                   >
                     {suggestion.label}
                   </span>
-                  <span className="min-w-0 flex-1 truncate text-[11px] text-cream-faint">
+                  <span className="min-w-0 flex-1 truncate text-caption text-cream-faint">
                     {suggestion.description}
                   </span>
                 </div>

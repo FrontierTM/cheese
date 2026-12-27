@@ -24,8 +24,6 @@ export interface PacketDetailHeaderProps {
   onBack: () => void;
 }
 
-const META_SEPARATOR = <span className="text-line-strong">·</span>;
-
 export function PacketDetailHeader({
   summary,
   stacked,
@@ -38,12 +36,12 @@ export function PacketDetailHeader({
 
   return (
     <>
-      <div className="flex shrink-0 items-start gap-3 border-b border-line/70 px-4 pb-4 pt-4 sm:px-5">
+      <div className="flex shrink-0 items-start gap-3 border-b border-line px-4 py-3.5 sm:px-5">
         {stacked ? (
           <button
             type="button"
             onClick={onBack}
-            className="mt-0.5 inline-flex h-7 shrink-0 items-center gap-1.5 rounded-lg border border-line bg-surface-2/70 px-2 text-[11.5px] font-medium text-cream-dim outline-none transition-colors hover:border-line-strong hover:text-cream focus-visible:ring-2 focus-visible:ring-cheese/50"
+            className="mt-0.5 inline-flex h-7 shrink-0 items-center gap-1.5 rounded-md border border-line bg-surface-2 px-2 text-caption font-medium text-cream-dim outline-none transition-colors hover:border-line-strong hover:text-cream focus-visible:ring-2 focus-visible:ring-cheese/50"
           >
             <ArrowLeft className="size-3.5" aria-hidden="true" />
             Packets
@@ -52,46 +50,41 @@ export function PacketDetailHeader({
 
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1.5">
-            <span
-              className={cn(
-                "inline-flex size-8 shrink-0 items-center justify-center rounded-lg border",
-                direction.tile,
-              )}
-              aria-hidden="true"
-            >
-              <DirectionIcon direction={summary.direction} className="size-4" />
-            </span>
+            <DirectionIcon
+              direction={summary.direction}
+              className={cn("size-4 shrink-0", direction.text)}
+            />
             <h2
-              className="min-w-0 truncate text-[18px] font-semibold leading-tight tracking-[-0.02em] text-cream"
+              className="min-w-0 truncate text-heading font-semibold text-cream"
               title={summary.name}
             >
               {summary.name}
             </h2>
-            <span className="rounded-md border border-line bg-surface-2/70 px-1.5 py-0.5 font-mono text-[10.5px] leading-none text-cream-dim">
+            <span className="font-mono text-caption text-cream-faint">
               {formatPacketId(summary.packetId)}
             </span>
           </div>
 
-          <div className="mt-3 flex flex-wrap items-center gap-x-2.5 gap-y-1.5">
+          <div className="mt-2.5 flex flex-wrap items-center gap-x-2.5 gap-y-1.5">
             <DirectionChip direction={summary.direction} />
             <StateChip state={summary.state} />
-            <span className="inline-flex flex-wrap items-center gap-x-2 font-mono text-[11px] tabular-nums text-cream-faint">
+            <span className="inline-flex flex-wrap items-center gap-x-1.5 font-mono text-caption tabular-nums text-cream-faint">
               <span>Java {summary.version}</span>
-              {META_SEPARATOR}
+              <span>·</span>
               <span title="Uncompressed payload size, including the packet ID">
                 {formatBytes(summary.length)}
               </span>
-              {META_SEPARATOR}
+              <span>·</span>
               <span title={formatDateTime(summary.timestamp)}>
                 {formatClock(summary.timestamp)}
               </span>
-              {META_SEPARATOR}
+              <span>·</span>
               <span title={`Session ${summary.sessionId}`}>Session {summary.sessionId}</span>
             </span>
             {metadataOnly ? (
               <span
                 title="Captured at the Metadata detail level; raw payload and decoded fields were not retained"
-                className="inline-flex items-center rounded-md border border-amber-400/25 bg-amber-400/[0.08] px-1.5 py-[3px] text-[10px] font-medium leading-none text-amber-200"
+                className="text-caption font-medium text-amber-200"
               >
                 Metadata only
               </span>
@@ -104,10 +97,8 @@ export function PacketDetailHeader({
                     : `Decoded by ${summary.codec.label} (${summary.codec.source} codec)`
                 }
                 className={cn(
-                  "inline-flex items-center gap-1 rounded-md border px-1.5 py-[3px] text-[10px] font-medium leading-none",
-                  summary.codec.status === "ok"
-                    ? "border-sky-400/25 bg-sky-400/[0.08] text-sky-300"
-                    : "border-amber-400/30 bg-amber-400/[0.08] text-amber-200",
+                  "inline-flex items-center gap-1 text-caption font-medium",
+                  summary.codec.status === "ok" ? "text-sky-300" : "text-amber-200",
                 )}
               >
                 <Braces className="size-3" aria-hidden="true" />
@@ -118,7 +109,7 @@ export function PacketDetailHeader({
             ) : summary.channel ? (
               <span
                 title="No codec matches this custom payload channel"
-                className="inline-flex items-center rounded-md border border-line bg-surface-2/60 px-1.5 py-[3px] text-[10px] font-medium leading-none text-cream-dim"
+                className="text-caption text-cream-faint"
               >
                 Undecoded payload
               </span>
@@ -132,10 +123,8 @@ export function PacketDetailHeader({
                     : validationDiagnostic
                 }
                 className={cn(
-                  "inline-flex items-center gap-1 rounded-md border px-1.5 py-[3px] text-[10px] font-medium leading-none",
-                  validation.validity === "valid"
-                    ? "border-mint/25 bg-mint/[0.08] text-mint"
-                    : "border-rose-400/30 bg-rose-500/[0.08] text-rose-300",
+                  "inline-flex items-center gap-1 text-caption font-medium",
+                  validation.validity === "valid" ? "text-mint" : "text-rose-300",
                 )}
               >
                 {validation.validity === "valid" ? (
@@ -153,9 +142,9 @@ export function PacketDetailHeader({
       {validation?.validity === "invalid" ? (
         <div
           role="note"
-          className="mx-4 mt-3 flex shrink-0 items-start gap-2 rounded-lg border border-rose-400/25 bg-rose-500/[0.06] px-3 py-2.5 text-[11.5px] leading-snug text-rose-100/90 sm:mx-5"
+          className="mx-4 mt-3 flex shrink-0 items-start gap-2 rounded-md border border-rose-400/30 bg-rose-500/[0.06] px-3 py-2.5 text-label leading-snug text-rose-100/90 sm:mx-5"
         >
-          <TriangleAlert className="mt-px size-3.5 shrink-0 text-rose-300" aria-hidden="true" />
+          <TriangleAlert className="mt-0.5 size-3.5 shrink-0 text-rose-300" aria-hidden="true" />
           <div className="min-w-0">
             <p className="font-medium text-rose-100">
               Invalid packet{" "}
@@ -163,7 +152,7 @@ export function PacketDetailHeader({
                 — raw bytes were forwarded unchanged.
               </span>
             </p>
-            <p className="mt-0.5 break-words font-mono text-[10.5px] leading-relaxed text-rose-200/85">
+            <p className="mt-0.5 break-words font-mono text-caption leading-relaxed text-rose-200/85">
               {validationDiagnostic}
             </p>
           </div>
@@ -173,9 +162,9 @@ export function PacketDetailHeader({
       {metadataOnly ? (
         <div
           role="note"
-          className="mx-4 mt-3 flex shrink-0 items-start gap-2 rounded-lg border border-amber-400/25 bg-amber-400/[0.06] px-3 py-2.5 text-[11.5px] leading-snug text-amber-100/90 sm:mx-5"
+          className="mx-4 mt-3 flex shrink-0 items-start gap-2 rounded-md border border-amber-400/30 bg-amber-400/[0.05] px-3 py-2.5 text-label leading-snug text-amber-100/90 sm:mx-5"
         >
-          <Info className="mt-px size-3.5 shrink-0 text-amber-300" aria-hidden="true" />
+          <Info className="mt-0.5 size-3.5 shrink-0 text-amber-300" aria-hidden="true" />
           <div className="min-w-0">
             <p className="font-medium text-amber-100">Payload not retained</p>
             <p className="mt-0.5 text-amber-200/85">

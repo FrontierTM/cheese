@@ -1,6 +1,6 @@
 import type { ConnectionSettings, FieldErrors } from "@shared/contracts/models";
 import { hasErrors, validateSettings } from "@shared/validation/validation";
-import { Cable, Check, CircleAlert, Wifi } from "lucide-react";
+import { Check, CircleAlert, Wifi } from "lucide-react";
 import { type SubmitEvent, useEffect, useState } from "react";
 import { Button } from "@/renderer/components/ui/actions/Button";
 import { Spinner } from "@/renderer/components/ui/feedback/Spinner";
@@ -73,13 +73,11 @@ export function ConnectionCard() {
   return (
     <Card>
       <CardHeader
-        icon={Cable}
-        tone="accent"
         title="Connection"
         description="Choose where Cheese sends your client and where it listens for it."
       />
 
-      <form onSubmit={handleSubmit} noValidate className="space-y-3 px-5 pb-4">
+      <form onSubmit={handleSubmit} noValidate className="space-y-3 px-4 pb-4">
         <div className="grid grid-cols-[minmax(0,1fr)_118px] gap-3">
           <Field
             id={INPUT_IDS.targetHost}
@@ -148,7 +146,7 @@ export function ConnectionCard() {
             emptyMessage="No versions available"
             aria-invalid={errors.version ? true : undefined}
             aria-describedby={describedBy(INPUT_IDS.version, errors.version, VERSION_HINT)}
-            className="font-mono text-[12.5px]"
+            className="font-mono text-label"
             menuClassName="font-mono"
           />
         </Field>
@@ -165,14 +163,14 @@ export function ConnectionCard() {
           update={update}
         />
 
-        <div className="mt-1 flex flex-col gap-2.5 border-t border-line/70 pt-3 sm:flex-row sm:items-center sm:justify-between">
+        <div className="mt-1 flex flex-col gap-2.5 border-t border-line pt-3 sm:flex-row sm:items-center sm:justify-between">
           <div className="min-h-[18px] min-w-0 flex-1 space-y-1.5">
             {errors.selectedAccountId ? (
               <p
                 id={INPUT_IDS.selectedAccountId}
                 role="alert"
                 tabIndex={-1}
-                className="flex items-start gap-1.5 text-[12px] leading-snug text-rose-400 outline-none"
+                className="flex items-start gap-1.5 text-label leading-snug text-rose-300 outline-none"
               >
                 <CircleAlert className="mt-[1px] size-3.5 shrink-0" aria-hidden="true" />
                 <span>{errors.selectedAccountId}</span>
@@ -186,7 +184,7 @@ export function ConnectionCard() {
             variant="primary"
             loading={submitting}
             icon={<Wifi className="size-4" aria-hidden="true" />}
-            className="h-10 w-full text-[13.5px] sm:w-auto sm:min-w-[184px]"
+            className="h-10 w-full text-body sm:w-auto sm:min-w-[184px]"
           >
             {submitting ? "Starting…" : "Start listening"}
           </Button>
@@ -201,7 +199,7 @@ function SyncStatus({ sync }: { sync: SettingsSync }) {
 
   if (sync.status === "pending" || sync.status === "saving") {
     return (
-      <p className="flex items-center gap-1.5 text-[11.5px] text-cream-faint" aria-live="polite">
+      <p className="flex items-center gap-1.5 text-caption text-cream-faint" aria-live="polite">
         <Spinner className="size-3" />
         Saving changes…
       </p>
@@ -210,7 +208,7 @@ function SyncStatus({ sync }: { sync: SettingsSync }) {
 
   if (sync.status === "saved") {
     return (
-      <p className="flex items-center gap-1.5 text-[11.5px] text-cream-faint" aria-live="polite">
+      <p className="flex items-center gap-1.5 text-caption text-cream-faint" aria-live="polite">
         <Check className="size-3 text-mint" aria-hidden="true" />
         Settings saved
       </p>
@@ -219,7 +217,7 @@ function SyncStatus({ sync }: { sync: SettingsSync }) {
 
   return (
     <p
-      className="flex items-start gap-1.5 text-[11.5px] leading-snug text-amber-300/90"
+      className="flex items-start gap-1.5 text-caption leading-snug text-amber-300/90"
       title={sync.error.message}
     >
       <CircleAlert className="mt-px size-3 shrink-0" aria-hidden="true" />

@@ -194,17 +194,16 @@ export function FilterProfilesModal({ onClose }: { onClose: () => void }) {
       className="max-w-[760px]"
     >
       <ModalHeader
-        eyebrow="Filters"
-        title={
-          <span className="flex flex-wrap items-center gap-2">
-            Filter profiles
-            <span className="inline-flex h-6 items-center rounded-full border border-cheese/25 bg-cheese/[0.08] px-2 font-mono text-[10.5px] tabular-nums text-cheese-soft">
-              {activeProfile ? `Active · ${activeProfile.name}` : "Working set"}
-            </span>
-          </span>
-        }
+        title="Filter profiles"
         titleId="filter-profiles-title"
-        description="Named snapshots of saved rules, hidden packet types, and capture detail levels. Live edits update the active profile automatically; filters.json is hot-reloaded when edited externally."
+        description={
+          <>
+            {activeProfile ? `Active profile: ${activeProfile.name}. ` : "No active profile. "}
+            Named snapshots of saved rules, hidden packet types, and capture detail levels. Live
+            edits update the active profile automatically; filters.json is hot-reloaded when edited
+            externally.
+          </>
+        }
         descriptionId="filter-profiles-description"
         closeLabel="Close filter profiles"
         onClose={onClose}
@@ -215,7 +214,7 @@ export function FilterProfilesModal({ onClose }: { onClose: () => void }) {
           onSubmit={(event) => void handleCreate(event)}
           noValidate
           aria-label="Save current configuration as a profile"
-          className="flex flex-col gap-2 rounded-lg border border-line/70 bg-surface-2/35 p-3"
+          className="flex flex-col gap-2 border-b border-line pb-4"
         >
           <div className="flex flex-col gap-2 lg:flex-row lg:items-start">
             <div className="flex min-w-0 flex-1 flex-col gap-1">
@@ -234,7 +233,7 @@ export function FilterProfilesModal({ onClose }: { onClose: () => void }) {
                 autoComplete="off"
                 spellCheck={false}
                 disabled={creating}
-                className="h-9 px-2.5 text-[12.5px]"
+                className="h-9 px-2.5 text-label"
               />
             </div>
             <div className="flex min-w-0 flex-1 flex-col gap-1">
@@ -255,7 +254,7 @@ export function FilterProfilesModal({ onClose }: { onClose: () => void }) {
                 autoComplete="off"
                 spellCheck={false}
                 disabled={creating}
-                className="h-9 px-2.5 text-[12.5px]"
+                className="h-9 px-2.5 text-label"
               />
             </div>
             <Button
@@ -277,12 +276,12 @@ export function FilterProfilesModal({ onClose }: { onClose: () => void }) {
         </form>
 
         {profiles.length === 0 ? (
-          <p className="rounded-lg border border-dashed border-line/80 px-4 py-6 text-center text-[11.5px] leading-relaxed text-cream-faint">
+          <p className="px-4 py-6 text-center font-minecraft text-label leading-relaxed text-cream-faint">
             No saved profiles yet. Name the current rules, hidden types, and detail levels to keep
             separate workflows ready to switch between.
           </p>
         ) : (
-          <ul className="flex flex-col divide-y divide-line/70 overflow-hidden rounded-lg border border-line/80 bg-surface-2/30">
+          <ul className="flex flex-col divide-y divide-line overflow-hidden rounded-md border border-line">
             {profiles.map((profile) => (
               <FilterProfileRow
                 key={profile.id}

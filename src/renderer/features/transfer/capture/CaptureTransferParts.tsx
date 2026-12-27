@@ -13,7 +13,7 @@ export function ImportWarning({
   return (
     <div
       className={cn(
-        "flex items-start gap-2 rounded-md border px-3 py-2.5 text-[11.5px] leading-snug",
+        "flex items-start gap-2 rounded-md border px-3 py-2.5 text-caption leading-snug",
         tone === "rose"
           ? "border-rose-400/30 bg-rose-500/[0.07] text-rose-100/90"
           : "border-amber-400/30 bg-amber-400/[0.07] text-amber-100/90",

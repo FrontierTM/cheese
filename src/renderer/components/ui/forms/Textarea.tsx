@@ -2,7 +2,7 @@ import type { ChangeEvent, ComponentPropsWithRef } from "react";
 import { cn } from "@/renderer/lib/ui/cn";
 
 export const textareaBaseClass =
-  "w-full min-w-0 resize-y rounded-lg border border-line bg-surface-2/70 px-3 py-2 text-[13px] leading-relaxed text-cream placeholder:text-cream-faint/70 outline-none transition-[border-color,box-shadow,background-color] duration-150 hover:border-line-strong focus:border-cheese/60 focus:bg-surface-2 focus:ring-[3px] focus:ring-cheese/15 disabled:cursor-not-allowed disabled:opacity-50 aria-[invalid=true]:border-rose-500/60 aria-[invalid=true]:focus:border-rose-400 aria-[invalid=true]:focus:ring-rose-500/15";
+  "w-full min-w-0 resize-y rounded-md border border-line bg-surface-2 px-3 py-2 text-body leading-relaxed text-cream placeholder:text-cream-faint outline-none transition-colors duration-150 hover:border-line-strong focus:border-cheese focus:ring-2 focus:ring-cheese/20 disabled:cursor-not-allowed disabled:opacity-50 aria-[invalid=true]:border-rose-500/70 aria-[invalid=true]:focus:border-rose-400 aria-[invalid=true]:focus:ring-rose-500/20";
 
 export interface TextareaProps extends Omit<ComponentPropsWithRef<"textarea">, "className"> {
   className?: string;
@@ -11,7 +11,7 @@ export interface TextareaProps extends Omit<ComponentPropsWithRef<"textarea">, "
   onValueChange?: (value: string) => void;
 }
 
-/** Custom multiline input with the shared dark field styling, invalid tone, and resize handling. */
+/** Multiline input with the shared field styling, invalid tone, and resize handling. */
 export function Textarea({
   ref,
   className,

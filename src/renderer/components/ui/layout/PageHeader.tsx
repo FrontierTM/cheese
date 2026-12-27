@@ -1,13 +1,8 @@
-import type { LucideIcon } from "lucide-react";
 import type { ReactNode } from "react";
-import { cn } from "@/renderer/lib/ui/cn";
-import { CARD_SURFACE } from "./Card";
-import { IconTile } from "./IconTile";
 
 export interface PageHeaderProps {
   /** Accessible name for the overview section. */
   sectionLabel: string;
-  icon: LucideIcon;
   title: string;
   badge?: ReactNode;
   meta?: ReactNode;
@@ -15,10 +10,9 @@ export interface PageHeaderProps {
   actions?: ReactNode;
 }
 
-/** Overview header card shared by the Monitor page views (Stats, Filters, Codecs, Settings). */
+/** Page heading used by the Monitor sub-views (Stats, Entities, Filters, Codecs, Settings). */
 export function PageHeader({
   sectionLabel,
-  icon,
   title,
   badge,
   meta,
@@ -26,27 +20,23 @@ export function PageHeader({
   actions,
 }: PageHeaderProps) {
   return (
-    <section aria-label={sectionLabel} className={cn(CARD_SURFACE, "px-4 py-4 sm:px-5")}>
-      <div className="flex flex-wrap items-center gap-x-5 gap-y-3">
-        <div className="flex min-w-0 flex-1 basis-[300px] items-center gap-3.5">
-          <IconTile icon={icon} tone="accent" />
-          <div className="min-w-0">
-            <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
-              <h2 className="text-[18px] font-semibold leading-tight tracking-[-0.02em] text-cream">
-                {title}
-              </h2>
-              {badge}
-              {meta ? (
-                <span className="font-mono text-[11px] tabular-nums text-cream-faint">{meta}</span>
-              ) : null}
-            </div>
-            {description ? (
-              <p className="mt-1 text-[12px] leading-snug text-cream-dim">{description}</p>
-            ) : null}
-          </div>
+    <section
+      aria-label={sectionLabel}
+      className="flex flex-wrap items-end justify-between gap-x-4 gap-y-3 border-b border-line pb-4"
+    >
+      <div className="min-w-0 flex-1 basis-[300px]">
+        <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
+          <h2 className="text-page font-semibold text-cream">{title}</h2>
+          {badge}
         </div>
-        {actions ? <div className="flex flex-wrap items-center gap-2">{actions}</div> : null}
+        {description ? (
+          <p className="mt-1 max-w-[720px] font-minecraft text-body leading-snug text-cream-dim">
+            {description}
+          </p>
+        ) : null}
+        {meta ? <div className="mt-1.5 font-mono text-caption text-cream-faint">{meta}</div> : null}
       </div>
+      {actions ? <div className="flex flex-wrap items-center gap-2">{actions}</div> : null}
     </section>
   );
 }

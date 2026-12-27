@@ -3,6 +3,7 @@ export {
   type AnimatedCheeseMarkProps,
 } from "./AnimatedCheeseMark";
 export { CheeseMark, type CheeseMarkProps } from "./CheeseMark";
+export { CheeseWordmark, type CheeseWordmarkProps } from "./CheeseWordmark";
 export {
   CHEESE_COLORS,
   CHEESE_CYCLE_SECONDS,

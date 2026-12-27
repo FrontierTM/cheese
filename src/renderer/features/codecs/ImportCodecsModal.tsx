@@ -48,7 +48,6 @@ export function ImportCodecsModal({ existingCount, onClose, onImported }: Import
   return (
     <ImportJsonModal
       idPrefix="import-codecs"
-      eyebrow="Codecs"
       title="Import codecs"
       description={
         <>

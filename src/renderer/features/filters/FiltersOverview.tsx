@@ -1,5 +1,5 @@
 import type { FilterEvaluation } from "@shared/contracts/models";
-import { BookOpen, Layers, ListFilter, Plus, TriangleAlert, X } from "lucide-react";
+import { BookOpen, Layers, Plus, TriangleAlert, X } from "lucide-react";
 import { Button } from "@/renderer/components/ui/actions/Button";
 import { IconButton } from "@/renderer/components/ui/actions/IconButton";
 import { PageHeader } from "@/renderer/components/ui/layout/PageHeader";
@@ -33,7 +33,6 @@ export function FiltersOverview({
       <div className="flex flex-col gap-3">
         <PageHeader
           sectionLabel="Filters overview"
-          icon={ListFilter}
           title="Filters"
           meta={statsLine}
           description="Create and manage filter rules for highlights, alerts, and capture exclusions."
@@ -52,7 +51,7 @@ export function FiltersOverview({
               >
                 Profiles
                 {activeProfileName ? (
-                  <span className="max-w-[110px] truncate rounded-md border border-cheese/25 bg-cheese/[0.08] px-1.5 py-0.5 font-mono text-[10px] leading-none text-cheese-soft">
+                  <span className="max-w-[110px] truncate text-caption font-normal text-cream-faint">
                     {activeProfileName}
                   </span>
                 ) : null}
@@ -79,13 +78,13 @@ export function FiltersOverview({
         />
 
         {showExclusionNote ? (
-          <div className="flex flex-wrap items-start gap-x-2 gap-y-1 rounded-xl border border-amber-400/25 bg-amber-400/[0.06] px-3.5 py-2.5 text-[11.5px] leading-snug text-amber-100/90">
+          <div className="flex flex-wrap items-start gap-x-2 gap-y-1 rounded-md border border-amber-400/30 bg-amber-400/[0.05] px-3 py-2.5 text-caption leading-snug text-amber-100/90">
             <TriangleAlert className="mt-px size-3.5 shrink-0 text-amber-300" aria-hidden="true" />
             <span className="min-w-0 flex-1 basis-[260px]">
               Capture exclusions active — excluded packets are skipped before they enter the capture
               buffer and can&apos;t be inspected, exported, or resent.
             </span>
-            <span className="shrink-0 font-mono text-[11px] tabular-nums text-amber-200">
+            <span className="shrink-0 font-mono text-caption tabular-nums text-amber-200">
               {formatCount(filterEvaluation.ignoredPackets)} ignored ·{" "}
               {formatBytes(filterEvaluation.ignoredBytes)}
             </span>
@@ -96,7 +95,7 @@ export function FiltersOverview({
       {importReport ? (
         <section
           aria-label="Import report"
-          className="flex items-start gap-2.5 rounded-xl border border-amber-400/25 bg-amber-400/[0.06] px-3.5 py-2.5 text-[11.5px] leading-relaxed text-amber-100/90"
+          className="flex items-start gap-2.5 rounded-md border border-amber-400/30 bg-amber-400/[0.05] px-3 py-2.5 text-caption leading-relaxed text-amber-100/90"
         >
           <TriangleAlert className="mt-0.5 size-3.5 shrink-0 text-amber-300" aria-hidden="true" />
           <div className="min-w-0 flex-1">
@@ -116,7 +115,7 @@ export function FiltersOverview({
             title="Dismiss"
             icon={<X className="size-3.5" aria-hidden="true" />}
             onClick={onDismissImportReport}
-            className="-mr-1 -mt-1 text-amber-200/80 hover:bg-amber-400/10 hover:text-amber-100"
+            className="-mr-1 -mt-1"
           />
         </section>
       ) : null}

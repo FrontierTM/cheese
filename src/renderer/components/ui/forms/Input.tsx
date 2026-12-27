@@ -10,7 +10,7 @@ import { IconButton } from "@/renderer/components/ui/actions/IconButton";
 import { cn } from "@/renderer/lib/ui/cn";
 
 export const inputBaseClass =
-  "h-10 w-full min-w-0 rounded-lg border border-line bg-surface-2/70 px-3 text-[13px] text-cream placeholder:text-cream-faint/70 outline-none transition-[border-color,box-shadow,background-color] duration-150 hover:border-line-strong focus:border-cheese/60 focus:bg-surface-2 focus:ring-[3px] focus:ring-cheese/15 disabled:cursor-not-allowed disabled:opacity-50 aria-[invalid=true]:border-rose-500/60 aria-[invalid=true]:focus:border-rose-400 aria-[invalid=true]:focus:ring-rose-500/15";
+  "h-10 w-full min-w-0 rounded-md border border-line bg-surface-2 px-3 text-body text-cream placeholder:text-cream-faint outline-none transition-colors duration-150 hover:border-line-strong focus:border-cheese focus:ring-2 focus:ring-cheese/20 disabled:cursor-not-allowed disabled:opacity-50 aria-[invalid=true]:border-rose-500/70 aria-[invalid=true]:focus:border-rose-400 aria-[invalid=true]:focus:ring-rose-500/20";
 
 export interface InputProps extends Omit<ComponentPropsWithRef<"input">, "className"> {
   className?: string;
@@ -19,7 +19,7 @@ export interface InputProps extends Omit<ComponentPropsWithRef<"input">, "classN
   onValueChange?: (value: string) => void;
 }
 
-/** Custom text/number/search input with the shared dark field styling and invalid tone. */
+/** Text/number/search input with the shared field styling and invalid tone. */
 export function Input({
   ref,
   className,
@@ -55,7 +55,7 @@ export interface SearchInputProps extends Omit<InputProps, "type" | "value"> {
   icon?: ReactNode;
 }
 
-/** Custom search field with a leading search icon and clear button. */
+/** Search field with a leading search icon and clear button. */
 export function SearchInput({
   ref,
   value,

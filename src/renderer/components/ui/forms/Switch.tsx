@@ -15,7 +15,7 @@ export interface SwitchProps
   ref?: Ref<HTMLButtonElement>;
 }
 
-/** Custom pill toggle with `role="switch"` and Space/Enter support. */
+/** Toggle switch with `role="switch"` and Space/Enter support. */
 export function Switch({
   checked,
   onChange,
@@ -54,16 +54,15 @@ export function Switch({
         className={cn(
           "relative inline-flex h-5 w-9 items-center rounded-full border transition-colors duration-150",
           checked
-            ? "border-cheese/80 bg-cheese shadow-[0_0_16px_-6px_rgba(255,138,31,0.8)]"
-            : "border-line-strong bg-surface-4",
-          !disabled && !checked && "group-hover:border-[#3d4a59]",
+            ? "border-cheese/50 bg-cheese"
+            : "border-line-strong bg-surface-4 group-hover:border-line-strong",
         )}
       >
         <span
           aria-hidden="true"
           className={cn(
-            "inline-block size-3.5 rounded-full shadow-[0_1px_3px_rgba(0,0,0,0.45)] transition-[transform,background-color] duration-150",
-            checked ? "translate-x-[19px] bg-[#1b0e03]" : "translate-x-[2px] bg-cream-dim",
+            "inline-block size-3.5 rounded-full transition-transform duration-150",
+            checked ? "translate-x-[19px] bg-on-accent" : "translate-x-[2px] bg-cream-dim",
           )}
         />
       </span>

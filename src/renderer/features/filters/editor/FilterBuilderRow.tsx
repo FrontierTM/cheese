@@ -52,8 +52,8 @@ export function FilterBuilderRow({
 }) {
   const meta = builderFieldMeta(row.field);
   const label = `Condition ${index + 1}`;
-  const compactSelect = "h-8 pl-2 pr-1.5 text-[11.5px]";
-  const compactInput = "h-8 px-2 text-[12px]";
+  const compactSelect = "h-8 pl-2 pr-1.5 text-caption";
+  const compactInput = "h-8 px-2 text-label";
   const compactValueInput = cn(compactInput, "min-w-0 flex-1 basis-[64px]");
 
   const handleFieldChange = (field: FilterBuilderField) => {
@@ -116,7 +116,7 @@ export function FilterBuilderRow({
         />
         {row.mode === "range" ? (
           <>
-            <span className="shrink-0 text-[11px] text-cream-faint">to</span>
+            <span className="shrink-0 text-caption text-cream-faint">to</span>
             <Input
               type="text"
               aria-label={`${label} maximum size`}
@@ -147,7 +147,7 @@ export function FilterBuilderRow({
   }
 
   return (
-    <div className="flex flex-wrap items-center gap-1.5 rounded-md border border-line bg-surface-2/60 p-1.5">
+    <div className="flex flex-wrap items-center gap-1.5 rounded-md border border-line bg-surface-2 p-1.5">
       <button
         type="button"
         aria-pressed={row.negate}
@@ -157,10 +157,10 @@ export function FilterBuilderRow({
         }
         onClick={() => onChange({ ...row, negate: !row.negate })}
         className={cn(
-          "inline-flex h-8 shrink-0 items-center rounded-md border px-2 font-mono text-[10px] font-semibold tracking-[0.06em] outline-none transition-colors focus-visible:ring-2 focus-visible:ring-cheese/50",
+          "inline-flex h-8 shrink-0 items-center rounded-md border px-2 font-mono text-micro font-semibold outline-none transition-colors focus-visible:ring-2 focus-visible:ring-cheese/50",
           row.negate
-            ? "border-amber-400/50 bg-amber-400/15 text-amber-200"
-            : "border-line bg-ink/40 text-cream-faint hover:border-line-strong hover:text-cream",
+            ? "border-amber-400/30 bg-amber-400/15 text-amber-200"
+            : "border-line bg-ink text-cream-faint hover:border-line-strong hover:text-cream",
         )}
       >
         NOT
@@ -185,7 +185,7 @@ export function FilterBuilderRow({
           className={compactSelect}
         />
       ) : (
-        <span className="inline-flex h-8 shrink-0 items-center rounded-md border border-line/70 bg-ink/35 px-2 text-[11px] leading-none text-cream-faint">
+        <span className="inline-flex h-8 shrink-0 items-center rounded-md border border-line bg-ink px-2 text-caption leading-none text-cream-faint">
           {meta.modes[0]?.label ?? "is"}
         </span>
       )}

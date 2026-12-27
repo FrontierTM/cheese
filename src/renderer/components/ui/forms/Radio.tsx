@@ -29,13 +29,13 @@ export function Radio({
           "inline-flex size-3.5 shrink-0 items-center justify-center rounded-full border transition-[border-color,background-color,box-shadow] duration-150",
           showFocusRing &&
             "peer-focus-visible:ring-2 peer-focus-visible:ring-cheese/50 peer-focus-visible:ring-offset-2 peer-focus-visible:ring-offset-surface",
-          checked ? "border-cheese bg-cheese" : "border-line-strong bg-ink/50",
+          checked ? "border-cheese/50 bg-cheese" : "border-line-strong bg-surface-2",
           indicatorClassName,
         )}
       >
         <span
           className={cn(
-            "size-1.5 rounded-full bg-[#1c0f03] transition-transform duration-150",
+            "size-1.5 rounded-full bg-on-accent transition-transform duration-150",
             checked ? "scale-100" : "scale-0",
           )}
         />

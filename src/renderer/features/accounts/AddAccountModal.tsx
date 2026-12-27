@@ -96,10 +96,8 @@ function AddAccountDialog() {
 
   const tabClass = (active: boolean) =>
     cn(
-      "inline-flex h-9 items-center justify-center gap-2 rounded-md text-[12.5px] font-medium outline-none transition-colors focus-visible:ring-2 focus-visible:ring-cheese/60",
-      active
-        ? "bg-surface-4 text-cream shadow-[inset_0_1px_0_rgba(255,255,255,0.06)]"
-        : "text-cream-dim hover:bg-white/[0.03] hover:text-cream",
+      "inline-flex h-9 items-center justify-center gap-2 rounded-md text-label font-medium outline-none transition-colors focus-visible:ring-2 focus-visible:ring-cheese/60",
+      active ? "bg-surface-4 text-cream" : "text-cream-dim hover:bg-white/[0.04] hover:text-cream",
     );
 
   return (
@@ -112,9 +110,8 @@ function AddAccountDialog() {
       layer="base"
       className="max-w-[500px]"
     >
-      <div className="relative overflow-hidden">
+      <div>
         <ModalHeader
-          eyebrow="Accounts"
           title="Add an account"
           titleId="add-account-title"
           description="Choose how Cheese should identify itself to the target server."
@@ -128,7 +125,7 @@ function AddAccountDialog() {
             role="tablist"
             aria-label="Account type"
             onKeyDown={handleTabListKeyDown}
-            className="grid grid-cols-2 gap-1 rounded-lg border border-line bg-surface-2 p-1"
+            className="grid grid-cols-2 gap-1 rounded-md border border-line bg-surface-2 p-1"
           >
             <button
               ref={offlineTabRef}
@@ -148,7 +145,7 @@ function AddAccountDialog() {
                 )}
                 aria-hidden="true"
               />
-              Offline Username
+              Offline username
             </button>
             <button
               ref={microsoftTabRef}
@@ -168,7 +165,7 @@ function AddAccountDialog() {
                 )}
                 aria-hidden="true"
               />
-              Microsoft Account
+              Microsoft account
             </button>
           </div>
 
@@ -212,7 +209,7 @@ function AddAccountDialog() {
               {offlineBanner ? (
                 <div
                   role="alert"
-                  className="mt-3 rounded-md border border-rose-500/30 bg-rose-500/[0.08] px-3 py-2.5 text-[12.5px] leading-relaxed text-rose-200"
+                  className="mt-3 rounded-md border border-rose-500/30 bg-rose-500/[0.08] px-3 py-2.5 text-label leading-relaxed text-rose-200"
                 >
                   {offlineBanner}
                 </div>
@@ -229,7 +226,7 @@ function AddAccountDialog() {
                   icon={<Save className="size-4" aria-hidden="true" />}
                   className="min-w-[138px]"
                 >
-                  {savingOffline ? "Saving…" : "Save Account"}
+                  {savingOffline ? "Saving…" : "Save account"}
                 </Button>
               </div>
             </form>

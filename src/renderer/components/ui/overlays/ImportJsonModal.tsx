@@ -19,7 +19,6 @@ export interface ImportJsonMode<Mode extends string = string> {
 
 export interface ImportJsonModalProps<Mode extends string = string> {
   idPrefix: string;
-  eyebrow: string;
   title: string;
   description: ReactNode;
   jsonLabel: string;
@@ -38,7 +37,6 @@ export interface ImportJsonModalProps<Mode extends string = string> {
 /** Shared paste-and-validate import dialog for JSON manifest formats. */
 export function ImportJsonModal<Mode extends string = string>({
   idPrefix,
-  eyebrow,
   title,
   description,
   jsonLabel,
@@ -95,9 +93,8 @@ export function ImportJsonModal<Mode extends string = string>({
       layer="base"
       className={className}
     >
-      <form onSubmit={handleSubmit} noValidate className="relative overflow-hidden">
+      <form onSubmit={handleSubmit} noValidate>
         <ModalHeader
-          eyebrow={eyebrow}
           title={title}
           titleId={titleId}
           description={description}
@@ -119,7 +116,7 @@ export function ImportJsonModal<Mode extends string = string>({
                     if (error) setError(null);
                     textareaRef.current?.focus();
                   }}
-                  className="rounded-sm text-[11px] font-medium text-cheese-soft outline-none hover:text-cream focus-visible:ring-2 focus-visible:ring-cheese/50"
+                  className="rounded text-caption font-medium text-cheese-soft outline-none hover:text-cheese-bright focus-visible:ring-2 focus-visible:ring-cheese/50"
                 >
                   {example.label}
                 </button>
@@ -139,14 +136,12 @@ export function ImportJsonModal<Mode extends string = string>({
               placeholder={placeholder}
               aria-invalid={error ? true : undefined}
               aria-describedby={error ? errorId : undefined}
-              className="rounded-lg bg-ink-deep/70 p-3 font-mono text-[11.5px] leading-relaxed placeholder:text-cream-faint/60 selection:bg-cheese/30"
+              className="bg-ink-deep p-3 font-mono text-caption leading-relaxed"
             />
           </div>
 
           <fieldset className="min-w-0">
-            <legend className="text-[12px] font-medium leading-none text-cream-dim">
-              Import mode
-            </legend>
+            <legend className="text-label font-medium text-cream-dim">Import mode</legend>
             <div className="mt-2 grid gap-2 sm:grid-cols-2">
               {modes.map((option) => {
                 const active = mode === option.value;
@@ -156,13 +151,13 @@ export function ImportJsonModal<Mode extends string = string>({
                     key={option.value}
                     htmlFor={inputId}
                     className={cn(
-                      "cursor-pointer flex-col items-stretch gap-1 rounded-lg border px-3 py-2.5 leading-snug focus-within:ring-2 focus-within:ring-cheese/50",
+                      "cursor-pointer flex-col items-stretch gap-1 rounded-md border px-3 py-2.5 leading-snug focus-within:ring-2 focus-within:ring-cheese/50",
                       active
-                        ? "border-cheese/50 bg-cheese/[0.08]"
-                        : "border-line bg-surface-2/50 hover:border-line-strong hover:bg-surface-2",
+                        ? "border-cheese/50 bg-cheese/[0.06]"
+                        : "border-line bg-surface-2 hover:border-line-strong",
                     )}
                   >
-                    <span className="flex items-center gap-2 text-[12px] font-medium text-cream">
+                    <span className="flex items-center gap-2 text-label font-medium text-cream">
                       <Radio
                         id={inputId}
                         name={`${idPrefix}-mode`}
@@ -176,7 +171,7 @@ export function ImportJsonModal<Mode extends string = string>({
                       />
                       {option.label}
                     </span>
-                    <span className="pl-[22px] text-[11px] leading-snug text-cream-faint">
+                    <span className="pl-[22px] text-caption leading-snug text-cream-faint">
                       {option.description}
                     </span>
                   </Label>
@@ -186,7 +181,7 @@ export function ImportJsonModal<Mode extends string = string>({
           </fieldset>
 
           {mode === "replace" ? (
-            <div className="flex items-start gap-2 rounded-lg border border-amber-400/25 bg-amber-400/[0.06] px-3 py-2.5 text-[11.5px] leading-snug text-amber-100/90">
+            <div className="flex items-start gap-2 rounded-md border border-amber-400/30 bg-amber-400/[0.05] px-3 py-2.5 text-caption leading-snug text-amber-100/90">
               <TriangleAlert
                 className="mt-px size-3.5 shrink-0 text-amber-300"
                 aria-hidden="true"
@@ -199,7 +194,7 @@ export function ImportJsonModal<Mode extends string = string>({
             <p
               id={errorId}
               role="alert"
-              className="flex items-start gap-1.5 text-[11.5px] leading-snug text-rose-300"
+              className="flex items-start gap-1.5 text-caption leading-snug text-rose-300"
             >
               <CircleAlert className="mt-px size-3.5 shrink-0" aria-hidden="true" />
               <span className="min-w-0 break-words">{error}</span>
@@ -218,7 +213,7 @@ export function ImportJsonModal<Mode extends string = string>({
               icon={<Upload className="size-3.5" aria-hidden="true" />}
               className="min-w-[124px]"
             >
-              {importing ? "Importing\u2026" : "Import"}
+              {importing ? "Importing…" : "Import"}
             </Button>
           </div>
         </div>

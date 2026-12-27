@@ -70,16 +70,16 @@ export function CaptureImportPanel({
           <span
             title={pickedFile?.path}
             className={cn(
-              "min-w-0 flex-1 truncate rounded-md border px-2.5 py-1.5 font-mono text-[11.5px]",
+              "min-w-0 flex-1 truncate rounded-md border px-2.5 py-1.5 font-mono text-caption",
               pickedFile
-                ? "border-line bg-ink/50 text-cream"
-                : "border-dashed border-line bg-ink/25 text-cream-faint",
+                ? "border-line bg-ink text-cream"
+                : "border-dashed border-line bg-ink text-cream-faint",
             )}
           >
             {pickedFile ? pickedFile.filename : "No file selected"}
           </span>
         </div>
-        <p className="text-[11px] leading-relaxed text-cream-faint">
+        <p className="font-minecraft text-label leading-relaxed text-cream-faint">
           Accepts Cheese <span className="font-mono">.cheese</span> captures and ReplayMod{" "}
           <span className="font-mono">.mcpr</span> replays. MCPR files contain clientbound packets
           only.
@@ -87,7 +87,7 @@ export function CaptureImportPanel({
       </div>
 
       <fieldset className="min-w-0">
-        <legend className="text-[12px] font-medium leading-none text-cream-dim">Import mode</legend>
+        <legend className="text-label font-medium leading-none text-cream-dim">Import mode</legend>
         <div className="mt-1.5 grid gap-2 sm:grid-cols-2">
           {IMPORT_MODES.map((option) => {
             const active = importMode === option.value;
@@ -100,10 +100,10 @@ export function CaptureImportPanel({
                   "cursor-pointer flex-col items-stretch gap-1 rounded-md border px-2.5 py-2 leading-snug focus-within:ring-2 focus-within:ring-cheese/50",
                   active
                     ? "border-cheese/50 bg-cheese/[0.08]"
-                    : "border-line bg-surface-2/50 hover:border-line-strong hover:bg-surface-2",
+                    : "border-line bg-surface-2 hover:border-line-strong hover:bg-surface-2",
                 )}
               >
-                <span className="flex items-center gap-2 text-[12px] font-medium text-cream">
+                <span className="flex items-center gap-2 text-label font-medium text-cream">
                   <Radio
                     id={inputId}
                     name="capture-import-mode"
@@ -117,7 +117,7 @@ export function CaptureImportPanel({
                   />
                   {option.label}
                 </span>
-                <span className="pl-[22px] text-[11px] leading-snug text-cream-faint">
+                <span className="pl-[22px] text-caption leading-snug text-cream-faint">
                   {option.description}
                 </span>
               </Label>
@@ -140,7 +140,7 @@ export function CaptureImportPanel({
           className={cn(
             "rounded-lg border px-3.5 py-3",
             importResult.warnings.length > 0
-              ? "border-amber-400/35 bg-amber-400/[0.06]"
+              ? "border-amber-400/30 bg-amber-400/[0.06]"
               : "border-emerald-400/30 bg-emerald-400/[0.06]",
           )}
         >
@@ -161,12 +161,12 @@ export function CaptureImportPanel({
               )}
             </span>
             <div className="min-w-0">
-              <p className="text-[13px] font-medium leading-snug text-cream">
+              <p className="text-body font-medium leading-snug text-cream">
                 Imported {formatCount(importResult.importedPackets)}{" "}
                 {importResult.importedPackets === 1 ? "packet" : "packets"} from{" "}
                 {importResult.format === "cheese" ? "Cheese capture" : "ReplayMod replay"}
               </p>
-              <p className="mt-1 text-[11.5px] leading-relaxed text-cream-dim">
+              <p className="mt-1 font-minecraft text-label leading-relaxed text-cream-dim">
                 {formatCount(importResult.sessionCount)}{" "}
                 {importResult.sessionCount === 1 ? "session" : "sessions"} ·{" "}
                 {importResult.mode === "replace"
@@ -180,7 +180,7 @@ export function CaptureImportPanel({
             </div>
           </div>
           {importResult.warnings.length > 0 ? (
-            <ul className="mt-2.5 list-disc space-y-1 pl-5 text-[11.5px] leading-snug text-amber-100/90">
+            <ul className="mt-2.5 list-disc space-y-1 pl-5 text-caption leading-snug text-amber-100/90">
               {importResult.warnings.map((warning) => (
                 <li key={warning}>{warning}</li>
               ))}
@@ -193,7 +193,7 @@ export function CaptureImportPanel({
         <p
           id="capture-import-error"
           role="alert"
-          className="flex items-start gap-1.5 text-[11.5px] leading-snug text-rose-300"
+          className="flex items-start gap-1.5 text-caption leading-snug text-rose-300"
         >
           <CircleAlert className="mt-px size-3.5 shrink-0" aria-hidden="true" />
           <span className="min-w-0 break-words">{importError}</span>

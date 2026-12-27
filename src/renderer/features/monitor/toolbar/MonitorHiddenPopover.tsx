@@ -1,6 +1,6 @@
 import type { HiddenPacketType, HiddenPresetId } from "@shared/contracts/models";
 import { HIDDEN_PRESETS } from "@shared/filters/hiddenPackets";
-import { EyeOff, ListFilter, RotateCcw, Sparkles } from "lucide-react";
+import { EyeOff, RotateCcw } from "lucide-react";
 import { useRef } from "react";
 import { Button } from "@/renderer/components/ui/actions/Button";
 import { usePopoverDismiss } from "@/renderer/lib/hooks/usePopoverDismiss";
@@ -55,16 +55,16 @@ export function MonitorHiddenPopover({
         }
         onClick={onToggle}
         className={cn(
-          "inline-flex h-8 items-center gap-1.5 rounded-lg border px-2.5 text-[12px] font-medium outline-none transition-colors focus-visible:ring-2 focus-visible:ring-cheese/50 disabled:pointer-events-none disabled:opacity-40",
+          "inline-flex h-8 items-center gap-1.5 rounded-md border px-2.5 text-label font-medium outline-none transition-colors focus-visible:ring-2 focus-visible:ring-cheese/50 disabled:pointer-events-none disabled:opacity-40",
           hiddenEntries.length > 0
-            ? "border-sky-400/30 bg-sky-400/[0.08] text-sky-200 hover:border-sky-400/50 hover:bg-sky-400/[0.14]"
-            : "border-line/80 bg-surface-2/60 text-cream-dim hover:border-line-strong hover:bg-surface-2 hover:text-cream",
+            ? "border-sky-400/30 bg-sky-400/10 text-sky-200 hover:bg-sky-400/15"
+            : "border-line bg-surface-2 text-cream-dim hover:border-line-strong hover:bg-surface-3 hover:text-cream",
         )}
       >
         <EyeOff className="size-3.5" aria-hidden="true" />
         <span className="hidden sm:inline">Hidden</span>
         {hiddenEntries.length > 0 ? (
-          <span className="inline-flex h-[18px] min-w-[18px] items-center justify-center rounded-full border border-sky-400/30 bg-sky-400/15 px-1 font-mono text-[10px] leading-none tabular-nums text-sky-200">
+          <span className="font-mono text-caption tabular-nums text-sky-200">
             {hiddenEntries.length > 99 ? "99+" : hiddenEntries.length}
           </span>
         ) : null}
@@ -74,26 +74,16 @@ export function MonitorHiddenPopover({
         <div
           role="dialog"
           aria-label="Hidden packet types"
-          className="absolute right-0 top-[calc(100%+8px)] z-40 w-[340px] rounded-xl border border-white/[0.08] bg-surface-3/95 p-4 shadow-pop backdrop-blur-xl"
+          className="absolute right-0 top-[calc(100%+8px)] z-40 w-[340px] rounded-lg border border-line-strong bg-surface-3 p-4 shadow-pop"
         >
-          <div className="flex items-start gap-2.5">
-            <span
-              className="mt-0.5 inline-flex size-7 shrink-0 items-center justify-center rounded-md border border-sky-400/30 bg-sky-400/10 text-sky-300"
-              aria-hidden="true"
-            >
-              <EyeOff className="size-3.5" />
-            </span>
-            <div className="min-w-0">
-              <p className="text-[13px] font-medium leading-snug text-cream">
-                Hidden packet types · Java {activeVersion}
-              </p>
-              <p className="mt-1 text-[11.5px] leading-relaxed text-cream-dim">
-                View-only: hidden rows leave the Monitor list but stay captured, counted in Stats,
-                saved, and resendable. Use capture exclusions on the Filters page to drop packets
-                before storage.
-              </p>
-            </div>
-          </div>
+          <p className="text-body font-medium leading-snug text-cream">
+            Hidden packet types · Java {activeVersion}
+          </p>
+          <p className="mt-1 font-minecraft text-body leading-relaxed text-cream-dim">
+            View-only: hidden rows leave the Monitor list but stay captured, counted in Stats,
+            saved, and resendable. Use capture exclusions on the Filters page to drop packets before
+            storage.
+          </p>
 
           <div className="mt-3 grid grid-cols-2 gap-1.5">
             {HIDDEN_PRESETS.map((preset) => (
@@ -101,7 +91,6 @@ export function MonitorHiddenPopover({
                 key={preset.id}
                 variant="outline"
                 size="xs"
-                icon={<Sparkles className="size-3" aria-hidden="true" />}
                 disabled={busy}
                 title={preset.description}
                 onClick={() => onApplyPreset(preset.id)}
@@ -111,7 +100,7 @@ export function MonitorHiddenPopover({
             ))}
           </div>
 
-          <div className="mt-2.5 flex items-center justify-between gap-2">
+          <div className="mt-3 flex items-center justify-between gap-2">
             <Button
               variant="ghost"
               size="xs"
@@ -122,22 +111,17 @@ export function MonitorHiddenPopover({
             >
               Show all
             </Button>
-            <span className="font-mono text-[10.5px] tabular-nums text-cream-faint">
+            <span className="font-mono text-caption tabular-nums text-cream-faint">
               {formatCount(hiddenEntries.length)} hidden · {formatCount(hiddenVisibleCount)} row
               {hiddenVisibleCount === 1 ? "" : "s"} in view
             </span>
           </div>
 
-          <div className="mt-3 flex items-center justify-between gap-2 border-t border-line/70 pt-2.5">
-            <span className="text-[10.5px] text-cream-faint">
+          <div className="mt-3 flex items-center justify-between gap-2 border-t border-line pt-3">
+            <span className="text-caption text-cream-faint">
               Persisted per Java version · capture untouched
             </span>
-            <Button
-              variant="outline"
-              size="xs"
-              icon={<ListFilter className="size-3" aria-hidden="true" />}
-              onClick={onManage}
-            >
+            <Button variant="outline" size="xs" onClick={onManage}>
               Manage
             </Button>
           </div>

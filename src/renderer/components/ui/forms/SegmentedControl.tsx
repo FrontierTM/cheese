@@ -17,7 +17,7 @@ interface SegmentedRadioProps<T extends string> {
   compact?: boolean;
 }
 
-/** Compact single-select pill group with roving tabindex and arrow-key support. */
+/** Compact single-select segmented control with roving tabindex and arrow-key support. */
 export function SegmentedRadio<T extends string>({
   label,
   value,
@@ -51,7 +51,7 @@ export function SegmentedRadio<T extends string>({
       role="radiogroup"
       aria-label={label}
       className={cn(
-        "inline-flex shrink-0 items-center gap-0.5 rounded-lg border border-line bg-ink/50 p-0.5",
+        "inline-flex shrink-0 items-center gap-0.5 rounded-md border border-line bg-ink p-0.5",
         compact ? "h-7" : "h-8",
         className,
       )}
@@ -71,11 +71,11 @@ export function SegmentedRadio<T extends string>({
             onClick={() => onChange(option.value)}
             onKeyDown={(event) => handleKeyDown(event, index)}
             className={cn(
-              "inline-flex items-center rounded-md px-2.5 font-medium outline-none transition-colors focus-visible:ring-2 focus-visible:ring-cheese/50",
-              compact ? "h-6 text-[11.5px]" : "h-7 text-[12px]",
+              "inline-flex items-center rounded px-2.5 font-medium outline-none transition-colors focus-visible:ring-2 focus-visible:ring-cheese/50",
+              compact ? "h-6 text-caption" : "h-7 text-label",
               active
-                ? "bg-surface-4 text-cream shadow-[inset_0_1px_0_rgba(255,255,255,0.06)]"
-                : "text-cream-dim hover:bg-white/[0.04] hover:text-cream",
+                ? "bg-surface-4 text-cream"
+                : "text-cream-dim hover:bg-white/[0.05] hover:text-cream",
             )}
           >
             {option.label}

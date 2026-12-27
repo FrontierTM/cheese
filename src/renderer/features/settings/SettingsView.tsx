@@ -10,7 +10,7 @@ import {
   isUiScaleOption,
   UI_SCALE_OPTIONS,
 } from "@shared/settings/uiPreferences";
-import { Check, Info, RefreshCw, Server, Settings, SlidersHorizontal } from "lucide-react";
+import { Check, Info, RefreshCw } from "lucide-react";
 import { useMemo, useState } from "react";
 import { Button } from "@/renderer/components/ui/actions/Button";
 import { Spinner } from "@/renderer/components/ui/feedback/Spinner";
@@ -79,8 +79,8 @@ function chatPolicyLabel(policy: ChatSigningPolicy): string {
 
 /**
  * Settings page inside Monitor: app preferences (transfer redirects, secure
- * chat signing, interface scale), opt-in packet file logging, and a read-only
- * connection summary.
+ * chat signing, interface scale), opt-in packet file logging, MCP server, and
+ * a read-only connection summary.
  */
 export function SettingsView() {
   const preferences = useAppStore((state) => state.preferences);
@@ -104,7 +104,7 @@ export function SettingsView() {
   );
   const accountLabel = selectedAccount
     ? selectedAccount.mode === "microsoft"
-      ? `Microsoft Account (${selectedAccount.username})`
+      ? `Microsoft account (${selectedAccount.username})`
       : selectedAccount.username
     : "No account selected";
 
@@ -173,25 +173,18 @@ export function SettingsView() {
 
   return (
     <div className="min-h-0 flex-1 overflow-y-auto">
-      <div className="mx-auto flex w-full max-w-[1520px] flex-col gap-3 p-3">
+      <div className="mx-auto flex w-full max-w-[1520px] flex-col gap-4 p-4">
         <PageHeader
           sectionLabel="Settings overview"
-          icon={Settings}
           title="Settings"
           meta={summaryLine}
-          description={
-            <>
-              Preferences for the embedded MCP server (port and bearer auth), transfers, secure chat
-              signing, interface scale, and opt-in packet logging. Saved to{" "}
-              <span className="font-mono text-cream-dim">preferences.json</span> as you edit.
-            </>
-          }
+          description="Preferences for the MCP server, transfers, chat signing, interface scale, and packet logging. Saved to preferences.json as you edit."
           actions={
             <>
               <span
                 aria-live="polite"
                 className={cn(
-                  "inline-flex items-center gap-1.5 text-[11.5px]",
+                  "inline-flex items-center gap-1.5 text-caption",
                   saveError ? "text-rose-300" : saved ? "text-mint" : "text-cream-faint",
                 )}
               >
@@ -227,22 +220,15 @@ export function SettingsView() {
           }
         />
 
-        <div className="grid items-start gap-3 xl:grid-cols-[minmax(0,0.95fr)_minmax(0,1.05fr)]">
-          <div className="flex min-w-0 flex-col gap-3">
+        <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,0.95fr)_minmax(0,1.05fr)]">
+          <div className="flex min-w-0 flex-col gap-4">
             <section
               aria-label="App preferences"
               className={cn(STATS_CARD, "flex min-w-0 flex-col")}
             >
               <PanelHeader
-                icon={SlidersHorizontal}
-                tone="accent"
                 title="App preferences"
-                description={
-                  <>
-                    Transfer, secure-chat, and interface scale settings persisted in{" "}
-                    <span className="font-mono text-cream-dim">preferences.json</span>.
-                  </>
-                }
+                description="Transfer, chat signing, and interface scale settings persisted in preferences.json."
               />
 
               <div className="flex flex-col gap-4 p-4">
@@ -261,7 +247,6 @@ export function SettingsView() {
                     }}
                     disabled={pending}
                     aria-label="Transfer redirects policy"
-                    className="text-[12.5px]"
                   />
                 </Field>
 
@@ -276,7 +261,6 @@ export function SettingsView() {
                     }}
                     disabled={pending}
                     aria-label="Secure chat signing policy"
-                    className="text-[12.5px]"
                   />
                 </Field>
 
@@ -299,12 +283,11 @@ export function SettingsView() {
                     }}
                     disabled={pending}
                     aria-label="Interface scale"
-                    className="text-[12.5px]"
                   />
                 </Field>
 
-                <p className="flex items-start gap-1.5 rounded-md border border-line/70 bg-surface-2/30 px-2.5 py-2 text-[11px] leading-snug text-cream-faint">
-                  <Info className="mt-px size-3.5 shrink-0 text-sky-300" aria-hidden="true" />
+                <p className="flex items-start gap-2 border-t border-line pt-4 font-minecraft text-label leading-snug text-cream-faint">
+                  <Info className="mt-px size-3.5 shrink-0 text-cream-faint" aria-hidden="true" />
                   <span>
                     Connection settings (target, listener, version, spoofing, account) are edited on
                     Home before starting a session.
@@ -318,11 +301,10 @@ export function SettingsView() {
               className={cn(STATS_CARD, "flex min-w-0 flex-col")}
             >
               <PanelHeader
-                icon={Server}
                 title="Current connection"
                 description="Read-only summary of the active session setup. Edit these on Home before starting; connection changes apply on the next session."
               />
-              <dl className="grid gap-x-4 gap-y-2 p-4 text-[11.5px] sm:grid-cols-[110px_minmax(0,1fr)]">
+              <dl className="grid gap-x-4 gap-y-2 p-4 text-label sm:grid-cols-[110px_minmax(0,1fr)]">
                 <dt className="text-cream-faint">Local listener</dt>
                 <dd className="min-w-0 break-all font-mono text-cream-dim">
                   {formatEndpoint(listen.host, listen.port)}
@@ -341,7 +323,7 @@ export function SettingsView() {
             </section>
           </div>
 
-          <div className="flex min-w-0 flex-col gap-3">
+          <div className="flex min-w-0 flex-col gap-4">
             <McpSettingsCard
               mcp={preferences.mcp}
               mcpStatus={mcpStatus}

@@ -27,10 +27,10 @@ export function Checkbox({
       <span
         aria-hidden="true"
         className={cn(
-          "inline-flex size-4 shrink-0 items-center justify-center rounded-[4px] border transition-[border-color,background-color,box-shadow] duration-150",
+          "inline-flex size-4 shrink-0 items-center justify-center rounded border transition-colors duration-150",
           showFocusRing &&
             "peer-focus-visible:ring-2 peer-focus-visible:ring-cheese/50 peer-focus-visible:ring-offset-2 peer-focus-visible:ring-offset-surface",
-          checked ? "border-cheese bg-cheese text-[#1c0f03]" : "border-line-strong bg-ink/50",
+          checked ? "border-cheese/50 bg-cheese text-on-accent" : "border-line-strong bg-surface-2",
           indicatorClassName,
         )}
       >

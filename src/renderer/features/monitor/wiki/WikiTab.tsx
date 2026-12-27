@@ -21,17 +21,17 @@ import {
 const MATCH_META: Record<WikiMatchKind, { label: string; className: string; title: string }> = {
   exact: {
     label: "Exact section",
-    className: "border-mint/30 bg-mint/10 text-mint",
+    className: "text-mint",
     title: "Jumped directly to the wiki section matching this packet",
   },
   approximate: {
     label: "Closest section",
-    className: "border-amber-400/30 bg-amber-400/10 text-amber-200",
+    className: "text-amber-200",
     title: "This packet was renamed or merged across versions; mapped to the closest section",
   },
   state: {
     label: "State section",
-    className: "border-amber-400/35 bg-amber-400/10 text-amber-200",
+    className: "text-amber-200",
     title: "No exact packet section matched; showing the protocol-state section instead",
   },
 };
@@ -190,22 +190,19 @@ export function WikiTab({ packet, wikiUrl }: { packet: PacketSummary; wikiUrl: s
       aria-labelledby="detail-tab-wiki"
       className="flex min-h-0 flex-1 flex-col"
     >
-      <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-line/70 px-4 py-2 sm:px-5">
-        <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-[12px]">
+      <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-line px-4 py-2 sm:px-5">
+        <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-label">
           <BookOpen className="size-3.5 shrink-0 text-cheese-soft" aria-hidden="true" />
           <span className="font-medium text-cream-dim">Minecraft Wiki</span>
           <span
-            className="rounded-[4px] border border-line bg-surface-2 px-1.5 py-0.5 font-mono text-[10px] text-cream-faint"
+            className="font-mono text-caption text-cream-faint"
             title={`Wiki page snapshot documents Java ${target?.pageVersion ?? WIKI_PAGE.version} (protocol ${target?.pageProtocol ?? WIKI_PAGE.protocol})`}
           >
             Java {target?.pageVersion ?? WIKI_PAGE.version} · protocol{" "}
             {target?.pageProtocol ?? WIKI_PAGE.protocol}
           </span>
           {target?.heading ? (
-            <span
-              className="inline-flex max-w-[220px] items-center gap-1 rounded-[4px] border border-sky-400/25 bg-sky-400/[0.07] px-1.5 py-0.5 font-mono text-[10.5px] text-sky-200"
-              title={`#${target.anchor ?? ""}`}
-            >
+            <span className="font-mono text-caption text-sky-200" title={`#${target.anchor ?? ""}`}>
               <span className="truncate">{target.heading}</span>
             </span>
           ) : null}
@@ -213,20 +210,20 @@ export function WikiTab({ packet, wikiUrl }: { packet: PacketSummary; wikiUrl: s
             <span
               title={matchMeta.title}
               className={cn(
-                "inline-flex items-center gap-1 rounded-[4px] border px-1.5 py-0.5 text-[10px] font-medium leading-none",
+                "inline-flex items-center gap-1 text-caption font-medium leading-none",
                 matchMeta.className,
               )}
             >
               {matchMeta.label}
             </span>
           ) : effectiveStatus === "loading" ? (
-            <span className="inline-flex items-center gap-1.5 text-[10.5px] text-cream-faint">
+            <span className="inline-flex items-center gap-1.5 text-caption text-cream-faint">
               <Spinner className="size-3" />
               Resolving section…
             </span>
           ) : null}
           <span
-            className="hidden max-w-[180px] shrink-0 truncate rounded-[4px] border border-line bg-surface-2 px-1.5 py-0.5 font-mono text-[10.5px] text-cream-faint sm:inline"
+            className="hidden max-w-[180px] shrink-0 truncate font-mono text-caption text-cream-faint sm:inline"
             title={packet.name}
           >
             {packet.name}
@@ -241,7 +238,7 @@ export function WikiTab({ packet, wikiUrl }: { packet: PacketSummary; wikiUrl: s
               icon={<ExternalLink className="size-3.5" aria-hidden="true" />}
               onClick={() => void openExternal(target.developmentUrl as string)}
               title="Open the Java Edition protocol development version page"
-              className="gap-1.5 border-line text-cream-dim hover:border-line-strong hover:bg-transparent hover:text-cream"
+              className="gap-1.5"
             >
               Dev changes
             </Button>
@@ -256,7 +253,7 @@ export function WikiTab({ packet, wikiUrl }: { packet: PacketSummary; wikiUrl: s
                 ? `Open #${target.anchor} in your browser`
                 : "Open the wiki in your browser"
             }
-            className="gap-1.5 border-line text-cream-dim hover:border-line-strong hover:bg-transparent hover:text-cream"
+            className="gap-1.5"
           >
             Open in browser
           </Button>
@@ -266,25 +263,20 @@ export function WikiTab({ packet, wikiUrl }: { packet: PacketSummary; wikiUrl: s
       {note ? (
         <div
           role="status"
-          className="mx-4 mb-2 mt-2 flex shrink-0 items-start gap-2 rounded-md border border-sky-400/20 bg-sky-400/[0.05] px-2.5 py-2 text-[11.5px] leading-snug text-sky-100/85 sm:mx-5"
+          className="mx-4 mb-2 mt-2 flex shrink-0 items-start gap-2 rounded-md border border-line bg-surface-2 px-2.5 py-2 text-caption leading-snug text-cream-dim sm:mx-5"
         >
-          <CircleAlert className="mt-px size-3.5 shrink-0 text-sky-300" aria-hidden="true" />
+          <CircleAlert className="mt-px size-3.5 shrink-0 text-cream-faint" aria-hidden="true" />
           <p className="min-w-0 break-words">{note}</p>
         </div>
       ) : null}
 
-      <div className="relative min-h-0 flex-1 bg-[#0d1116]">
+      <div className="relative min-h-0 flex-1 bg-ink">
         {!supported ? (
           <div className="flex h-full flex-col items-center justify-center gap-3 px-6 py-8 text-center">
-            <span
-              className="inline-flex size-11 items-center justify-center rounded-lg border border-line bg-surface-2 text-cream-faint"
-              aria-hidden="true"
-            >
-              <Globe className="size-5" />
-            </span>
+            <Globe className="size-5 text-cream-faint" aria-hidden="true" />
             <div>
-              <p className="text-[13.5px] font-medium text-cream">Embedded wiki preview</p>
-              <p className="mt-1 max-w-[320px] text-[12.5px] leading-relaxed text-cream-dim">
+              <p className="text-body font-medium text-cream">Embedded wiki preview</p>
+              <p className="mt-1 max-w-[320px] font-minecraft text-body leading-relaxed text-cream-dim">
                 {target?.heading ? (
                   <>
                     The live Minecraft Wiki opens in an embedded webview inside the Cheese desktop
@@ -308,8 +300,8 @@ export function WikiTab({ packet, wikiUrl }: { packet: PacketSummary; wikiUrl: s
         ) : !webviewReadyToMount ? (
           <div className="flex h-full flex-col items-center justify-center gap-2.5 px-6 text-center">
             <Spinner className="size-5 text-cheese-soft" />
-            <p className="text-[12.5px] text-cream-dim">Resolving this packet's wiki section…</p>
-            <p className="text-[11px] text-cream-faint">
+            <p className="text-label text-cream-dim">Resolving this packet's wiki section…</p>
+            <p className="text-caption text-cream-faint">
               Matching Java {packet.version} · {packet.state} · {packet.direction}
             </p>
           </div>
@@ -317,12 +309,12 @@ export function WikiTab({ packet, wikiUrl }: { packet: PacketSummary; wikiUrl: s
           <>
             <electrobun-webview ref={mountWebview} className="wiki-frame" />
             {!frameReady ? (
-              <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center gap-2.5 bg-[#0d1116] px-6 text-center">
+              <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center gap-2.5 bg-ink px-6 text-center">
                 <Spinner className="size-5 text-cheese-soft" />
-                <p className="text-[12.5px] text-cream-dim">
+                <p className="text-label text-cream-dim">
                   {target?.heading ? `Opening ${target.heading}…` : "Loading Minecraft Wiki…"}
                 </p>
-                <p className="text-[11px] text-cream-faint">
+                <p className="text-caption text-cream-faint">
                   If the page stays blank, open it in your browser.
                 </p>
               </div>

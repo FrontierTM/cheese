@@ -7,7 +7,7 @@ import {
   MIN_LOG_FILE_SIZE_MB,
   validateLogSettings,
 } from "@shared/settings/logging";
-import { Copy, FileText, FolderOpen, Save, TriangleAlert } from "lucide-react";
+import { Copy, FolderOpen, Save, TriangleAlert } from "lucide-react";
 import { type SyntheticEvent, useEffect, useState } from "react";
 import { Button } from "@/renderer/components/ui/actions/Button";
 import { IconButton } from "@/renderer/components/ui/actions/IconButton";
@@ -26,7 +26,7 @@ const FORMAT_OPTIONS: readonly { value: LogFileFormat; label: string }[] = [
   { value: "jsonl", label: "JSON Lines" },
 ];
 
-const FIELD_HINT = "text-[11px] leading-snug text-cream-faint";
+const FIELD_HINT = "font-minecraft text-label leading-snug text-cream-faint";
 
 export interface LoggingSettingsCardProps {
   logging: AppPreferences["logging"];
@@ -118,28 +118,31 @@ export function LoggingSettingsCard({
   return (
     <section aria-label="Logging" className={cn(STATS_CARD, "flex min-w-0 flex-col")}>
       <PanelHeader
-        icon={FileText}
-        tone="amber"
         title="Logging"
         badge={
           <span
             className={cn(
-              "inline-flex h-6 items-center rounded-full border px-2 font-mono text-[10.5px] tabular-nums",
-              logging.fileEnabled
-                ? "border-mint/30 bg-mint/[0.08] text-mint"
-                : "border-line bg-surface-2 text-cream-faint",
+              "inline-flex items-center gap-1.5 text-caption",
+              logging.fileEnabled ? "text-mint" : "text-cream-faint",
             )}
           >
+            <span
+              aria-hidden="true"
+              className={cn(
+                "size-1.5 rounded-full",
+                logging.fileEnabled ? "bg-mint" : "bg-cream-faint",
+              )}
+            />
             File saving {logging.fileEnabled ? "on" : "off"}
           </span>
         }
-        description="Opt-in packet logging. File saving is disabled by default; logs are written only while listening. Logging uses structured events with pluggable sinks — file output is the only sink enabled for now."
+        description="Opt-in packet logging. Logs are written only while listening; file output is the only sink enabled for now."
       />
 
       <div className="flex flex-col gap-4 p-4">
-        <div className="flex items-start justify-between gap-4 rounded-lg border border-line/70 bg-surface-2/35 px-3 py-3">
+        <div className="flex items-start justify-between gap-4">
           <div className="min-w-0">
-            <p className="text-[12px] font-medium text-cream">Save packet logs to file</p>
+            <p className="text-label font-medium text-cream">Save packet logs to file</p>
             <p className={cn("mt-1", FIELD_HINT)}>
               When enabled, captured packets and session lifecycle events are written to the log
               folder below. Changes take effect immediately for new events.
@@ -157,7 +160,7 @@ export function LoggingSettingsCard({
         <form
           onSubmit={(event) => void handleLoggingFormSubmit(event)}
           noValidate
-          className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,150px)]"
+          className="grid gap-3 border-t border-line pt-4 sm:grid-cols-[minmax(0,1fr)_minmax(0,150px)]"
         >
           <Field
             id="settings-log-directory"
@@ -184,7 +187,7 @@ export function LoggingSettingsCard({
                 setDirectoryDraft(value);
                 if (directoryError) setDirectoryError(null);
               }}
-              className="h-9 px-2.5 font-mono text-[12px]"
+              className="h-9 px-2.5 font-mono text-label"
             />
           </Field>
 
@@ -212,7 +215,7 @@ export function LoggingSettingsCard({
                 setMaxSizeDraft(value);
                 if (maxSizeError) setMaxSizeError(null);
               }}
-              className="h-9 px-2.5 font-mono text-[12px] tabular-nums"
+              className="h-9 px-2.5 font-mono text-label tabular-nums"
             />
           </Field>
 
@@ -230,31 +233,32 @@ export function LoggingSettingsCard({
           </div>
         </form>
 
-        <Field
-          id="settings-log-format"
-          label="Log format"
-          hint="Text logs are easy to scan; JSON Lines keeps every field structured for scripts."
-        >
-          <Select
+        <div className="border-t border-line pt-4">
+          <Field
             id="settings-log-format"
-            value={logging.format}
-            options={FORMAT_OPTIONS}
-            onChange={(format) => void applyLoggingDraft({ format })}
-            disabled={pending}
-            aria-label="Log format"
-            className="text-[12.5px]"
-          />
-        </Field>
+            label="Log format"
+            hint="Text logs are easy to scan; JSON Lines keeps every field structured for scripts."
+          >
+            <Select
+              id="settings-log-format"
+              value={logging.format}
+              options={FORMAT_OPTIONS}
+              onChange={(format) => void applyLoggingDraft({ format })}
+              disabled={pending}
+              aria-label="Log format"
+            />
+          </Field>
+        </div>
 
-        <div className="flex items-start justify-between gap-4 rounded-lg border border-line/70 bg-surface-2/35 px-3 py-3">
+        <div className="flex items-start justify-between gap-4 border-t border-line pt-4">
           <div className="min-w-0">
-            <p className="text-[12px] font-medium text-cream">Include decoded packet JSON</p>
+            <p className="text-label font-medium text-cream">Include decoded packet JSON</p>
             <p className={cn("mt-1", FIELD_HINT)}>
               Off by default. Adds sanitized decoded fields to each full-detail packet entry.
               Metadata-only captures never include decoded JSON.
             </p>
             {logging.includeDecoded ? (
-              <p className="mt-2 flex items-start gap-1.5 text-[11px] leading-snug text-amber-200/90">
+              <p className="mt-2 flex items-start gap-1.5 text-caption leading-snug text-amber-200/90">
                 <TriangleAlert
                   className="mt-px size-3.5 shrink-0 text-amber-300"
                   aria-hidden="true"
@@ -277,7 +281,7 @@ export function LoggingSettingsCard({
 
         <fieldset
           aria-label="Logging status"
-          className="m-0 flex min-w-0 flex-col gap-2 rounded-lg border border-line/80 bg-surface-2/30 p-3 text-[11.5px]"
+          className="m-0 flex min-w-0 flex-col gap-2 border-t border-line pt-4 text-caption"
         >
           <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
             <span className="inline-flex items-center gap-1.5 font-medium text-cream">
@@ -299,14 +303,14 @@ export function LoggingSettingsCard({
 
           <div className="grid gap-1.5 sm:grid-cols-[92px_minmax(0,1fr)]">
             <span className="text-cream-faint">Log folder</span>
-            <span className="min-w-0 break-all font-mono text-[11px] text-cream-dim">
+            <span className="min-w-0 break-all font-mono text-caption text-cream-dim">
               {logStatus.resolvedDirectory || "Resolved when settings load"}
             </span>
             <span className="text-cream-faint">Active file</span>
             <span className="flex min-w-0 items-start gap-1.5">
               {logStatus.filePath ? (
                 <>
-                  <span className="min-w-0 break-all font-mono text-[11px] text-cream-dim">
+                  <span className="min-w-0 break-all font-mono text-caption text-cream-dim">
                     {logStatus.filePath}
                   </span>
                   <IconButton
@@ -319,7 +323,7 @@ export function LoggingSettingsCard({
                   />
                 </>
               ) : (
-                <span className="font-mono text-[11px] text-cream-faint">
+                <span className="font-mono text-caption text-cream-faint">
                   No file open (file saving is off)
                 </span>
               )}
@@ -329,7 +333,7 @@ export function LoggingSettingsCard({
           {logStatus.lastError ? (
             <p
               role="alert"
-              className="flex items-start gap-1.5 rounded-md border border-rose-400/30 bg-rose-500/[0.07] px-2.5 py-2 text-[11px] leading-snug text-rose-200"
+              className="flex items-start gap-1.5 rounded-md border border-rose-400/30 bg-rose-500/[0.06] px-2.5 py-2 text-caption leading-snug text-rose-200"
             >
               <TriangleAlert className="mt-px size-3.5 shrink-0 text-rose-300" aria-hidden="true" />
               <span className="min-w-0 break-words">
@@ -339,13 +343,11 @@ export function LoggingSettingsCard({
           ) : null}
         </fieldset>
 
-        <p className="flex items-start gap-1.5 text-[10.5px] leading-snug text-cream-faint">
+        <p className="flex items-start gap-1.5 border-t border-line pt-4 font-minecraft text-label leading-snug text-cream-faint">
           <FolderOpen className="mt-px size-3.5 shrink-0 text-cream-faint" aria-hidden="true" />
           <span>
             Logged packets follow capture policy: packets skipped by a capture detail level of Skip
-            or by a capture-exclusion rule are not logged. Console output is not available yet; the
-            logger delivers the same structured events to every sink, so a console sink can be added
-            later.
+            or by a capture-exclusion rule are not logged.
           </span>
         </p>
       </div>

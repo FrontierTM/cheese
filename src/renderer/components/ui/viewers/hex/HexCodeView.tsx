@@ -90,15 +90,15 @@ export function HexCodeView({
           <div className="flex min-w-0 items-start gap-2.5">
             <TriangleAlert className="mt-0.5 size-4 shrink-0 text-amber-300" aria-hidden="true" />
             <div className="min-w-0">
-              <p className="text-[12.5px] font-medium text-amber-100">
+              <p className="text-label font-medium text-amber-100">
                 Hex preview truncated at 64 KB
               </p>
-              <p className="mt-1 text-[11.5px] leading-relaxed text-amber-200/80">
+              <p className="mt-1 text-caption leading-relaxed text-amber-200/80">
                 <span className="font-medium">Warning:</span> the packet payload exceeds the preview
                 limit. Render the full hex dump to inspect every byte.
               </p>
               {loadError ? (
-                <p role="alert" className="mt-1.5 break-words text-[11.5px] text-rose-300">
+                <p role="alert" className="mt-1.5 break-words text-caption text-rose-300">
                   {loadError}
                 </p>
               ) : null}
@@ -110,7 +110,7 @@ export function HexCodeView({
             loading={loading}
             icon={loading ? undefined : <Binary className="size-3.5" aria-hidden="true" />}
             onClick={() => void handleRenderFullHex()}
-            className="shrink-0 self-start border-amber-400/40 bg-amber-400/10 text-amber-100 hover:border-amber-300/60 hover:bg-amber-400/15 sm:self-auto"
+            className="shrink-0 self-start border-amber-400/30 bg-amber-400/10 text-amber-100 hover:border-amber-300/60 hover:bg-amber-400/15 sm:self-auto"
           >
             {loading ? "Loading full hex…" : loadError ? "Try again" : "Allow & render full hex"}
           </Button>
@@ -122,7 +122,7 @@ export function HexCodeView({
   return (
     <div className="flex h-full min-h-0 flex-col">
       {fullHex ? (
-        <div className="flex shrink-0 items-center gap-2 border-b border-line/50 px-4 py-2 text-[11px] text-cream-faint sm:px-5">
+        <div className="flex shrink-0 items-center gap-2 border-b border-line px-4 py-2 text-caption text-cream-faint sm:px-5">
           <Binary className="size-3.5 shrink-0 text-cheese-soft" aria-hidden="true" />
           Full hex dump rendered — {fullHex.byteLength.toLocaleString()} bytes.
         </div>

@@ -23,37 +23,26 @@ export function BootErrorScreen() {
     <div className="flex h-full items-center justify-center overflow-y-auto p-5 sm:p-8">
       <div
         role="alert"
-        className="relative w-full max-w-[540px] overflow-hidden rounded-2xl border border-white/[0.08] bg-surface p-5 shadow-pop ring-1 ring-black/50 sm:p-6"
+        className="w-full max-w-[540px] rounded-xl border border-line-strong bg-surface p-5 shadow-pop sm:p-6"
       >
-        <div className="flex items-center gap-3.5">
-          <span className="inline-flex size-11 shrink-0 items-center justify-center rounded-xl border border-white/[0.06] bg-surface-2/80">
-            <CheeseMark size={28} title="Cheese" />
-          </span>
-          <div>
-            <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-cheese-soft/90">
-              Cheese
-            </p>
-            <h1 className="mt-0.5 text-[20px] font-semibold leading-tight tracking-[-0.02em] text-cream">
-              Couldn't open the workbench
-            </h1>
-          </div>
+        <div className="flex items-center gap-3">
+          <CheeseMark size={28} title="Cheese" />
+          <h1 className="text-page font-semibold text-cream">Couldn't open the workbench</h1>
         </div>
 
-        <div className="mt-5 flex items-start gap-3 rounded-xl border border-amber-400/20 bg-amber-400/[0.05] p-4">
+        <div className="mt-5 flex items-start gap-3 rounded-md border border-amber-400/30 bg-amber-400/[0.05] p-4">
           <TriangleAlert className="mt-0.5 size-4 shrink-0 text-amber-300" aria-hidden="true" />
           <div className="min-w-0 space-y-1.5">
-            <p className="text-[13px] font-medium text-cream">{error.title}</p>
-            <p className="break-words text-[12.5px] leading-relaxed text-cream-dim">
-              {error.message}
-            </p>
+            <p className="text-body font-medium text-cream">{error.title}</p>
+            <p className="break-words text-label leading-relaxed text-cream-dim">{error.message}</p>
             {error.hint ? (
-              <p className="text-[12px] leading-relaxed text-amber-100/85">{error.hint}</p>
+              <p className="text-label leading-relaxed text-amber-100/85">{error.hint}</p>
             ) : null}
           </div>
         </div>
 
         {error.context ? (
-          <pre className="mt-3 max-h-32 overflow-auto whitespace-pre-wrap break-words rounded-lg border border-line bg-ink-deep/70 p-3 font-mono text-[11px] leading-relaxed text-cream-faint">
+          <pre className="mt-3 max-h-32 overflow-auto whitespace-pre-wrap break-words rounded-md border border-line bg-ink-deep p-3 font-mono text-caption leading-relaxed text-cream-faint">
             {error.context}
           </pre>
         ) : null}

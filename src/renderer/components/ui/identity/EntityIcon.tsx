@@ -44,7 +44,7 @@ export function EntityIcon({ type, size = 24, className }: EntityIconProps) {
   const cell = entityAtlasCell(type);
   const label = entityDisplayName(type);
   const frameClass = cn(
-    "inline-flex shrink-0 items-center justify-center overflow-hidden rounded-md bg-surface-2 ring-1 ring-inset ring-line",
+    "inline-flex shrink-0 items-center justify-center overflow-hidden rounded bg-surface-2 ring-1 ring-inset ring-line",
     className,
   );
 

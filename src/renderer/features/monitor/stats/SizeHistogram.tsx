@@ -47,12 +47,10 @@ export function SizeHistogram({
       aria-label="Packet size distribution"
       className={cn(STATS_CARD, "flex flex-col overflow-hidden")}
     >
-      <header className="flex items-start justify-between gap-3 border-b border-line/70 px-4 py-3">
+      <header className="flex items-start justify-between gap-3 border-b border-line px-4 py-3">
         <div className="min-w-0">
-          <h3 className="text-[15px] font-semibold tracking-[-0.01em] text-cream">
-            Packet size distribution
-          </h3>
-          <p className="mt-0.5 text-[11.5px] leading-snug text-cream-faint">
+          <h3 className="text-title font-semibold text-cream">Packet size distribution</h3>
+          <p className="mt-0.5 font-minecraft text-label leading-snug text-cream-faint">
             Payload size buckets, stacked by direction
           </p>
         </div>
@@ -65,7 +63,7 @@ export function SizeHistogram({
       </header>
 
       <div className="flex flex-1 flex-col px-4 pb-3 pt-3">
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-cream-dim">
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-caption text-cream-dim">
           <span className="inline-flex items-center gap-1.5">
             <DirectionSwatch direction="incoming" />
             Server → Client
@@ -104,7 +102,7 @@ export function SizeHistogram({
                 onBlur={() => setHoverIndex((current) => (current === index ? null : current))}
                 className={cn(
                   "flex h-full min-w-0 flex-1 cursor-pointer flex-col justify-end gap-[2px] rounded-t-sm p-0 outline-none transition-colors focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-cheese/50",
-                  active && "bg-white/[0.035]",
+                  active && "bg-white/[0.04]",
                   pinned && "bg-cheese/[0.07]",
                 )}
               >
@@ -137,7 +135,7 @@ export function SizeHistogram({
             <span
               key={bucket.id}
               className={cn(
-                "min-w-0 flex-1 whitespace-nowrap text-center font-mono text-[9.5px] tabular-nums transition-colors",
+                "min-w-0 flex-1 whitespace-nowrap text-center font-mono text-micro tabular-nums transition-colors",
                 activeIndex === index ? "text-cream" : "text-cream-faint",
               )}
             >
@@ -146,7 +144,7 @@ export function SizeHistogram({
           ))}
         </div>
 
-        <p className="mt-2.5 min-h-[30px] text-[11px] leading-snug tabular-nums text-cream-faint">
+        <p className="mt-2.5 min-h-[30px] text-caption leading-snug tabular-nums text-cream-faint">
           {activeBucket ? (
             <span className="font-mono text-cream-dim">
               <span className="font-sans font-medium text-cream">{activeBucket.label}</span>
@@ -164,7 +162,7 @@ export function SizeHistogram({
         </p>
       </div>
 
-      <dl className="grid grid-cols-3 divide-x divide-line/70 border-t border-line/70 bg-surface-2/30">
+      <dl className="grid grid-cols-3 divide-x divide-line border-t border-line">
         <PercentileCell label="Median" value={formatBytes(percentiles.p50)} />
         <PercentileCell label="p90" value={formatBytes(percentiles.p90)} />
         <PercentileCell label="p99" value={formatBytes(percentiles.p99)} />
@@ -176,10 +174,8 @@ export function SizeHistogram({
 function PercentileCell({ label, value }: { label: string; value: string }) {
   return (
     <div className="flex min-w-0 flex-col gap-0.5 px-3.5 py-2">
-      <dt className="font-mono text-[9.5px] font-medium uppercase tracking-[0.14em] text-cream-faint">
-        {label}
-      </dt>
-      <dd className="truncate font-mono text-[11.5px] tabular-nums text-cream">{value}</dd>
+      <dt className="text-caption text-cream-faint">{label}</dt>
+      <dd className="truncate font-mono text-caption tabular-nums text-cream">{value}</dd>
     </div>
   );
 }

@@ -55,109 +55,98 @@ function ErrorDialogContent({
   };
 
   return (
-    <div className="relative overflow-hidden rounded-2xl">
-      <div className="p-5 sm:p-6">
-        <div className="flex items-start gap-4">
-          <span
-            className="inline-flex size-11 shrink-0 items-center justify-center rounded-xl border border-amber-400/25 bg-amber-400/[0.08] text-amber-300"
-            aria-hidden="true"
-          >
-            <TriangleAlert className="size-[22px]" />
-          </span>
-          <div className="min-w-0 flex-1">
-            <div className="flex flex-wrap items-center gap-2">
-              <h2
-                id="error-dialog-title"
-                className="text-[20px] font-semibold leading-tight tracking-[-0.02em] text-cream"
-              >
-                Error!
-              </h2>
-              <span className="rounded-md border border-line bg-surface-2 px-1.5 py-0.5 font-mono text-[10px] uppercase tracking-[0.08em] text-cream-faint">
-                {error.code}
-              </span>
-            </div>
-            <p className="mt-1 text-[13.5px] font-medium text-cream/90">{error.title}</p>
+    <div className="p-5 sm:p-6">
+      <div className="flex items-start gap-3">
+        <TriangleAlert className="mt-1 size-5 shrink-0 text-amber-300" aria-hidden="true" />
+        <div className="min-w-0 flex-1">
+          <div className="flex flex-wrap items-center gap-2">
+            <h2 id="error-dialog-title" className="text-page font-semibold text-cream">
+              Something went wrong
+            </h2>
+            <span className="rounded border border-line bg-surface-2 px-1.5 py-0.5 font-mono text-micro text-cream-faint">
+              {error.code}
+            </span>
           </div>
-          <IconButton
-            label="Close error dialog"
-            icon={<X className="size-4" aria-hidden="true" />}
-            onClick={onClose}
-            size="md"
-            className="-mr-1 -mt-1"
-          />
+          <p className="mt-1 text-body font-medium text-cream">{error.title}</p>
         </div>
-
-        <div
-          id="error-dialog-desc"
-          className="mt-4 space-y-3 text-[13px] leading-relaxed text-cream-dim"
-        >
-          <p className="break-words text-cream/90">{error.message}</p>
-          {error.hint ? (
-            <div className="flex items-start gap-2.5 rounded-md border border-amber-400/20 bg-amber-400/[0.055] px-3 py-2.5 text-[12.5px] leading-relaxed text-amber-100/90">
-              <CircleHelp className="mt-0.5 size-3.5 shrink-0 text-amber-300" aria-hidden="true" />
-              <span>{error.hint}</span>
-            </div>
-          ) : null}
-          <p className="text-[12.5px] leading-relaxed text-cream-faint">
-            Something went wrong. Copy the details below if you would like to report it — they help
-            us track down the cause quickly.
-          </p>
-        </div>
-
-        <Label htmlFor="error-details" className="sr-only">
-          Error details
-        </Label>
-        <Textarea
-          id="error-details"
-          readOnly
-          value={details}
-          rows={7}
-          spellCheck={false}
-          onFocus={(event) => event.currentTarget.select()}
-          className="mt-3.5 resize-none bg-ink-deep/80 p-3 font-mono text-[11.5px] leading-relaxed text-cream-dim selection:bg-cheese/30 focus:border-line-strong focus:bg-ink-deep/80 focus:ring-0"
+        <IconButton
+          label="Close error dialog"
+          icon={<X className="size-4" aria-hidden="true" />}
+          onClick={onClose}
+          size="md"
+          className="-mr-1 -mt-1"
         />
-
-        <div className="mt-4 flex flex-col-reverse gap-3 sm:flex-row sm:items-center sm:justify-between">
-          <LinkButton
-            icon={<ExternalLink className="size-3.5" aria-hidden="true" />}
-            onClick={() => void openExternal(ISSUES_URL)}
-          >
-            Report on GitHub Issues
-          </LinkButton>
-
-          <div className="flex items-center justify-end gap-2">
-            <Button variant="outline" onClick={onClose} className="min-w-[96px]">
-              Close
-            </Button>
-            <Button
-              variant="primary"
-              onClick={() => void handleCopy()}
-              icon={
-                copyState === "copied" ? (
-                  <Check className="size-4" aria-hidden="true" />
-                ) : (
-                  <Copy className="size-4" aria-hidden="true" />
-                )
-              }
-              className="min-w-[118px]"
-            >
-              <span aria-live="polite">
-                {copyState === "copied"
-                  ? "Copied!"
-                  : copyState === "failed"
-                    ? "Copy failed"
-                    : "Copy"}
-              </span>
-            </Button>
-          </div>
-        </div>
-
-        {queueLength > 0 ? (
-          <p className="mt-3 text-right text-[11px] text-cream-faint" aria-live="polite">
-            {queueLength} more {queueLength === 1 ? "error is" : "errors are"} waiting.
-          </p>
-        ) : null}
       </div>
+
+      <div
+        id="error-dialog-desc"
+        className="mt-4 space-y-3 text-body leading-relaxed text-cream-dim"
+      >
+        <p className="break-words text-cream">{error.message}</p>
+        {error.hint ? (
+          <div className="flex items-start gap-2.5 rounded-md border border-amber-400/30 bg-amber-400/[0.05] px-3 py-2.5 text-label leading-relaxed text-amber-100/90">
+            <CircleHelp className="mt-0.5 size-3.5 shrink-0 text-amber-300" aria-hidden="true" />
+            <span>{error.hint}</span>
+          </div>
+        ) : null}
+        <p className="font-minecraft text-label leading-relaxed text-cream-faint">
+          Copy the details below when reporting this.
+        </p>
+      </div>
+
+      <Label htmlFor="error-details" className="sr-only">
+        Error details
+      </Label>
+      <Textarea
+        id="error-details"
+        readOnly
+        value={details}
+        rows={7}
+        spellCheck={false}
+        onFocus={(event) => event.currentTarget.select()}
+        className="mt-3.5 resize-none bg-ink-deep p-3 font-mono text-caption leading-relaxed text-cream-dim"
+      />
+
+      <div className="mt-4 flex flex-col-reverse gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <LinkButton
+          icon={<ExternalLink className="size-3.5" aria-hidden="true" />}
+          onClick={() => void openExternal(ISSUES_URL)}
+        >
+          Report on GitHub Issues
+        </LinkButton>
+
+        <div className="flex items-center justify-end gap-2">
+          <Button variant="outline" onClick={onClose} className="min-w-[96px]">
+            Close
+          </Button>
+          <Button
+            variant="primary"
+            onClick={() => void handleCopy()}
+            icon={
+              copyState === "copied" ? (
+                <Check className="size-4" aria-hidden="true" />
+              ) : (
+                <Copy className="size-4" aria-hidden="true" />
+              )
+            }
+            className="min-w-[118px]"
+          >
+            <span aria-live="polite">
+              {copyState === "copied"
+                ? "Copied"
+                : copyState === "failed"
+                  ? "Copy failed"
+                  : "Copy details"}
+            </span>
+          </Button>
+        </div>
+      </div>
+
+      {queueLength > 0 ? (
+        <p className="mt-3 text-right text-caption text-cream-faint" aria-live="polite">
+          {queueLength} more {queueLength === 1 ? "error is" : "errors are"} waiting.
+        </p>
+      ) : null}
     </div>
   );
 }

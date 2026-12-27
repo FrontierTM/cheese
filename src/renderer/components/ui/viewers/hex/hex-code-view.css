@@ -151,13 +151,13 @@
 
 .hx-byte.is-active {
   background: var(--color-cheese);
-  color: #1b0e03;
+  color: var(--color-on-accent);
   font-weight: 600;
 }
 
 .hx-byte[data-hovered] {
   background: var(--color-cheese);
-  color: #1b0e03;
+  color: var(--color-on-accent);
   font-weight: 600;
 }
 

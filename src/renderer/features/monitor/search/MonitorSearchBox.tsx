@@ -35,8 +35,7 @@ const HIGHLIGHT_CLASS: Record<QueryHighlightKind | "plain", string> = {
   error: "text-rose-300 underline decoration-rose-400/70 decoration-wavy underline-offset-2",
 };
 
-const PLACEHOLDER =
-  'Search packets...  try packet:map_chunk, json:health, strings:"Welcome", size:>16kb';
+const PLACEHOLDER = "Search packets... try packet:map_chunk, json:health, size:>16kb";
 
 /**
  * GitHub-style search input: syntax-colored overlay, context-aware
@@ -196,7 +195,7 @@ export function MonitorSearchBox() {
       <div
         ref={overlayRef}
         aria-hidden="true"
-        className="pointer-events-none absolute inset-0 overflow-hidden rounded-lg text-[12.5px]"
+        className="pointer-events-none absolute inset-0 overflow-hidden rounded-md text-label"
       >
         <div className="inline-flex h-full min-w-max items-center whitespace-pre pl-8 pr-9">
           {query ? (
@@ -206,7 +205,7 @@ export function MonitorSearchBox() {
               </span>
             ))
           ) : (
-            <span className="text-cream-faint/75">{PLACEHOLDER}</span>
+            <span className="text-cream-faint">{PLACEHOLDER}</span>
           )}
         </div>
       </div>
@@ -248,7 +247,7 @@ export function MonitorSearchBox() {
         autoComplete="off"
         spellCheck={false}
         maxLength={2000}
-        className="relative h-8 w-full rounded-lg border-line bg-ink/50 pl-8 pr-9 text-[12.5px] text-transparent caret-cream selection:bg-cheese/30 focus:border-cheese/60 focus:bg-ink/50 focus:ring-cheese/15"
+        className="relative h-8 w-full rounded-md border-line bg-transparent pl-8 pr-9 text-label text-transparent caret-cream selection:bg-cheese/30 focus:border-cheese focus:bg-transparent"
         style={{ WebkitTextFillColor: "transparent" }}
       />
 
@@ -263,7 +262,7 @@ export function MonitorSearchBox() {
       ) : (
         <span
           aria-hidden="true"
-          className="pointer-events-none absolute right-2 inline-flex h-5 min-w-5 items-center justify-center rounded-md border border-line bg-surface-2 px-1 font-mono text-[10.5px] text-cream-faint"
+          className="pointer-events-none absolute right-2 inline-flex h-5 min-w-5 items-center justify-center rounded border border-line bg-surface-2 px-1 font-mono text-micro text-cream-faint"
         >
           /
         </span>

@@ -20,7 +20,7 @@ export function FilterQueryStatusLine({
       role={alert ? "alert" : undefined}
       aria-live={alert ? undefined : "polite"}
       className={cn(
-        "flex items-start gap-1.5 text-[11.5px] leading-snug",
+        "flex items-start gap-1.5 text-caption leading-snug",
         tone === "error"
           ? "text-rose-300"
           : tone === "warn"

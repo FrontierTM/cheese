@@ -38,7 +38,7 @@ export function MonitorClearPopover({
         }
         disabled={packetCount === 0}
         onClick={onToggle}
-        className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-rose-400/25 bg-rose-500/[0.06] px-2.5 text-[12px] font-medium text-rose-300 outline-none transition-colors hover:border-rose-400/45 hover:bg-rose-500/[0.12] hover:text-rose-200 focus-visible:ring-2 focus-visible:ring-rose-400/50 disabled:pointer-events-none disabled:opacity-35"
+        className="inline-flex h-8 items-center gap-1.5 rounded-md border border-rose-400/30 px-2.5 text-label font-medium text-rose-300 outline-none transition-colors hover:border-rose-400 hover:bg-rose-500/10 hover:text-rose-200 focus-visible:ring-2 focus-visible:ring-cheese/50 disabled:pointer-events-none disabled:opacity-40"
       >
         <Trash2 className="size-3.5" aria-hidden="true" />
         <span className="hidden sm:inline">Clear</span>
@@ -48,28 +48,18 @@ export function MonitorClearPopover({
         <div
           role="dialog"
           aria-label="Clear captured packets"
-          className="absolute right-0 top-[calc(100%+8px)] z-40 w-[300px] rounded-xl border border-white/[0.08] bg-surface-3/95 p-4 shadow-pop backdrop-blur-xl"
+          className="absolute right-0 top-[calc(100%+8px)] z-40 w-[300px] rounded-lg border border-line-strong bg-surface-3 p-4 shadow-pop"
         >
-          <div className="flex items-start gap-2.5">
-            <span
-              className="mt-0.5 inline-flex size-7 shrink-0 items-center justify-center rounded-md border border-rose-400/30 bg-rose-500/10 text-rose-300"
-              aria-hidden="true"
-            >
-              <Trash2 className="size-3.5" />
-            </span>
-            <div className="min-w-0">
-              <p className="text-[13px] font-medium leading-snug text-cream">
-                Clear {packetCount.toLocaleString()} captured{" "}
-                {packetCount === 1 ? "packet" : "packets"}?
-              </p>
-              <p className="mt-1 text-[11.5px] leading-relaxed text-cream-dim">
-                This removes every packet in the current capture. Files you already saved to
-                Downloads aren't affected.
-              </p>
-            </div>
-          </div>
+          <p className="text-body font-medium leading-snug text-cream">
+            Clear {packetCount.toLocaleString()} captured {packetCount === 1 ? "packet" : "packets"}
+            ?
+          </p>
+          <p className="mt-1 font-minecraft text-body leading-relaxed text-cream-dim">
+            This removes every packet in the current capture. Files you already saved to Downloads
+            aren't affected.
+          </p>
 
-          <div className="mt-3.5 flex items-center justify-end gap-2">
+          <div className="mt-4 flex items-center justify-end gap-2">
             <Button variant="outline" size="sm" onClick={onCancel}>
               Cancel
             </Button>

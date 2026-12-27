@@ -7,23 +7,21 @@ export type ButtonVariant = "primary" | "outline" | "ghost" | "rose" | "roseSoli
 export type ButtonSize = "xs" | "sm" | "md";
 
 const BASE =
-  "inline-flex shrink-0 select-none items-center justify-center gap-2 whitespace-nowrap rounded-lg font-medium outline-none transition-[background-color,border-color,color,box-shadow,filter,transform,opacity] duration-150 focus-visible:ring-2 focus-visible:ring-cheese/60 focus-visible:ring-offset-2 focus-visible:ring-offset-surface active:translate-y-px disabled:pointer-events-none disabled:opacity-40 disabled:shadow-none disabled:active:translate-y-0";
+  "inline-flex shrink-0 select-none items-center justify-center gap-2 whitespace-nowrap rounded-md font-medium outline-none transition-colors duration-150 focus-visible:ring-2 focus-visible:ring-cheese/60 focus-visible:ring-offset-2 focus-visible:ring-offset-surface disabled:pointer-events-none disabled:opacity-40";
 
 const VARIANTS: Record<ButtonVariant, string> = {
-  primary:
-    "bg-[linear-gradient(180deg,#ffa347_0%,#ff8a1f_100%)] text-[#1b0e03] shadow-glow-cheese hover:brightness-[1.06] active:brightness-95",
+  primary: "bg-cheese text-on-accent hover:bg-cheese-bright active:bg-cheese",
   outline:
-    "border border-line-strong/80 bg-surface-2/80 text-cream hover:border-line-strong hover:bg-surface-3",
+    "border border-line-strong bg-surface-2 text-cream hover:border-line-strong hover:bg-surface-3",
   ghost: "text-cream-dim hover:bg-white/[0.06] hover:text-cream",
-  rose: "border border-rose-400/25 bg-rose-500/[0.08] text-rose-300 hover:border-rose-400/45 hover:bg-rose-500/15 hover:text-rose-200",
-  roseSolid:
-    "bg-[linear-gradient(180deg,#fb7185_0%,#e11d48_100%)] text-white shadow-[0_12px_28px_-14px_rgba(244,63,94,0.65)] hover:brightness-110",
+  rose: "border border-rose-400/30 text-rose-300 hover:border-rose-400 hover:bg-rose-500/10 hover:text-rose-200",
+  roseSolid: "bg-rose-500 text-white hover:bg-rose-400",
 };
 
 const SIZES: Record<ButtonSize, string> = {
-  xs: "h-7 px-2.5 text-[11.5px]",
-  sm: "h-8 px-3 text-[12.5px]",
-  md: "h-10 px-4 text-[13.5px]",
+  xs: "h-7 px-2.5 text-caption",
+  sm: "h-8 px-3 text-label",
+  md: "h-10 px-4 text-body",
 };
 
 export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
@@ -83,7 +81,7 @@ export function LinkButton({
       ref={ref}
       type={type}
       className={cn(
-        "inline-flex items-center gap-1.5 self-start rounded-md text-[12.5px] font-medium text-cheese-soft underline-offset-4 outline-none transition-colors hover:text-cheese-bright hover:underline focus-visible:ring-2 focus-visible:ring-cheese/50 sm:self-auto",
+        "inline-flex items-center gap-1.5 self-start rounded-md text-label font-medium text-cheese-soft underline-offset-4 outline-none transition-colors hover:text-cheese-bright hover:underline focus-visible:ring-2 focus-visible:ring-cheese/50 sm:self-auto",
         className,
       )}
     >

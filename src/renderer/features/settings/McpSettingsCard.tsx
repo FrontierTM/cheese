@@ -12,7 +12,7 @@ import {
   mcpEndpointUrl,
   validateMcpSettings,
 } from "@shared/settings/mcp";
-import { Copy, Eye, EyeOff, Plug, RefreshCw, Save, ShieldCheck, TriangleAlert } from "lucide-react";
+import { Copy, Eye, EyeOff, RefreshCw, Save, ShieldCheck, TriangleAlert } from "lucide-react";
 import { type SyntheticEvent, useEffect, useState } from "react";
 import { Button } from "@/renderer/components/ui/actions/Button";
 import { IconButton } from "@/renderer/components/ui/actions/IconButton";
@@ -25,7 +25,7 @@ import { copyToClipboard } from "@/renderer/lib/platform/clipboard";
 import { cn } from "@/renderer/lib/ui/cn";
 import type { ToastInput } from "@/renderer/store/appStore";
 
-const FIELD_HINT = "text-[11px] leading-snug text-cream-faint";
+const FIELD_HINT = "font-minecraft text-label leading-snug text-cream-faint";
 
 export interface McpSettingsCardProps {
   mcp: AppPreferences["mcp"];
@@ -187,18 +187,16 @@ export function McpSettingsCard({
   return (
     <section aria-label="MCP server" className={cn(STATS_CARD, "flex min-w-0 flex-col")}>
       <PanelHeader
-        icon={Plug}
-        tone="accent"
         title="MCP server"
         badge={
           <span
             className={cn(
-              "inline-flex h-6 items-center gap-1.5 rounded-full border px-2 font-mono text-[10.5px]",
+              "inline-flex items-center gap-1.5 text-caption",
               running
-                ? "border-mint/30 bg-mint/[0.08] text-mint"
+                ? "text-mint"
                 : mcpStatus.status === "error"
-                  ? "border-rose-400/30 bg-rose-500/[0.08] text-rose-200"
-                  : "border-line bg-surface-2 text-cream-faint",
+                  ? "text-rose-300"
+                  : "text-cream-faint",
             )}
           >
             <span
@@ -219,9 +217,9 @@ export function McpSettingsCard({
       />
 
       <div className="flex flex-col gap-4 p-4">
-        <div className="flex items-start justify-between gap-4 rounded-lg border border-line/70 bg-surface-2/35 px-3 py-3">
+        <div className="flex items-start justify-between gap-4">
           <div className="min-w-0">
-            <p className="text-[12px] font-medium text-cream">Enable MCP server</p>
+            <p className="text-label font-medium text-cream">Enable MCP server</p>
             <p className={cn("mt-1", FIELD_HINT)}>
               Off by default. The endpoint is <span className="font-mono text-cream-dim">/mcp</span>{" "}
               on <span className="font-mono text-cream-dim">127.0.0.1</span>; every request needs{" "}
@@ -240,7 +238,7 @@ export function McpSettingsCard({
         <form
           onSubmit={(event) => void handleSubmit(event)}
           noValidate
-          className="flex flex-col gap-3"
+          className="flex flex-col gap-3 border-t border-line pt-4"
         >
           <div className="grid gap-3 sm:grid-cols-[minmax(0,150px)_minmax(0,1fr)]">
             <Field
@@ -267,7 +265,7 @@ export function McpSettingsCard({
                   setPortDraft(value);
                   if (portError) setPortError(null);
                 }}
-                className="h-9 px-2.5 font-mono text-[12px] tabular-nums"
+                className="h-9 px-2.5 font-mono text-label tabular-nums"
               />
             </Field>
 
@@ -295,7 +293,7 @@ export function McpSettingsCard({
                     setTokenDraft(value);
                     if (tokenError) setTokenError(null);
                   }}
-                  className="h-9 min-w-0 flex-1 px-2.5 font-mono text-[12px]"
+                  className="h-9 min-w-0 flex-1 px-2.5 font-mono text-label"
                 />
                 <IconButton
                   label={showToken ? "Hide MCP auth token" : "Show MCP auth token"}
@@ -326,11 +324,9 @@ export function McpSettingsCard({
           </div>
 
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <p className={cn("flex items-center gap-1.5", FIELD_HINT)}>
-              <ShieldCheck className="size-3.5 shrink-0 text-mint" aria-hidden="true" />
-              <span>
-                Loopback only · Host and Origin checks · Token is stored in preferences.json
-              </span>
+            <p className={cn("flex items-start gap-1.5", FIELD_HINT)}>
+              <ShieldCheck className="mt-0.5 size-3.5 shrink-0 text-mint" aria-hidden="true" />
+              <span>Loopback only · Host/Origin checks · Token stored in preferences.json</span>
             </p>
             <div className="flex items-center gap-2">
               <Button
@@ -360,11 +356,11 @@ export function McpSettingsCard({
 
         <fieldset
           aria-label="MCP server status"
-          className="m-0 flex min-w-0 flex-col gap-2 rounded-lg border border-line/80 bg-surface-2/30 p-3 text-[11.5px]"
+          className="m-0 flex min-w-0 flex-col gap-2 border-t border-line pt-4 text-caption"
         >
           <div className="grid gap-1.5 sm:grid-cols-[92px_minmax(0,1fr)]">
             <span className="text-cream-faint">Endpoint</span>
-            <span className="min-w-0 break-all font-mono text-[11px] text-cream-dim">
+            <span className="min-w-0 break-all font-mono text-caption text-cream-dim">
               {endpointUrl}
             </span>
             <span className="text-cream-faint">Status</span>
@@ -380,7 +376,7 @@ export function McpSettingsCard({
           {mcpStatus.lastError ? (
             <p
               role="alert"
-              className="flex items-start gap-1.5 rounded-md border border-rose-400/30 bg-rose-500/[0.07] px-2.5 py-2 text-[11px] leading-snug text-rose-200"
+              className="flex items-start gap-1.5 rounded-md border border-rose-400/30 bg-rose-500/[0.06] px-2.5 py-2 text-caption leading-snug text-rose-200"
             >
               <TriangleAlert className="mt-px size-3.5 shrink-0 text-rose-300" aria-hidden="true" />
               <span className="min-w-0 break-words">{mcpStatus.lastError}</span>
@@ -388,8 +384,8 @@ export function McpSettingsCard({
           ) : null}
 
           <div className="min-w-0">
-            <p className="mb-1 text-cream-faint">Client config preview</p>
-            <pre className="max-h-40 overflow-auto rounded-md border border-line/70 bg-surface/70 p-2 font-mono text-[10.5px] leading-relaxed text-cream-dim">
+            <p className="mb-1.5 text-cream-faint">Client config preview</p>
+            <pre className="max-h-40 overflow-auto rounded-md border border-line bg-ink p-2.5 font-mono text-caption leading-relaxed text-cream-dim">
               {previewConfig}
             </pre>
           </div>

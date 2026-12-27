@@ -5,7 +5,7 @@ import {
   hiddenPacketTypeKey,
   toggleHiddenPacketType,
 } from "@shared/filters/hiddenPackets";
-import { EyeOff, RotateCcw, Sparkles, X } from "lucide-react";
+import { RotateCcw, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Button } from "@/renderer/components/ui/actions/Button";
 import { IconButton } from "@/renderer/components/ui/actions/IconButton";
@@ -163,11 +163,9 @@ export function HiddenPacketTypesCard() {
   return (
     <section aria-label="Hidden packet types" className={cn(STATS_CARD, "flex min-w-0 flex-col")}>
       <PanelHeader
-        icon={EyeOff}
-        tone="sky"
         title="Hidden packet types"
         badge={
-          <span className="inline-flex h-6 items-center rounded-full border border-line bg-surface-2 px-2 font-mono text-[10.5px] tabular-nums text-cream-dim">
+          <span className="font-mono text-caption tabular-nums text-cream-faint">
             {formatCount(hiddenEntries.length)} hidden · Java {version}
           </span>
         }
@@ -190,19 +188,18 @@ export function HiddenPacketTypesCard() {
             searchable
             searchPlaceholder="Search Java versions…"
             wrapperClassName="w-[150px]"
-            className="h-8 font-mono text-[11.5px]"
+            className="h-8 font-mono text-caption"
           />
         }
       />
 
-      <div className="flex flex-col gap-3 p-3">
+      <div className="flex flex-col gap-3 p-4">
         <div className="flex flex-wrap items-center gap-2">
           {HIDDEN_PRESETS.map((preset) => (
             <Button
               key={preset.id}
               variant="outline"
               size="sm"
-              icon={<Sparkles className="size-3.5" aria-hidden="true" />}
               disabled={pending}
               title={preset.description}
               onClick={() => void handlePreset(preset.id)}
@@ -220,7 +217,7 @@ export function HiddenPacketTypesCard() {
           >
             Show all
           </Button>
-          <span className="ml-auto font-mono text-[10.5px] tabular-nums text-cream-faint">
+          <span className="ml-auto font-mono text-caption tabular-nums text-cream-faint">
             {formatCount(capturedHiddenCount)} captured {capturedHiddenCount === 1 ? "row" : "rows"}{" "}
             hidden in this version
           </span>
@@ -228,15 +225,15 @@ export function HiddenPacketTypesCard() {
 
         {hiddenEntries.length > 0 ? (
           <div className="min-w-0">
-            <p className="mb-1.5 text-[10px] font-medium uppercase tracking-[0.14em] text-cream-faint">
+            <p className="mb-1.5 text-caption font-medium text-cream-faint">
               Hidden now ({formatCount(hiddenEntries.length)})
             </p>
-            <ul className="flex max-h-[112px] flex-wrap gap-1.5 overflow-y-auto rounded-md border border-line/70 bg-surface-2/30 p-2">
+            <ul className="flex max-h-[112px] flex-wrap gap-1.5 overflow-y-auto rounded-md border border-line bg-ink p-2">
               {hiddenEntries.map((entry) => {
                 const key = hiddenPacketTypeKey(entry);
                 return (
                   <li key={key} className="min-w-0">
-                    <span className="inline-flex max-w-full items-center gap-1 rounded-[5px] border border-sky-400/25 bg-sky-400/[0.07] py-0.5 pl-1.5 pr-0.5 font-mono text-[10.5px] leading-tight text-sky-100/90">
+                    <span className="inline-flex max-w-full items-center gap-1 rounded border border-line bg-surface-2 py-0.5 pl-1.5 pr-0.5 font-mono text-caption leading-tight text-cream-dim">
                       <span className="truncate" title={entrySummary(entry)}>
                         {entrySummary(entry)}
                       </span>
@@ -256,15 +253,15 @@ export function HiddenPacketTypesCard() {
           </div>
         ) : null}
 
-        <div className="overflow-hidden rounded-lg border border-line/80 bg-surface-2/30">
-          <div className="flex flex-wrap items-center gap-2 border-b border-line/70 p-2.5">
+        <div className="overflow-hidden rounded-md border border-line">
+          <div className="flex flex-wrap items-center gap-2 border-b border-line bg-surface-2 p-2.5">
             <SearchInput
               value={query}
               onValueChange={setQuery}
               placeholder="Filter packet types…"
               aria-label="Filter hidden packet types"
               wrapperClassName="min-w-[190px] flex-1"
-              className="h-9 text-[12px]"
+              className="h-9 text-label"
             />
             <FilterSelect
               id="hidden-state-filter"
@@ -273,7 +270,7 @@ export function HiddenPacketTypesCard() {
               onChange={setStateFilter}
               aria-label="Filter hidden packet types by protocol state"
               wrapperClassName="w-[150px]"
-              className="h-9 text-[12px]"
+              className="h-9 text-label"
             />
             <FilterSelect
               id="hidden-direction-filter"
@@ -282,9 +279,9 @@ export function HiddenPacketTypesCard() {
               onChange={setDirectionFilter}
               aria-label="Filter hidden packet types by direction"
               wrapperClassName="w-[160px]"
-              className="h-9 text-[12px]"
+              className="h-9 text-label"
             />
-            <span className="ml-auto inline-flex h-6 shrink-0 items-center rounded-full border border-line bg-surface-2 px-2 font-mono text-[10.5px] tabular-nums text-cream-faint">
+            <span className="ml-auto shrink-0 font-mono text-caption tabular-nums text-cream-faint">
               {formatCount(filteredTypes.length)} of {formatCount(types.length)} types
             </span>
           </div>

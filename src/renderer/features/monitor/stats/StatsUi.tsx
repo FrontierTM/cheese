@@ -30,7 +30,7 @@ export function DirectionSwatch({
     <span
       aria-hidden="true"
       className={cn(
-        "inline-block size-2 shrink-0 rounded-[2px]",
+        "inline-block size-2 shrink-0 rounded",
         direction === "incoming" ? "bg-mint" : "bg-coral",
         className,
       )}

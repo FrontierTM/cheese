@@ -1,4 +1,4 @@
-import { CircleAlert, ListFilter, Plus, Save, X } from "lucide-react";
+import { CircleAlert, Plus, Save, X } from "lucide-react";
 import type { Ref } from "react";
 import { Button } from "@/renderer/components/ui/actions/Button";
 import { IconButton } from "@/renderer/components/ui/actions/IconButton";
@@ -72,16 +72,8 @@ export function FilterEditor({ ref, onEditingIdChange }: FilterEditorProps) {
           "flex flex-col items-center justify-center px-6 py-10 text-center xl:sticky xl:top-3",
         )}
       >
-        <span
-          className="inline-flex size-11 items-center justify-center rounded-lg border border-line-strong/70 bg-surface-2 text-cheese-soft"
-          aria-hidden="true"
-        >
-          <ListFilter className="size-5" />
-        </span>
-        <h3 className="mt-3 text-[14px] font-semibold tracking-[-0.01em] text-cream">
-          Select a filter to edit
-        </h3>
-        <p className="mt-1 max-w-[300px] text-[12px] leading-relaxed text-cream-dim">
+        <h3 className="text-title font-semibold text-cream">Select a filter to edit</h3>
+        <p className="mt-1 max-w-[320px] font-minecraft text-body leading-relaxed text-cream-dim">
           Pick a saved filter on the left to adjust its query and actions, or create a new one from
           scratch.
         </p>
@@ -139,21 +131,21 @@ export function FilterEditor({ ref, onEditingIdChange }: FilterEditorProps) {
     >
       <div className={cn(CARD_HEADER, "items-start")}>
         <div className="min-w-0">
-          <p className="font-mono text-[10.5px] font-medium uppercase tracking-[0.16em] text-cream-faint">
-            {editingId ? "Edit filter" : "New filter"}
-          </p>
-          <div className="mt-1.5 flex min-w-0 items-center gap-2">
+          <div className="flex min-w-0 items-center gap-2">
             <span
               aria-hidden="true"
               className={cn("size-2 shrink-0 rounded-full", colorMeta.dot)}
             />
             <h3
-              className="min-w-0 truncate text-[15px] font-semibold tracking-[-0.015em] text-cream"
+              className="min-w-0 truncate text-title font-semibold text-cream"
               title={draft.name.trim() || undefined}
             >
-              {draft.name.trim() || "Untitled filter"}
+              {draft.name.trim() || (editingId ? "Edit filter" : "New filter")}
             </h3>
           </div>
+          <p className="mt-1 font-minecraft text-label text-cream-faint">
+            {editingId ? "Editing saved filter" : "New filter draft"}
+          </p>
         </div>
         <IconButton
           label="Close filter editor"
@@ -216,7 +208,7 @@ export function FilterEditor({ ref, onEditingIdChange }: FilterEditorProps) {
         {saveError ? (
           <div
             role="alert"
-            className="flex items-start gap-2 rounded-md border border-rose-500/30 bg-rose-500/[0.08] px-3 py-2.5 text-[12px] leading-snug text-rose-200"
+            className="flex items-start gap-2 rounded-md border border-rose-500/30 bg-rose-500/[0.08] px-3 py-2.5 text-label leading-snug text-rose-200"
           >
             <CircleAlert className="mt-px size-3.5 shrink-0" aria-hidden="true" />
             <span className="min-w-0 break-words">{saveError}</span>
@@ -225,7 +217,7 @@ export function FilterEditor({ ref, onEditingIdChange }: FilterEditorProps) {
       </div>
 
       {/* Footer */}
-      <div className="flex flex-wrap items-center justify-end gap-2 border-t border-line/80 bg-surface/95 px-4 py-3 backdrop-blur-sm xl:sticky xl:bottom-0">
+      <div className="flex flex-wrap items-center justify-end gap-2 border-t border-line bg-surface px-4 py-3">
         <Button variant="outline" size="sm" onClick={closeEditor} disabled={saving}>
           Cancel
         </Button>

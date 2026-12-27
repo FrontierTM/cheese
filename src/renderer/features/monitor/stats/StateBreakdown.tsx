@@ -35,12 +35,10 @@ export function StateBreakdown({ states, totalPackets, totalBytes }: StateBreakd
       aria-label="Protocol state breakdown"
       className={cn(STATS_CARD, "flex flex-col overflow-hidden")}
     >
-      <header className="flex items-start justify-between gap-3 border-b border-line/70 px-4 py-3">
+      <header className="flex items-start justify-between gap-3 border-b border-line px-4 py-3">
         <div className="min-w-0">
-          <h3 className="text-[15px] font-semibold tracking-[-0.01em] text-cream">
-            Protocol states
-          </h3>
-          <p className="mt-0.5 text-[11.5px] leading-snug text-cream-faint">
+          <h3 className="text-title font-semibold text-cream">Protocol states</h3>
+          <p className="mt-0.5 font-minecraft text-label leading-snug text-cream-faint">
             Share of traffic by protocol state
           </p>
         </div>
@@ -56,7 +54,7 @@ export function StateBreakdown({ states, totalPackets, totalBytes }: StateBreakd
         <div
           role="img"
           aria-label={`Stacked bar of protocol state shares: ${barLabel}`}
-          className="flex h-3 w-full gap-px overflow-hidden rounded-full bg-surface-2"
+          className="flex h-2.5 w-full gap-px overflow-hidden rounded-full bg-surface-2"
         >
           {states.map((state) => {
             const share = metric === "packets" ? state.packetsShare : state.bytesShare;
@@ -78,7 +76,7 @@ export function StateBreakdown({ states, totalPackets, totalBytes }: StateBreakd
         <table className="mt-3.5 w-full border-collapse">
           <caption className="sr-only">Packet counts and bandwidth by protocol state</caption>
           <thead>
-            <tr className="text-[10px] font-medium uppercase tracking-[0.14em]">
+            <tr className="text-caption font-medium">
               <th scope="col" className="pb-1.5 text-left font-medium text-cream-faint">
                 State
               </th>
@@ -104,19 +102,19 @@ export function StateBreakdown({ states, totalPackets, totalBytes }: StateBreakd
           </thead>
           <tbody>
             {states.map((state) => (
-              <tr key={state.state} className="border-t border-line/50">
+              <tr key={state.state} className="border-t border-line">
                 <th scope="row" className="py-[7px] pr-2 text-left font-normal">
                   <span className="flex items-center gap-2">
                     <span
                       aria-hidden="true"
                       className={cn("size-2 shrink-0 rounded-full", STATE_META[state.state].dot)}
                     />
-                    <span className="text-[12px] font-medium text-cream">{state.label}</span>
+                    <span className="text-label font-medium text-cream">{state.label}</span>
                   </span>
                 </th>
                 <td
                   className={cn(
-                    "py-[7px] text-right font-mono text-[11px] tabular-nums transition-colors",
+                    "py-[7px] text-right font-mono text-caption tabular-nums transition-colors",
                     metric === "packets" ? "text-cream" : "text-cream-dim",
                   )}
                 >
@@ -127,7 +125,7 @@ export function StateBreakdown({ states, totalPackets, totalBytes }: StateBreakd
                 </td>
                 <td
                   className={cn(
-                    "py-[7px] pl-3 text-right font-mono text-[11px] tabular-nums transition-colors",
+                    "py-[7px] pl-3 text-right font-mono text-caption tabular-nums transition-colors",
                     metric === "bytes" ? "text-cream" : "text-cream-dim",
                   )}
                 >
@@ -141,7 +139,7 @@ export function StateBreakdown({ states, totalPackets, totalBytes }: StateBreakd
           </tbody>
         </table>
 
-        <p className="mt-auto pt-3 text-[10.5px] text-cream-faint">
+        <p className="mt-auto pt-3 text-micro text-cream-faint">
           Bar shows share of {metric === "packets" ? "packets" : "bandwidth"} ·{" "}
           {formatCount(states.length)} {states.length === 1 ? "state" : "states"} in this scope.
         </p>

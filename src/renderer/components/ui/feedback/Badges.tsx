@@ -11,25 +11,21 @@ import { modeLabel } from "@/renderer/lib/text/format";
 import { cn } from "@/renderer/lib/ui/cn";
 
 const CHIP_BASE =
-  "inline-flex shrink-0 items-center gap-1 rounded-md border px-1.5 py-[3px] text-[10px] font-medium leading-none";
+  "inline-flex shrink-0 items-center gap-1 rounded border px-1.5 py-0.5 text-micro font-medium leading-none";
 
 export function ModeBadge({ mode, className }: { mode: AccountMode; className?: string }) {
   return (
     <span
       className={cn(
-        CHIP_BASE,
-        "gap-1 py-[2.5px] text-[9.5px] font-semibold tracking-[0.1em]",
-        mode === "microsoft"
-          ? "border-sky-400/25 bg-sky-400/10 text-sky-300"
-          : "border-cream/15 bg-cream/[0.045] text-cream-dim",
+        "inline-flex items-center gap-1.5 text-caption leading-none text-cream-faint",
         className,
       )}
     >
       <span
         aria-hidden="true"
         className={cn(
-          "size-1 rounded-full",
-          mode === "microsoft" ? "bg-sky-300" : "bg-cream-faint",
+          "size-1.5 rounded-full",
+          mode === "microsoft" ? "bg-sky-400" : "bg-cream-faint",
         )}
       />
       {modeLabel(mode)}
@@ -39,7 +35,12 @@ export function ModeBadge({ mode, className }: { mode: AccountMode; className?: 
 
 export function StateChip({ state, className }: { state: ProtocolState; className?: string }) {
   const meta = STATE_META[state];
-  return <span className={cn(CHIP_BASE, meta.chip, className)}>{stateLabel(state)}</span>;
+  return (
+    <span className={cn(CHIP_BASE, meta.chip, className)}>
+      <span aria-hidden="true" className={cn("size-1.5 rounded-full", meta.dot)} />
+      {stateLabel(state)}
+    </span>
+  );
 }
 
 export function DirectionIcon({
@@ -50,7 +51,7 @@ export function DirectionIcon({
   className?: string;
 }) {
   const Icon = direction === "incoming" ? ArrowDown : ArrowUp;
-  return <Icon className={className} strokeWidth={2.5} aria-hidden="true" />;
+  return <Icon className={className} strokeWidth={2.25} aria-hidden="true" />;
 }
 
 export function DirectionChip({
@@ -62,7 +63,13 @@ export function DirectionChip({
 }) {
   const meta = DIRECTION_META[direction];
   return (
-    <span className={cn(CHIP_BASE, meta.chip, className)}>
+    <span
+      className={cn(
+        "inline-flex items-center gap-1 text-caption font-medium",
+        meta.text,
+        className,
+      )}
+    >
       <DirectionIcon direction={direction} className="size-3" />
       {meta.label}
     </span>
@@ -82,7 +89,10 @@ export function PacketProvenanceChip({
   return (
     <span
       title={describePacketProvenance(provenance)}
-      className={cn(CHIP_BASE, "border-cheese/30 bg-cheese/10 text-cheese-soft", className)}
+      className={cn(
+        "inline-flex items-center gap-1 text-caption font-medium text-cheese-soft",
+        className,
+      )}
     >
       <Icon className="size-3" aria-hidden="true" />
       {provenanceBadgeLabel(provenance)}
@@ -90,7 +100,7 @@ export function PacketProvenanceChip({
   );
 }
 
-/** Compact row pill for packets Cheese generated or rewrote; nothing for relayed packets. */
+/** Compact row label for packets Cheese generated or rewrote; nothing for relayed packets. */
 export function PacketProvenancePill({
   provenance,
   className,
@@ -103,7 +113,7 @@ export function PacketProvenancePill({
     <span
       title={describePacketProvenance(provenance)}
       className={cn(
-        "inline-flex h-[17px] shrink-0 items-center rounded-[5px] border border-cheese/30 bg-cheese/10 px-1 font-mono text-[9px] font-medium leading-none text-cheese-soft",
+        "inline-flex h-4 shrink-0 items-center rounded bg-cheese/10 px-1 font-mono text-micro font-medium leading-none text-cheese-soft",
         className,
       )}
     >

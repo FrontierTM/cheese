@@ -263,16 +263,11 @@ export function PacketDetailPanel({ stacked }: { stacked: boolean }) {
               role="tabpanel"
               id={`detail-panel-${activeTab}`}
               aria-labelledby={`detail-tab-${activeTab}`}
-              className="flex min-h-0 flex-1 flex-col items-center justify-center gap-2 border-t border-line/60 px-6 py-8 text-center"
+              className="flex min-h-0 flex-1 flex-col items-center justify-center gap-2 border-t border-line px-6 py-8 text-center"
             >
-              <span
-                className="inline-flex size-11 items-center justify-center rounded-xl border border-amber-400/25 bg-amber-400/[0.08] text-amber-300"
-                aria-hidden="true"
-              >
-                <Info className="size-4" />
-              </span>
-              <p className="text-[13px] font-medium text-cream">Payload not retained</p>
-              <p className="max-w-[340px] text-[11.5px] leading-relaxed text-cream-dim">
+              <Info className="size-5 text-amber-300" aria-hidden="true" />
+              <p className="text-body font-medium text-cream">Payload not retained</p>
+              <p className="max-w-[340px] font-minecraft text-label leading-relaxed text-cream-dim">
                 This packet was captured at the Metadata detail level. Only summary metadata is
                 available; open Minecraft.Wiki for reference or capture at Full detail next time.
               </p>

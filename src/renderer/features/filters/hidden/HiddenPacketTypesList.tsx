@@ -36,14 +36,14 @@ export function HiddenPacketTypesList({
   onToggle,
 }: HiddenPacketTypesListProps) {
   return loadState.status === "loading" ? (
-    <div className="flex items-center justify-center gap-2 px-4 py-10 text-[12px] text-cream-dim">
+    <div className="flex items-center justify-center gap-2 px-4 py-10 text-label text-cream-dim">
       <Spinner className="size-4 text-cheese-soft" />
       Loading Java {version} packet types…
     </div>
   ) : loadState.status === "error" ? (
     <div
       role="alert"
-      className="flex flex-col items-center gap-2 px-4 py-8 text-center text-[12px] text-rose-200"
+      className="flex flex-col items-center gap-2 px-4 py-8 text-center text-label text-rose-200"
     >
       <CircleAlert className="size-4 text-rose-300" aria-hidden="true" />
       <p>Couldn&apos;t load packet types: {loadState.error}</p>
@@ -52,7 +52,7 @@ export function HiddenPacketTypesList({
       </Button>
     </div>
   ) : filteredTypes.length === 0 ? (
-    <p className="px-4 py-8 text-center text-[11.5px] text-cream-faint">
+    <p className="px-4 py-8 text-center font-minecraft text-label text-cream-faint">
       No packet types match this filter. Clear the search or choose another state or direction.
     </p>
   ) : (
@@ -67,16 +67,18 @@ export function HiddenPacketTypesList({
             aria-label={`${stateLabel(group.state)} ${DIRECTION_META[group.direction].label} packet types`}
             className="mb-3 min-w-0 border-0 p-0 last:mb-0"
           >
-            <div className="sticky top-0 z-10 flex items-center gap-2 rounded-md border border-line/70 bg-surface-3/95 px-2 py-1.5 backdrop-blur-sm">
+            <div className="sticky top-0 z-10 flex items-center gap-2 border-b border-line bg-surface-2 px-2 py-1.5">
               <span
                 aria-hidden="true"
                 className={cn("size-1.5 shrink-0 rounded-full", STATE_META[group.state].dot)}
               />
-              <span className="text-[11px] font-medium text-cream">{stateLabel(group.state)}</span>
-              <span className={cn("text-[11px] font-medium", DIRECTION_META[group.direction].text)}>
+              <span className="text-caption font-medium text-cream">{stateLabel(group.state)}</span>
+              <span
+                className={cn("text-caption font-medium", DIRECTION_META[group.direction].text)}
+              >
                 {DIRECTION_META[group.direction].label}
               </span>
-              <span className="ml-auto font-mono text-[10px] tabular-nums text-cream-faint">
+              <span className="ml-auto font-mono text-micro tabular-nums text-cream-faint">
                 {formatCount(hiddenInGroup)} / {formatCount(group.types.length)} hidden
               </span>
             </div>
@@ -96,10 +98,10 @@ export function HiddenPacketTypesList({
                   <li key={key} className="min-w-0">
                     <div
                       className={cn(
-                        "flex min-w-0 items-center gap-2 rounded-md border px-2 py-1.5 transition-colors",
+                        "flex min-w-0 items-center gap-2 rounded border px-2 py-1.5 transition-colors",
                         checked
-                          ? "border-cheese/30 bg-cheese/[0.06]"
-                          : "border-line/70 bg-ink/25 hover:border-line-strong hover:bg-white/[0.03]",
+                          ? "border-cheese/50 bg-cheese/[0.06]"
+                          : "border-line bg-surface-2 hover:border-line-strong hover:bg-surface-2",
                         pending && "opacity-60",
                       )}
                     >
@@ -112,23 +114,23 @@ export function HiddenPacketTypesList({
                       <Label
                         htmlFor={checkboxId}
                         className={cn(
-                          "flex min-w-0 flex-1 cursor-pointer items-center gap-1.5 text-[11.5px] font-normal leading-normal text-cream",
+                          "flex min-w-0 flex-1 cursor-pointer items-center gap-1.5 text-caption font-normal leading-normal text-cream",
                           pending && "cursor-default",
                         )}
                       >
                         <span
-                          className="min-w-0 truncate font-mono text-[11.5px] text-cream"
+                          className="min-w-0 truncate font-mono text-caption text-cream"
                           title={type.name}
                         >
                           {type.name}
                         </span>
-                        <span className="shrink-0 font-mono text-[10px] text-cream-faint">
+                        <span className="shrink-0 font-mono text-micro text-cream-faint">
                           {formatPacketId(type.packetId)}
                         </span>
                       </Label>
                       {captured ? (
                         <span
-                          className="shrink-0 font-mono text-[10px] tabular-nums text-cream-faint"
+                          className="shrink-0 font-mono text-micro tabular-nums text-cream-faint"
                           title={`${formatCount(captured)} captured ${captured === 1 ? "packet" : "packets"} in this version`}
                         >
                           {formatCount(captured)}

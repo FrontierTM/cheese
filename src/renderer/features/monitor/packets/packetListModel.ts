@@ -1,7 +1,6 @@
 import type { FilterColor, FilterMatchResult, FilterRule } from "@shared/contracts/models";
 
 export const ROW_HEIGHT = 44;
-export const FRESH_WINDOW_MS = 700;
 export const ROW_ID_PREFIX = "packet-row-";
 export const LIST_GRID = "grid grid-cols-[46px_minmax(0,1fr)_68px_98px_28px] items-center";
 

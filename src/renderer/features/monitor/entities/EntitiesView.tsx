@@ -4,7 +4,6 @@ import { Button } from "@/renderer/components/ui/actions/Button";
 import { SearchInput } from "@/renderer/components/ui/forms/Input";
 import { Select } from "@/renderer/components/ui/forms/select/Select";
 import { PageHeader } from "@/renderer/components/ui/layout/PageHeader";
-import { STATS_CARD } from "@/renderer/features/monitor/stats/StatsUi";
 import { useSearchShortcut } from "@/renderer/lib/hooks/useSearchShortcut";
 import { computeCaptureStats } from "@/renderer/lib/stats";
 import {
@@ -14,7 +13,6 @@ import {
   type StatsScopeSelection,
 } from "@/renderer/lib/stats/statsViewModel";
 import { formatBytes, formatCount } from "@/renderer/lib/text/format";
-import { cn } from "@/renderer/lib/ui/cn";
 import { useAppStore } from "@/renderer/store/appStore";
 import { EntityBreakdown } from "./EntityBreakdown";
 
@@ -50,26 +48,11 @@ export function EntitiesView() {
 
   if (allStats.totalPackets === 0) {
     return (
-      <div className="min-h-0 flex-1 overflow-y-auto p-3">
-        <div
-          className={cn(
-            STATS_CARD,
-            "flex h-full min-h-[420px] flex-col items-center justify-center px-6 py-12 text-center",
-          )}
-        >
-          <span
-            className="mb-4 inline-flex size-16 items-center justify-center rounded-2xl border border-white/[0.07] bg-surface-2/70 text-cheese-soft shadow-card"
-            aria-hidden="true"
-          >
-            <Bug className="size-7" />
-          </span>
-          <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-cheese-soft/90">
-            Entities
-          </p>
-          <h2 className="mt-2 text-[18px] font-semibold tracking-[-0.015em] text-cream">
-            No entities to analyze yet
-          </h2>
-          <p className="mt-1.5 max-w-[340px] text-[12.5px] leading-relaxed text-cream-dim">
+      <div className="flex min-h-0 flex-1 items-center justify-center p-6 text-center">
+        <div className="flex max-w-[380px] flex-col items-center">
+          <Bug className="size-5 text-cream-faint" aria-hidden="true" />
+          <h2 className="mt-4 text-heading font-semibold text-cream">No entities to analyze yet</h2>
+          <p className="mt-1.5 font-minecraft text-body leading-relaxed text-cream-dim">
             Join a server through Cheese and this page will show every entity spawned, alive, and
             removed in the captured play stream.
           </p>
@@ -97,12 +80,11 @@ export function EntitiesView() {
       <div className="mx-auto flex w-full max-w-[1520px] flex-col gap-3 p-3">
         <PageHeader
           sectionLabel="Entity overview"
-          icon={Bug}
           title="Entities"
           badge={
             listening ? (
-              <span className="inline-flex items-center gap-1.5 rounded-full border border-mint/25 bg-mint/[0.08] px-2 py-0.5 text-[10px] font-medium leading-none text-mint">
-                <span className="live-dot size-1.5 rounded-full bg-mint" aria-hidden="true" />
+              <span className="inline-flex items-center gap-1.5 text-caption font-medium text-mint">
+                <span className="size-1.5 rounded-full bg-mint" aria-hidden="true" />
                 Live
               </span>
             ) : undefined
@@ -121,7 +103,7 @@ export function EntitiesView() {
                   searchPlaceholder="Search sessions…"
                   emptyMessage="No sessions available"
                   wrapperClassName="max-w-[230px]"
-                  className="h-8 rounded-lg border-line bg-ink/50 pl-2.5 pr-2 text-[12px]"
+                  className="h-8 rounded-md border-line bg-surface-2 pl-2.5 pr-2 text-label"
                 />
               ) : null}
 
@@ -149,7 +131,7 @@ export function EntitiesView() {
                 autoComplete="off"
                 spellCheck={false}
                 wrapperClassName="w-[180px] sm:w-[220px]"
-                className="h-8 rounded-lg border-line bg-ink/50 pl-8 pr-8 text-[12.5px] text-cream placeholder:text-cream-faint/80 focus:border-cheese/60 focus:bg-ink/50 focus:ring-cheese/15"
+                className="h-8 rounded-md border-line bg-surface-2 pl-8 pr-8 text-label"
               />
             </>
           }
@@ -157,7 +139,7 @@ export function EntitiesView() {
 
         <EntityBreakdown entities={stats.entities} query={deferredQuery} />
 
-        <p className="px-1 pb-1 text-center text-[11px] leading-relaxed text-cream-faint">
+        <p className="px-1 pb-1 text-center font-minecraft text-label leading-relaxed text-cream-faint">
           Computed live from the full in-memory capture ({formatCount(allStats.totalPackets)}{" "}
           packets, {formatBytes(allStats.totalBytes)}) · every entity packet stays available until
           you clear the capture or close Cheese.

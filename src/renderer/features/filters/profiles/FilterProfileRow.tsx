@@ -50,7 +50,7 @@ export function FilterProfileRow({
   onDelete,
 }: FilterProfileRowProps) {
   return (
-    <li className={cn("min-w-0 px-3 py-2.5 transition-colors", active && "bg-cheese/[0.045]")}>
+    <li className={cn("min-w-0 px-3 py-2.5 transition-colors", active && "bg-surface-2")}>
       {editing ? (
         <div className="flex flex-col gap-2">
           <div className="flex flex-col gap-2 sm:flex-row">
@@ -63,7 +63,7 @@ export function FilterProfileRow({
               autoComplete="off"
               spellCheck={false}
               disabled={savingEdit}
-              className="h-8 px-2 text-[12px]"
+              className="h-8 px-2 text-label"
             />
             <Input
               type="text"
@@ -75,13 +75,13 @@ export function FilterProfileRow({
               autoComplete="off"
               spellCheck={false}
               disabled={savingEdit}
-              className="h-8 px-2 text-[12px]"
+              className="h-8 px-2 text-label"
             />
           </div>
           {editError ? (
             <p
               role="alert"
-              className="flex items-start gap-1.5 text-[11.5px] leading-snug text-rose-300"
+              className="flex items-start gap-1.5 text-caption leading-snug text-rose-300"
             >
               <CircleAlert className="mt-px size-3.5 shrink-0" aria-hidden="true" />
               <span className="min-w-0 break-words">{editError}</span>
@@ -112,22 +112,22 @@ export function FilterProfileRow({
         <div className="flex flex-wrap items-start gap-x-3 gap-y-2">
           <div className="min-w-0 flex-1 basis-[220px]">
             <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-              <h4 className="min-w-0 break-words text-[12.5px] font-medium text-cream">
+              <h4 className="min-w-0 break-words text-label font-medium text-cream">
                 {profile.name}
               </h4>
               {active ? (
-                <span className="inline-flex items-center gap-1 rounded-[4px] border border-cheese/30 bg-cheese/10 px-1.5 py-[2px] text-[9.5px] font-medium leading-none text-cheese-soft">
+                <span className="inline-flex items-center gap-1 text-caption font-medium text-cheese-soft">
                   <Check className="size-2.5" aria-hidden="true" />
                   Active · synced
                 </span>
               ) : null}
             </div>
             {profile.description ? (
-              <p className="mt-0.5 line-clamp-2 text-[11px] leading-snug text-cream-faint">
+              <p className="mt-0.5 line-clamp-2 text-caption leading-snug text-cream-faint">
                 {profile.description}
               </p>
             ) : null}
-            <p className="mt-1 font-mono text-[10.5px] tabular-nums text-cream-faint">
+            <p className="mt-1 font-mono text-micro tabular-nums text-cream-faint">
               {formatProfileCounts(profile)}
             </p>
           </div>

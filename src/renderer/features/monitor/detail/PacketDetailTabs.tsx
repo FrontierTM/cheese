@@ -14,13 +14,6 @@ const TABS: { id: DetailTab; label: string; icon: LucideIcon }[] = [
   { id: "wiki", label: "Minecraft.Wiki", icon: BookOpen },
 ];
 
-const TAB_EYEBROW: Record<DetailTab, string> = {
-  hex: "Offset · Hex · ASCII",
-  json: "Parsed JSON",
-  strings: "Printable strings",
-  wiki: "Embedded reference",
-};
-
 interface PacketDetailTabsProps {
   activeTab: DetailTab;
   onTabChange: (tab: DetailTab) => void;
@@ -51,12 +44,8 @@ export function PacketDetailTabs({
   };
 
   return (
-    <div className="flex shrink-0 items-center justify-between gap-3 border-b border-line/70 px-4 py-2.5 sm:px-5">
-      <div
-        role="tablist"
-        aria-label="Packet detail views"
-        className="inline-flex max-w-full items-center gap-0.5 overflow-x-auto rounded-lg border border-line/80 bg-ink/40 p-0.5"
-      >
+    <div className="flex shrink-0 items-center gap-1 overflow-x-auto border-b border-line px-4 sm:px-5">
+      <div role="tablist" aria-label="Packet detail views" className="flex items-center gap-1">
         {TABS.map((tabEntry, index) => {
           const active = activeTab === tabEntry.id;
           const Icon = tabEntry.icon;
@@ -77,10 +66,8 @@ export function PacketDetailTabs({
               onClick={() => onTabChange(tabEntry.id)}
               onKeyDown={(event) => handleTabKeyDown(event, index)}
               className={cn(
-                "inline-flex h-7 shrink-0 items-center gap-1.5 rounded-md px-2.5 text-[12px] font-medium outline-none transition-colors focus-visible:ring-2 focus-visible:ring-cheese/50",
-                active
-                  ? "bg-surface-4 text-cream shadow-[inset_0_1px_0_rgba(255,255,255,0.06)]"
-                  : "text-cream-dim hover:bg-white/[0.04] hover:text-cream",
+                "relative inline-flex h-9 shrink-0 items-center gap-1.5 px-2.5 text-label font-medium outline-none transition-colors focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-cheese/50",
+                active ? "text-cream" : "text-cream-dim hover:text-cream",
               )}
             >
               <Icon
@@ -91,18 +78,21 @@ export function PacketDetailTabs({
               {badgeCount > 0 ? (
                 <span
                   title={`${badgeCount} search ${badgeCount === 1 ? "match" : "matches"} in ${tabEntry.label}`}
-                  className="ml-0.5 inline-flex h-[16px] min-w-[16px] items-center justify-center rounded-full bg-cheese/20 px-1 font-mono text-[9.5px] font-medium leading-none tabular-nums text-cheese-soft"
+                  className="ml-0.5 inline-flex h-4 min-w-4 items-center justify-center rounded bg-cheese/20 px-1 font-mono text-micro font-medium leading-none tabular-nums text-cheese-soft"
                 >
                   {badgeCount > 99 ? "99+" : badgeCount}
                 </span>
+              ) : null}
+              {active ? (
+                <span
+                  aria-hidden="true"
+                  className="absolute inset-x-1.5 -bottom-px h-0.5 bg-cheese"
+                />
               ) : null}
             </button>
           );
         })}
       </div>
-      <span className="hidden shrink-0 font-mono text-[10px] uppercase tracking-[0.16em] text-cream-faint lg:inline">
-        {TAB_EYEBROW[activeTab]}
-      </span>
     </div>
   );
 }

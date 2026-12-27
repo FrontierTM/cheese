@@ -24,10 +24,10 @@ export function FollowTailButton({ onJumpToTop }: { onJumpToTop: () => void }) {
       }
       onClick={handleClick}
       className={cn(
-        "inline-flex h-7 items-center gap-1.5 rounded-lg border px-2 text-[11.5px] font-medium outline-none transition-colors focus-visible:ring-2 focus-visible:ring-cheese/50",
+        "inline-flex h-7 items-center gap-1.5 rounded-md px-2 text-caption font-medium outline-none transition-colors focus-visible:ring-2 focus-visible:ring-cheese/50",
         followTail
-          ? "border-cheese/35 bg-cheese/[0.08] text-cheese-soft hover:border-cheese/50 hover:bg-cheese/[0.12]"
-          : "border-line/80 bg-surface-2/60 text-cream-dim hover:border-line-strong hover:text-cream",
+          ? "bg-cheese/10 text-cheese-soft hover:bg-cheese/15"
+          : "text-cream-dim hover:bg-white/[0.05] hover:text-cream",
       )}
     >
       <ArrowUpToLine className="size-3.5" aria-hidden="true" />

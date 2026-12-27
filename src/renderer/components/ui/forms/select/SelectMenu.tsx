@@ -1,13 +1,7 @@
 import { FloatingPortal } from "@floating-ui/react";
 import { Check, Search } from "lucide-react";
-import { motion, useReducedMotion } from "motion/react";
-import {
-  type CSSProperties,
-  type FocusEvent,
-  Fragment,
-  type KeyboardEvent,
-  type RefObject,
-} from "react";
+import type { CSSProperties, FocusEvent, KeyboardEvent, RefObject } from "react";
+import { Fragment } from "react";
 import { SearchInput } from "@/renderer/components/ui/forms/Input";
 import { cn } from "@/renderer/lib/ui/cn";
 import type { SelectOption } from "./selectModel.ts";
@@ -67,7 +61,6 @@ export function SelectMenu<T extends string>({
   onKeyDown,
   onBlur,
 }: SelectMenuProps<T>) {
-  const reduceMotion = useReducedMotion() === true;
   const activeOption = activeIndex >= 0 ? filtered[activeIndex] : undefined;
   const activeOptionId = activeOption ? `${baseId}-option-${activeIndex}` : undefined;
   const filteredCountLabel =
@@ -78,30 +71,22 @@ export function SelectMenu<T extends string>({
 
   return (
     <FloatingPortal>
-      <motion.div
+      {/* biome-ignore lint/a11y/noStaticElementInteractions: popup container forwards key and blur events to the inner listbox */}
+      <div
         {...getFloatingProps()}
         ref={menuRef}
         data-select-menu=""
         data-side={menuSide}
-        initial={
-          reduceMotion ? false : { opacity: 0, y: menuSide === "top" ? 4 : -4, scale: 0.985 }
-        }
-        animate={{ opacity: 1, y: 0, scale: 1 }}
-        transition={{ duration: reduceMotion ? 0 : 0.14, ease: [0.22, 1, 0.36, 1] }}
-        style={{
-          ...floatingStyles,
-          zIndex: 90,
-          transformOrigin: menuSide === "top" ? "center bottom" : "center top",
-        }}
+        style={{ ...floatingStyles, zIndex: 90 }}
         className={cn(
-          "flex flex-col overflow-hidden rounded-xl border border-white/[0.08] bg-surface-3/95 text-cream shadow-pop outline-none backdrop-blur-xl",
+          "flex flex-col overflow-hidden rounded-lg border border-line-strong bg-surface-3 text-cream shadow-pop outline-none",
           menuClassName,
         )}
         onKeyDown={onKeyDown}
         onBlur={onBlur}
       >
         {isSearchable ? (
-          <div className="shrink-0 border-b border-line/70 p-1.5">
+          <div className="shrink-0 border-b border-line p-1.5">
             <SearchInput
               ref={searchRef}
               role="combobox"
@@ -117,7 +102,7 @@ export function SelectMenu<T extends string>({
               spellCheck={false}
               wrapperClassName="w-full"
               clearLabel="Clear search"
-              className="h-8 w-full rounded-lg border-line bg-ink/50 pl-8 pr-7 text-[12px] text-cream placeholder:text-cream-faint/75 focus:border-cheese/60 focus:bg-ink/50 focus:ring-cheese/15"
+              className="h-8 w-full pl-8 pr-7 text-label"
             />
           </div>
         ) : null}
@@ -142,7 +127,7 @@ export function SelectMenu<T extends string>({
                   {showGroup ? (
                     <div
                       role="presentation"
-                      className="px-2.5 pb-1 pt-2 font-mono text-[9.5px] font-medium uppercase tracking-[0.16em] text-cream-faint"
+                      className="px-2.5 pb-1 pt-2 text-caption font-medium text-cream-faint"
                     >
                       {option.group}
                     </div>
@@ -171,7 +156,7 @@ export function SelectMenu<T extends string>({
                     }}
                     onClick={() => onSelect(option)}
                     className={cn(
-                      "flex select-none items-center gap-2 rounded-md px-2.5 py-2 text-[12.5px] leading-tight transition-colors",
+                      "flex select-none items-center gap-2 rounded px-2.5 py-2 text-body leading-tight transition-colors",
                       option.disabled ? "cursor-not-allowed opacity-40" : "cursor-pointer",
                       selected ? "text-cream" : "text-cream-dim",
                       active && !option.disabled
@@ -203,13 +188,13 @@ export function SelectMenu<T extends string>({
                         {option.label}
                       </span>
                       {option.description ? (
-                        <span className="mt-0.5 block truncate text-[11px] leading-snug text-cream-faint">
+                        <span className="mt-0.5 block truncate text-caption leading-snug text-cream-faint">
                           {option.description}
                         </span>
                       ) : null}
                     </span>
                     {option.meta ? (
-                      <span className="shrink-0 font-mono text-[10.5px] tabular-nums text-cream-faint">
+                      <span className="shrink-0 font-mono text-caption tabular-nums text-cream-faint">
                         {option.meta}
                       </span>
                     ) : null}
@@ -228,12 +213,12 @@ export function SelectMenu<T extends string>({
             })
           ) : (
             <div role="presentation" className="px-3 py-6 text-center">
-              <Search className="mx-auto size-4 text-cream-faint/70" aria-hidden="true" />
-              <p className="mt-2 break-words text-[12px] leading-snug text-cream-dim">
+              <Search className="mx-auto size-4 text-cream-faint" aria-hidden="true" />
+              <p className="mt-2 break-words text-label leading-snug text-cream-dim">
                 {query.trim() ? `No options match “${query.trim()}”` : emptyMessage}
               </p>
               {query.trim() ? (
-                <p className="mt-1 text-[11px] leading-snug text-cream-faint">
+                <p className="mt-1 text-caption leading-snug text-cream-faint">
                   Try a different search term.
                 </p>
               ) : null}
@@ -242,14 +227,14 @@ export function SelectMenu<T extends string>({
         </div>
 
         {isSearchable ? (
-          <div className="flex shrink-0 items-center justify-between gap-3 border-t border-line/70 px-2.5 py-1.5 font-mono text-[9.5px] leading-none text-cream-faint">
+          <div className="flex shrink-0 items-center justify-between gap-3 border-t border-line px-2.5 py-1.5 text-caption leading-none text-cream-faint">
             <span className="tabular-nums" aria-live="polite">
               {filteredCountLabel}
             </span>
             <span className="whitespace-nowrap">↑↓ navigate · ↵ select · esc close</span>
           </div>
         ) : null}
-      </motion.div>
+      </div>
     </FloatingPortal>
   );
 }

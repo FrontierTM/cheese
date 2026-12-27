@@ -1,6 +1,5 @@
 import type { AccountMode } from "@shared/contracts/models";
 import { useEffect, useState } from "react";
-import { Spinner } from "@/renderer/components/ui/feedback/Spinner";
 import { avatarUrl } from "@/renderer/lib/text/format";
 import { cn } from "@/renderer/lib/ui/cn";
 
@@ -17,8 +16,9 @@ export interface AccountAvatarProps {
 }
 
 /**
- * mc-heads avatar: spinner while loading, fades in on load, and falls back to
- * a monogram tile when the face is unavailable (offline, timeout, or error).
+ * mc-heads avatar: the monogram is always the base layer, and the remote face
+ * fades in over it once loaded. Failed or slow requests keep the monogram
+ * instead of blocking the row on a spinner.
  */
 export function AccountAvatar({ mode, username, uuid, size = 40, className }: AccountAvatarProps) {
   const url = avatarUrl(mode, username, uuid, size);
@@ -38,36 +38,32 @@ export function AccountAvatar({ mode, username, uuid, size = 40, className }: Ac
       role="img"
       aria-label={`${username} avatar`}
       className={cn(
-        "relative inline-flex shrink-0 items-center justify-center overflow-hidden rounded-lg border border-line bg-surface-3 text-cream-dim",
+        "relative inline-flex shrink-0 items-center justify-center overflow-hidden rounded-md border border-line bg-surface-2 text-cream-dim",
         className,
       )}
       style={{ width: size, height: size }}
     >
-      {status === "error" ? (
-        <span
-          aria-hidden="true"
-          className="font-semibold leading-none"
-          style={{ fontSize: Math.round(size * 0.42) }}
-        >
-          {username.trim().charAt(0).toUpperCase() || "?"}
-        </span>
-      ) : (
-        <>
-          {status === "loading" ? <Spinner className="text-cream-faint" /> : null}
-          <img
-            src={url}
-            alt=""
-            draggable={false}
-            onLoad={() => setStatus("loaded")}
-            onError={() => setStatus("error")}
-            className={cn(
-              "absolute inset-0 h-full w-full object-cover transition-opacity duration-300",
-              status === "loaded" ? "opacity-100" : "opacity-0",
-            )}
-            style={{ imageRendering: "pixelated" }}
-          />
-        </>
-      )}
+      <span
+        aria-hidden="true"
+        className="font-semibold leading-none"
+        style={{ fontSize: Math.round(size * 0.42) }}
+      >
+        {username.trim().charAt(0).toUpperCase() || "?"}
+      </span>
+      {status !== "error" ? (
+        <img
+          src={url}
+          alt=""
+          draggable={false}
+          onLoad={() => setStatus("loaded")}
+          onError={() => setStatus("error")}
+          className={cn(
+            "absolute inset-0 h-full w-full object-cover transition-opacity duration-200",
+            status === "loaded" ? "opacity-100" : "opacity-0",
+          )}
+          style={{ imageRendering: "pixelated" }}
+        />
+      ) : null}
     </span>
   );
 }

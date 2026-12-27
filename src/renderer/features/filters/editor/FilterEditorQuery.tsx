@@ -100,7 +100,7 @@ export function FilterEditorQuerySection({
       </div>
 
       {mode === "query" && builderNote ? (
-        <p className="flex items-start gap-1.5 rounded-md border border-line bg-surface-2/60 px-2.5 py-2 text-[11px] leading-snug text-cream-dim">
+        <p className="flex items-start gap-1.5 rounded-md border border-line bg-surface-2 px-2.5 py-2 text-caption leading-snug text-cream-dim">
           <Info className="mt-px size-3.5 shrink-0 text-sky-300" aria-hidden="true" />
           <span className="min-w-0">{builderNote}</span>
         </p>
@@ -111,11 +111,11 @@ export function FilterEditorQuerySection({
           role="tabpanel"
           id="filter-panel-builder"
           aria-labelledby="filter-tab-builder"
-          className="flex flex-col gap-2 rounded-lg border border-line bg-ink/35 p-2.5"
+          className="flex flex-col gap-2 rounded-lg border border-line bg-ink p-2.5"
         >
           {rows.length > 1 ? (
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="text-[11.5px] text-cream-dim">Combine conditions</span>
+              <span className="text-caption text-cream-dim">Combine conditions</span>
               <SegmentedRadio
                 label="Combine builder conditions"
                 value={join}
@@ -126,7 +126,7 @@ export function FilterEditorQuerySection({
           ) : null}
 
           {rows.length === 0 ? (
-            <p className="px-1 py-2 text-center text-[11.5px] leading-relaxed text-cream-faint">
+            <p className="px-1 py-2 text-center text-caption leading-relaxed text-cream-faint">
               No conditions yet. Add one below to build a query.
             </p>
           ) : (
@@ -153,7 +153,7 @@ export function FilterEditorQuerySection({
               Add condition
             </Button>
             <span
-              className="min-w-0 max-w-full flex-1 truncate text-right font-mono text-[10.5px] text-cream-faint"
+              className="min-w-0 max-w-full flex-1 truncate text-right font-mono text-micro text-cream-faint"
               title={draftQuery || "Empty query"}
             >
               {draftQuery ? `→ ${draftQuery}` : "Empty query"}
@@ -192,7 +192,7 @@ export function FilterEditorQuerySection({
             }
             aria-invalid={queryFieldError || queryState.blocked ? true : undefined}
             aria-describedby="filter-query-diagnostic"
-            className="bg-ink/55 px-2.5 py-2 font-mono text-[12px] leading-relaxed placeholder:text-cream-faint/65 selection:bg-cheese/30 focus:border-cheese/60 focus:bg-ink/55 focus:ring-cheese/15"
+            className="bg-ink px-2.5 py-2 font-mono text-label leading-relaxed placeholder:text-cream-faint selection:bg-cheese/30 focus:border-cheese focus:bg-ink focus:ring-cheese/15"
           />
 
           <FilterQueryStatusLine
@@ -209,10 +209,10 @@ export function FilterEditorQuerySection({
                   key={`${chip.start}-${chip.end}-${chip.label}`}
                   title={chip.label}
                   className={cn(
-                    "inline-flex max-w-full items-center rounded-[4px] border px-1.5 py-[3px] font-mono text-[10.5px] leading-none",
+                    "inline-flex max-w-full items-center rounded border px-1.5 py-[3px] font-mono text-micro leading-none",
                     chip.filter
-                      ? "border-cheese/25 bg-cheese/10 text-cheese-soft"
-                      : "border-line bg-surface-2/70 text-cream-dim",
+                      ? "border-cheese/50 bg-cheese/10 text-cheese-soft"
+                      : "border-line bg-surface-2 text-cream-dim",
                   )}
                 >
                   <span className="max-w-[260px] truncate">{chip.label}</span>
@@ -225,20 +225,20 @@ export function FilterEditorQuerySection({
 
       {/* Live preview */}
       {queryState.valid ? (
-        <div aria-live="polite" className="rounded-lg border border-line bg-ink/35 px-2.5 py-2">
+        <div aria-live="polite" className="rounded-lg border border-line bg-ink px-2.5 py-2">
           {packetCount === 0 ? (
-            <p className="flex items-start gap-1.5 text-[11.5px] leading-snug text-cream-faint">
+            <p className="flex items-start gap-1.5 text-caption leading-snug text-cream-faint">
               <Info className="mt-px size-3.5 shrink-0" aria-hidden="true" />
               <span>No captured packets to preview yet — counts update live while listening.</span>
             </p>
           ) : preview.status === "error" && preview.query === previewQuery ? (
-            <p className="flex items-start gap-1.5 text-[11.5px] leading-snug text-rose-300">
+            <p className="flex items-start gap-1.5 text-caption leading-snug text-rose-300">
               <CircleAlert className="mt-px size-3.5 shrink-0" aria-hidden="true" />
               <span className="min-w-0 break-words">Preview failed: {preview.message}</span>
             </p>
           ) : previewSummary ? (
             <div className="flex flex-col gap-1.5">
-              <p className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[11.5px] leading-snug text-cream-dim tabular-nums">
+              <p className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-caption leading-snug text-cream-dim tabular-nums">
                 <Target className="size-3.5 shrink-0 text-cheese-soft" aria-hidden="true" />
                 <span>
                   Matches{" "}
@@ -263,7 +263,7 @@ export function FilterEditorQuerySection({
                   {previewSummary.samples.map((packet) => (
                     <span
                       key={packet.id}
-                      className="inline-flex max-w-full items-center gap-1 rounded-[4px] border border-line bg-surface-2/70 px-1.5 py-[3px] text-[10px] leading-none"
+                      className="inline-flex max-w-full items-center gap-1 rounded border border-line bg-surface-2 px-1.5 py-[3px] text-micro leading-none"
                     >
                       <DirectionIcon
                         direction={packet.direction}
@@ -287,7 +287,7 @@ export function FilterEditorQuerySection({
               ) : null}
             </div>
           ) : (
-            <p className="flex items-center gap-1.5 text-[11.5px] text-cream-dim">
+            <p className="flex items-center gap-1.5 text-caption text-cream-dim">
               <Spinner className="size-3.5 text-cream-faint" />
               Searching packets…
             </p>

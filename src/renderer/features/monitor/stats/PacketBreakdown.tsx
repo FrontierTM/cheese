@@ -86,27 +86,17 @@ function DirectionPanel({ direction, stats, query, onInspect }: DirectionPanelPr
       aria-label={`${label} packet breakdown`}
       className={cn(STATS_CARD, "flex flex-col overflow-hidden")}
     >
-      <header className="flex items-center gap-2.5 border-b border-line/70 px-4 py-3">
-        <span
-          className={cn(
-            "inline-flex size-7 shrink-0 items-center justify-center rounded-md border",
-            meta.tile,
-          )}
-          aria-hidden="true"
-        >
-          <DirectionIcon direction={direction} className="size-4" />
-        </span>
+      <header className="flex items-center gap-3 border-b border-line px-4 py-3">
+        <DirectionIcon direction={direction} className={cn("size-4 shrink-0", meta.text)} />
         <div className="min-w-0">
-          <h3 className="truncate text-[14px] font-semibold tracking-[-0.01em] text-cream">
-            {label}
-          </h3>
-          <p className="truncate text-[11px] text-cream-faint">
+          <h3 className="truncate text-title font-semibold text-cream">{label}</h3>
+          <p className="truncate text-caption text-cream-faint">
             {direction === "incoming"
               ? "Incoming · from the target server to your client"
               : "Outgoing · from your client to the target server"}
           </p>
         </div>
-        <div className="ml-auto shrink-0 text-right font-mono text-[10px] leading-[1.55] tabular-nums text-cream-faint">
+        <div className="ml-auto shrink-0 text-right font-mono text-caption leading-[1.5] tabular-nums text-cream-faint">
           <p>
             <span className={meta.text}>{formatShare(stats.packetsShare)}</span> of packets
           </p>
@@ -160,29 +150,29 @@ function DirectionPanel({ direction, stats, query, onInspect }: DirectionPanelPr
             </tr>
           </thead>
           <tbody>
-            <tr className="bg-surface-2/45">
+            <tr className="bg-surface-2">
               <th
                 scope="row"
-                className="border-b border-line/70 py-[7px] pl-4 pr-3 text-left text-[12.5px] font-semibold text-cream"
+                className="border-b border-line py-[7px] pl-4 pr-3 text-left text-label font-semibold text-cream"
               >
                 Total
               </th>
-              <td className="border-b border-line/70 px-3 py-[7px] text-right font-mono text-[11px] tabular-nums">
+              <td className="border-b border-line px-3 py-[7px] text-right font-mono text-caption tabular-nums">
                 <span className="text-cream">{formatCount(stats.packets)}</span>{" "}
                 <span className="text-cream-faint">
                   ({formatPercent(stats.packets, stats.packets)})
                 </span>
               </td>
-              <td className="border-b border-line/70 px-3 py-[7px] text-right font-mono text-[11px] tabular-nums text-cream-dim">
+              <td className="border-b border-line px-3 py-[7px] text-right font-mono text-caption tabular-nums text-cream-dim">
                 {formatPacketRate(stats.avgPacketsPerSecond)}
               </td>
-              <td className="border-b border-line/70 px-3 py-[7px] text-right font-mono text-[11px] tabular-nums">
+              <td className="border-b border-line px-3 py-[7px] text-right font-mono text-caption tabular-nums">
                 <span className="text-cream">{formatBytes(stats.bytes)}</span>{" "}
                 <span className="text-cream-faint">
                   ({formatPercent(stats.bytes, stats.bytes)})
                 </span>
               </td>
-              <td className="border-b border-line/70 px-3 py-[7px] text-right font-mono text-[11px] tabular-nums text-cream-dim">
+              <td className="border-b border-line px-3 py-[7px] text-right font-mono text-caption tabular-nums text-cream-dim">
                 {formatRate(stats.avgBytesPerSecond)}
               </td>
             </tr>
@@ -202,7 +192,7 @@ function DirectionPanel({ direction, stats, query, onInspect }: DirectionPanelPr
               <tr>
                 <td
                   colSpan={5}
-                  className="px-4 py-8 text-center text-[12px] leading-relaxed text-cream-dim"
+                  className="px-4 py-8 text-center text-label leading-relaxed text-cream-dim"
                 >
                   {emptyMessage}
                 </td>
@@ -212,7 +202,7 @@ function DirectionPanel({ direction, stats, query, onInspect }: DirectionPanelPr
         </table>
       </div>
 
-      <div className="mt-auto flex items-center justify-between gap-2 border-t border-line/70 px-4 py-2 text-[11px] text-cream-faint">
+      <div className="mt-auto flex items-center justify-between gap-2 border-t border-line px-4 py-2 text-caption text-cream-faint">
         <span className="tabular-nums">
           Showing {formatCount(rows.length)} of {formatCount(sorted.length)} packet{" "}
           {sorted.length === 1 ? "type" : "types"}
@@ -258,7 +248,7 @@ function SortHeader({
       scope="col"
       aria-sort={ariaSort}
       className={cn(
-        "sticky top-0 z-10 border-b border-line bg-surface-2 px-3 py-0 text-[10px] font-medium uppercase tracking-[0.14em]",
+        "sticky top-0 z-10 border-b border-line bg-surface-2 px-3 py-0 text-caption font-medium",
         align === "right" ? "text-right" : "pl-4 text-left",
       )}
     >
@@ -267,7 +257,7 @@ function SortHeader({
         onClick={() => onSort(sortKey)}
         title={`Sort by ${label.toLowerCase()}`}
         className={cn(
-          "inline-flex h-8 items-center gap-1 rounded-sm font-medium uppercase tracking-[0.14em] outline-none transition-colors hover:text-cream focus-visible:ring-2 focus-visible:ring-cheese/50",
+          "inline-flex h-8 items-center gap-1 font-medium outline-none transition-colors hover:text-cream focus-visible:ring-2 focus-visible:ring-cheese/50",
           active ? "text-cream" : "text-cream-faint",
         )}
       >
@@ -283,7 +273,7 @@ function RateHeader({ label, title }: { label: string; title: string }) {
     <th
       scope="col"
       title={title}
-      className="sticky top-0 z-10 border-b border-line bg-surface-2 px-3 py-0 text-right text-[10px] font-medium uppercase tracking-[0.14em] text-cream-faint"
+      className="sticky top-0 z-10 border-b border-line bg-surface-2 px-3 py-0 text-right text-caption font-medium text-cream-faint"
     >
       <span className="inline-flex h-8 items-center">{label}</span>
     </th>
@@ -310,7 +300,7 @@ function GroupRow({
   return (
     <tr
       onClick={() => onInspect(group)}
-      className="cursor-pointer border-b border-line/60 transition-colors last:border-b-0 hover:bg-white/[0.035]"
+      className="cursor-pointer border-b border-line transition-colors last:border-b-0 hover:bg-white/[0.04]"
     >
       <td className="max-w-0 px-0 py-0">
         <button
@@ -323,10 +313,10 @@ function GroupRow({
           title={`${group.name} · ${stateLabel(group.state)} · ${formatPacketId(group.packetId)} · avg ${formatBytes(Math.round(group.avgBytes))} · max ${formatBytes(group.maxBytes)} — open in Monitor`}
           className="group flex h-full w-full min-w-0 items-center gap-2 py-[7px] pl-4 pr-2 text-left outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-cheese/50"
         >
-          <span className={cn("w-[38px] shrink-0 font-mono text-[11px] font-medium", meta.text)}>
+          <span className={cn("w-[38px] shrink-0 font-mono text-caption font-medium", meta.text)}>
             {formatPacketId(group.packetId)}
           </span>
-          <span className="truncate text-[12.5px] font-medium text-cream">{group.name}</span>
+          <span className="truncate text-label font-medium text-cream">{group.name}</span>
           {group.state !== "play" ? <StateChip state={group.state} className="shrink-0" /> : null}
           <ArrowUpRight
             className="ml-auto size-3.5 shrink-0 text-cheese-soft opacity-0 transition-opacity group-hover:opacity-100"
@@ -334,38 +324,20 @@ function GroupRow({
           />
         </button>
       </td>
-      <td className="relative px-3 py-[7px] text-right font-mono text-[11px] tabular-nums">
-        <ShareBar share={group.packetsShare} direction={direction} />
+      <td className="relative px-3 py-[7px] text-right font-mono text-caption tabular-nums">
         <span className="relative text-cream">{formatCount(group.count)}</span>{" "}
         <span className="relative text-cream-faint">({countShare})</span>
       </td>
-      <td className="px-3 py-[7px] text-right font-mono text-[11px] tabular-nums text-cream-dim">
+      <td className="px-3 py-[7px] text-right font-mono text-caption tabular-nums text-cream-dim">
         {formatPacketRate(group.avgPacketsPerSecond)}
       </td>
-      <td className="relative px-3 py-[7px] text-right font-mono text-[11px] tabular-nums">
-        <ShareBar share={group.bytesShare} direction={direction} />
+      <td className="relative px-3 py-[7px] text-right font-mono text-caption tabular-nums">
         <span className="relative text-cream">{formatBytes(group.bytes)}</span>{" "}
         <span className="relative text-cream-faint">({bytesShare})</span>
       </td>
-      <td className="px-3 py-[7px] text-right font-mono text-[11px] tabular-nums text-cream-dim">
+      <td className="px-3 py-[7px] text-right font-mono text-caption tabular-nums text-cream-dim">
         {formatRate(group.avgBytesPerSecond)}
       </td>
     </tr>
-  );
-}
-
-/** Faint proportional bar behind a cell value, sharing the direction color. */
-function ShareBar({ share, direction }: { share: number; direction: PacketDirection }) {
-  const clamped = Math.max(0, Math.min(1, share));
-  if (clamped <= 0) return null;
-  return (
-    <span
-      aria-hidden="true"
-      className={cn(
-        "pointer-events-none absolute inset-y-[5px] right-2 rounded-l-[3px]",
-        direction === "incoming" ? "bg-mint/10" : "bg-coral/10",
-      )}
-      style={{ width: `${clamped * 100}%` }}
-    />
   );
 }

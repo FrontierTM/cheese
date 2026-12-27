@@ -23,13 +23,7 @@ import {
   ListSearching,
 } from "./PacketListStates";
 import { PacketRow } from "./PacketRow";
-import {
-  buildHighlightMap,
-  FRESH_WINDOW_MS,
-  LIST_GRID,
-  ROW_HEIGHT,
-  ROW_ID_PREFIX,
-} from "./packetListModel";
+import { buildHighlightMap, LIST_GRID, ROW_HEIGHT, ROW_ID_PREFIX } from "./packetListModel";
 
 export function PacketList() {
   const packets = useAppStore((state) => state.packets);
@@ -176,7 +170,6 @@ export function PacketList() {
     }
   };
 
-  const renderNow = Date.now();
   const virtualItems = virtualizer.getVirtualItems();
   const visiblePreviewKey = virtualItems
     .map((item) => listPackets[item.index]?.id)
@@ -192,7 +185,7 @@ export function PacketList() {
       <div
         className={cn(
           LIST_GRID,
-          "h-9 shrink-0 border-b border-line/70 bg-surface-2/40 pr-3 text-[10px] font-medium uppercase tracking-[0.14em] text-cream-faint",
+          "h-8 shrink-0 border-b border-line bg-surface-2 pr-3 text-micro font-medium text-cream-faint",
         )}
       >
         <span className="pr-2 text-right">#</span>
@@ -250,7 +243,6 @@ export function PacketList() {
                     packet={packet}
                     preview={packetPreviews[packet.id]}
                     selected={packet.id === selectedPacketId}
-                    fresh={renderNow - packet.timestamp < FRESH_WINDOW_MS}
                     highlight={highlightMap.get(packet.id)}
                     contentResult={contentResults?.[packet.id]}
                     validation={detailCache[packet.id]?.validation}
@@ -266,9 +258,9 @@ export function PacketList() {
           </div>
         </div>
       )}
-      <div className="flex shrink-0 items-center justify-between gap-2 border-t border-line/70 bg-surface/60 px-3 py-1.5">
+      <div className="flex shrink-0 items-center justify-between gap-2 border-t border-line bg-surface px-3 py-1.5">
         <FollowTailButton onJumpToTop={jumpToTop} />
-        <span className="hidden font-mono text-[10px] text-cream-faint md:inline">
+        <span className="hidden font-mono text-micro text-cream-faint md:inline">
           ↑ ↓ browse · / search
         </span>
       </div>

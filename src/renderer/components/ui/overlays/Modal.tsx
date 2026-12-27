@@ -78,15 +78,12 @@ function ModalSurface({
         style={{ zIndex: layer === "top" ? 70 : 50 }}
         initial={{ opacity: 0 }}
         animate={{ opacity: 1 }}
-        transition={{ duration: reduceMotion ? 0 : 0.16, ease: "easeOut" }}
+        transition={{ duration: reduceMotion ? 0 : 0.14, ease: "easeOut" }}
         onMouseDown={(event) => {
           if (event.target === event.currentTarget) onCloseRef.current();
         }}
       >
-        <div
-          aria-hidden="true"
-          className="pointer-events-none fixed inset-0 bg-[#030405]/75 backdrop-blur-sm"
-        />
+        <div aria-hidden="true" className="pointer-events-none fixed inset-0 bg-black/70" />
         <motion.div
           ref={panelRef}
           role="dialog"
@@ -95,12 +92,12 @@ function ModalSurface({
           aria-describedby={describedBy}
           tabIndex={-1}
           className={cn(
-            "relative my-auto w-full rounded-2xl border border-white/[0.08] bg-surface shadow-pop outline-none ring-1 ring-black/50",
+            "relative my-auto w-full rounded-xl border border-line-strong bg-surface shadow-pop outline-none",
             className,
           )}
-          initial={reduceMotion ? { opacity: 0 } : { opacity: 0, y: 12, scale: 0.975 }}
+          initial={reduceMotion ? { opacity: 0 } : { opacity: 0, y: 8, scale: 0.985 }}
           animate={{ opacity: 1, y: 0, scale: 1 }}
-          transition={{ duration: reduceMotion ? 0 : 0.2, ease: [0.22, 1, 0.36, 1] }}
+          transition={{ duration: reduceMotion ? 0 : 0.16, ease: [0.22, 1, 0.36, 1] }}
         >
           {children}
         </motion.div>

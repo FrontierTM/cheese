@@ -232,9 +232,8 @@ function CaptureTransferModal({ initialTab }: { initialTab: TransferTab }) {
         describedBy="capture-transfer-description"
         className="max-w-[620px]"
       >
-        <div className="relative overflow-hidden">
+        <div>
           <ModalHeader
-            eyebrow="Capture files"
             title="Export & import"
             titleId="capture-transfer-title"
             description="Save the whole capture to reopen later, share a ReplayMod replay, or load either file into the packet workbench."
@@ -248,7 +247,7 @@ function CaptureTransferModal({ initialTab }: { initialTab: TransferTab }) {
             <div
               role="tablist"
               aria-label="Capture file actions"
-              className="inline-flex h-9 items-center gap-0.5 rounded-lg border border-line bg-ink/55 p-0.5"
+              className="inline-flex h-9 items-center gap-0.5 rounded-md border border-line bg-ink p-0.5"
             >
               {(
                 [
@@ -269,9 +268,9 @@ function CaptureTransferModal({ initialTab }: { initialTab: TransferTab }) {
                     disabled={busy}
                     onClick={() => switchTab(entry.value)}
                     className={cn(
-                      "inline-flex h-8 items-center gap-1.5 rounded-md px-3 text-[12.5px] font-medium outline-none transition-colors focus-visible:ring-2 focus-visible:ring-cheese/50 disabled:pointer-events-none disabled:opacity-50",
+                      "inline-flex h-8 items-center gap-1.5 rounded px-3 text-label font-medium outline-none transition-colors focus-visible:ring-2 focus-visible:ring-cheese/50 disabled:pointer-events-none disabled:opacity-50",
                       active
-                        ? "bg-surface-4 text-cream shadow-[inset_0_1px_0_rgba(255,255,255,0.06)]"
+                        ? "bg-surface-4 text-cream "
                         : "text-cream-dim hover:bg-white/[0.04] hover:text-cream",
                     )}
                   >
@@ -327,7 +326,7 @@ function CaptureTransferModal({ initialTab }: { initialTab: TransferTab }) {
               />
             )}
 
-            <div className="mt-1 border-t border-line/70 pt-3.5">{footer}</div>
+            <div className="mt-1 border-t border-line pt-3.5">{footer}</div>
           </div>
         </div>
       </Modal>

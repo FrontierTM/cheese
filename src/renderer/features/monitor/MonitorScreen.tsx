@@ -87,7 +87,7 @@ export function MonitorScreen() {
       {monitorView === "settings" ? <SettingsView /> : null}
       {monitorView === "packets" ? (
         <div className="min-h-0 flex-1 p-3">
-          <div className="flex h-full min-h-0 flex-col overflow-hidden rounded-xl border border-line bg-surface shadow-card">
+          <div className="flex h-full min-h-0 flex-col overflow-hidden rounded-lg border border-line bg-surface">
             <MonitorToolbar />
 
             <div ref={splitRef} className="flex min-h-0 flex-1">
@@ -95,7 +95,7 @@ export function MonitorScreen() {
                 <div
                   id="monitor-list-panel"
                   className={cn(
-                    "flex min-h-0 min-w-0 flex-col bg-[#0b0e12]",
+                    "flex min-h-0 min-w-0 flex-col bg-ink",
                     wide ? "shrink-0" : "flex-1",
                     wide && listWidth === null && "w-[45%]",
                   )}

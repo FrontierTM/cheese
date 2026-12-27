@@ -7,18 +7,15 @@ import { type ToastItem, useAppStore } from "@/renderer/store/appStore";
 const KIND_META = {
   success: {
     icon: CircleCheck,
-    tile: "border-mint/30 bg-mint/10 text-mint",
-    bar: "bg-mint/70",
+    iconClass: "text-mint",
   },
   error: {
     icon: CircleAlert,
-    tile: "border-rose-400/30 bg-rose-500/10 text-rose-300",
-    bar: "bg-rose-400/80",
+    iconClass: "text-rose-300",
   },
   info: {
     icon: Info,
-    tile: "border-sky-400/30 bg-sky-400/10 text-sky-300",
-    bar: "bg-sky-400/70",
+    iconClass: "text-sky-300",
   },
 } as const;
 
@@ -67,49 +64,28 @@ function ToastCard({
     <motion.div
       layout={!reduceMotion}
       role={toast.kind === "error" ? "alert" : "status"}
-      initial={reduceMotion ? { opacity: 0 } : { opacity: 0, y: 14, scale: 0.97 }}
-      animate={{ opacity: 1, y: 0, scale: 1 }}
-      exit={reduceMotion ? { opacity: 0 } : { opacity: 0, x: 28, scale: 0.98 }}
-      transition={{ duration: reduceMotion ? 0 : 0.2, ease: [0.22, 1, 0.36, 1] }}
-      className="pointer-events-auto relative overflow-hidden rounded-xl border border-white/[0.08] bg-surface-3/95 p-3 pr-9 shadow-pop backdrop-blur-xl"
+      initial={reduceMotion ? { opacity: 0 } : { opacity: 0, y: 10 }}
+      animate={{ opacity: 1, y: 0 }}
+      exit={reduceMotion ? { opacity: 0 } : { opacity: 0, x: 20 }}
+      transition={{ duration: reduceMotion ? 0 : 0.18, ease: [0.22, 1, 0.36, 1] }}
+      className="pointer-events-auto relative flex items-start gap-2.5 rounded-lg border border-line-strong bg-surface-3 p-3 pr-9 shadow-pop"
     >
-      <div className="flex items-start gap-2.5">
-        <span
-          className={cn(
-            "mt-px inline-flex size-7 shrink-0 items-center justify-center rounded-md border",
-            meta.tile,
-          )}
-        >
-          <Icon className="size-4" aria-hidden="true" />
-        </span>
-        <div className="min-w-0 flex-1 pt-0.5">
-          <p className="break-words text-[13px] font-medium leading-snug text-cream">
-            {toast.title}
+      <Icon className={cn("mt-0.5 size-4 shrink-0", meta.iconClass)} aria-hidden="true" />
+      <div className="min-w-0 flex-1">
+        <p className="break-words text-body font-medium leading-snug text-cream">{toast.title}</p>
+        {toast.description ? (
+          <p className="mt-1 break-words font-minecraft text-body leading-snug text-cream-dim">
+            {toast.description}
           </p>
-          {toast.description ? (
-            <p className="mt-1 break-words text-[12px] leading-snug text-cream-dim">
-              {toast.description}
-            </p>
-          ) : null}
-        </div>
+        ) : null}
       </div>
 
       <IconButton
         label="Dismiss notification"
         icon={<X className="size-3.5" aria-hidden="true" />}
         onClick={() => onDismiss(toast.id)}
-        className="absolute right-2 top-2 size-6 rounded-[5px]"
+        className="absolute right-2 top-2 size-6"
       />
-
-      {reduceMotion ? null : (
-        <motion.span
-          aria-hidden="true"
-          className={cn("absolute inset-x-0 bottom-0 h-[2px] origin-left", meta.bar)}
-          initial={{ scaleX: 1 }}
-          animate={{ scaleX: 0 }}
-          transition={{ duration: toast.durationMs / 1000, ease: "linear" }}
-        />
-      )}
     </motion.div>
   );
 }

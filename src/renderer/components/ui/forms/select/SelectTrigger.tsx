@@ -3,13 +3,13 @@ import type { ButtonHTMLAttributes, ReactNode, Ref } from "react";
 import { cn } from "@/renderer/lib/ui/cn";
 
 const TRIGGER_BASE =
-  "group flex h-10 w-full min-w-0 cursor-pointer items-center gap-2 rounded-lg border bg-surface-2/70 pl-3 pr-2.5 text-left text-[13px] font-medium text-cream outline-none transition-[border-color,box-shadow,background-color,color] duration-150 disabled:cursor-not-allowed disabled:opacity-50";
+  "group flex h-10 w-full min-w-0 cursor-pointer items-center gap-2 rounded-md border bg-surface-2 pl-3 pr-2.5 text-left text-body font-medium text-cream outline-none transition-colors duration-150 disabled:cursor-not-allowed disabled:opacity-50";
 
 const TRIGGER_TONE =
-  "border-line hover:border-line-strong hover:bg-surface-2 focus-visible:border-cheese/60 focus-visible:ring-[3px] focus-visible:ring-cheese/15 data-[state=open]:border-cheese/60 data-[state=open]:bg-surface-2 data-[state=open]:ring-[3px] data-[state=open]:ring-cheese/15";
+  "border-line hover:border-line-strong focus-visible:border-cheese focus-visible:ring-2 focus-visible:ring-cheese/20 data-[state=open]:border-cheese data-[state=open]:ring-2 data-[state=open]:ring-cheese/20";
 
 const TRIGGER_INVALID_TONE =
-  "border-rose-500/60 focus-visible:border-rose-400 focus-visible:ring-[3px] focus-visible:ring-rose-500/15 data-[state=open]:border-rose-400 data-[state=open]:ring-[3px] data-[state=open]:ring-rose-500/15";
+  "border-rose-500/70 focus-visible:border-rose-400 focus-visible:ring-2 focus-visible:ring-rose-500/20 data-[state=open]:border-rose-400 data-[state=open]:ring-2 data-[state=open]:ring-rose-500/20";
 
 interface SelectTriggerProps extends Omit<ButtonHTMLAttributes<HTMLButtonElement>, "children"> {
   triggerRef: Ref<HTMLButtonElement>;
@@ -24,7 +24,7 @@ interface SelectTriggerProps extends Omit<ButtonHTMLAttributes<HTMLButtonElement
   name?: string;
 }
 
-/** Styled select trigger button plus optional hidden form input. */
+/** Select trigger button plus optional hidden form input. */
 export function SelectTrigger({
   triggerRef,
   open,

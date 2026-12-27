@@ -1,6 +1,6 @@
 import { statsReportExportBaseName } from "@shared/contracts/exports";
 import type { PacketSummary } from "@shared/contracts/models";
-import { ChartColumn, Check, CircleAlert, Copy, Download, X } from "lucide-react";
+import { Check, CircleAlert, Copy, Download, X } from "lucide-react";
 import { useDeferredValue, useMemo, useRef, useState } from "react";
 import { Button } from "@/renderer/components/ui/actions/Button";
 import { SearchInput } from "@/renderer/components/ui/forms/Input";
@@ -158,12 +158,11 @@ export function StatsView() {
       <div className="mx-auto flex w-full max-w-[1520px] flex-col gap-3 p-3">
         <PageHeader
           sectionLabel="Stats overview"
-          icon={ChartColumn}
           title="Traffic Stats"
           badge={
             listening ? (
-              <span className="inline-flex items-center gap-1.5 rounded-full border border-mint/25 bg-mint/[0.08] px-2 py-0.5 text-[10px] font-medium leading-none text-mint">
-                <span className="live-dot size-1.5 rounded-full bg-mint" aria-hidden="true" />
+              <span className="inline-flex items-center gap-1.5 text-caption font-medium text-mint">
+                <span className="size-1.5 rounded-full bg-mint" aria-hidden="true" />
                 Live
               </span>
             ) : undefined
@@ -182,7 +181,7 @@ export function StatsView() {
                   searchPlaceholder="Search sessions…"
                   emptyMessage="No sessions available"
                   wrapperClassName="max-w-[230px]"
-                  className="h-8 rounded-lg border-line bg-ink/50 pl-2.5 pr-2 text-[12px]"
+                  className="h-8 rounded-md border-line bg-surface-2 pl-2.5 pr-2 text-label"
                 />
               ) : null}
 
@@ -210,21 +209,15 @@ export function StatsView() {
                 autoComplete="off"
                 spellCheck={false}
                 wrapperClassName="w-[180px] sm:w-[220px]"
-                className="h-8 rounded-lg border-line bg-ink/50 pl-8 pr-8 text-[12.5px] text-cream placeholder:text-cream-faint/80 focus:border-cheese/60 focus:bg-ink/50 focus:ring-cheese/15"
+                className="h-8 rounded-md border-line bg-surface-2 pl-8 pr-8 text-label"
               />
 
-              <button
-                type="button"
+              <Button
+                variant="outline"
+                size="sm"
                 onClick={() => void handleCopyReport()}
                 title="Copy a Markdown summary of this scope"
-                className={cn(
-                  "inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg border px-2.5 text-[12.5px] font-medium outline-none transition-colors focus-visible:ring-2 focus-visible:ring-cheese/50",
-                  copyState === "copied"
-                    ? "border-mint/40 bg-mint/10 text-mint"
-                    : copyState === "failed"
-                      ? "border-rose-400/40 bg-rose-500/10 text-rose-200"
-                      : "border-line-strong/80 bg-surface-2/80 text-cream-dim hover:border-line-strong hover:bg-surface-3 hover:text-cream",
-                )}
+                className="h-8"
               >
                 {copyState === "copied" ? (
                   <Check className="size-3.5" aria-hidden="true" />
@@ -240,7 +233,7 @@ export function StatsView() {
                       ? "Copy failed"
                       : "Copy report"}
                 </span>
-              </button>
+              </Button>
 
               <Button
                 variant="outline"
@@ -262,13 +255,13 @@ export function StatsView() {
           <div className="flex flex-wrap items-end justify-between gap-x-3 gap-y-1.5 px-0.5">
             <div className="min-w-0">
               <h3 className={SECTION_TITLE}>Packet breakdown</h3>
-              <p className="mt-0.5 text-[11.5px] leading-snug text-cream-faint">
+              <p className="mt-0.5 font-minecraft text-label leading-snug text-cream-faint">
                 Counts, bandwidth, and per-second averages per packet type · percentages are shares
                 of each direction · click a row to inspect it in Monitor
               </p>
             </div>
             {tableSummary ? (
-              <div className="flex items-center gap-2 text-[11.5px] text-cream-dim">
+              <div className="flex items-center gap-2 text-caption text-cream-dim">
                 <span className="tabular-nums">
                   {formatCount(tableSummary.matches)} of {formatCount(tableSummary.total)} packet{" "}
                   {tableSummary.total === 1 ? "type" : "types"} match{" "}
@@ -277,7 +270,7 @@ export function StatsView() {
                 <button
                   type="button"
                   onClick={() => setQuery("")}
-                  className="inline-flex h-6 shrink-0 items-center gap-1 rounded-md border border-line bg-surface-2 px-2 text-[11px] font-medium text-cream-dim outline-none transition-colors hover:border-line-strong hover:text-cream focus-visible:ring-2 focus-visible:ring-cheese/50"
+                  className="inline-flex h-6 shrink-0 items-center gap-1 rounded border border-line bg-surface-2 px-2 text-caption font-medium text-cream-dim outline-none transition-colors hover:border-line-strong hover:text-cream focus-visible:ring-2 focus-visible:ring-cheese/50"
                 >
                   <X className="size-3" aria-hidden="true" />
                   Clear filter
@@ -321,7 +314,7 @@ export function StatsView() {
           ) : null}
         </div>
 
-        <p className="px-1 pb-1 text-center text-[11px] leading-relaxed text-cream-faint">
+        <p className="px-1 pb-1 text-center font-minecraft text-label leading-relaxed text-cream-faint">
           Computed live from the full in-memory capture ({formatCount(allStats.totalPackets)}{" "}
           packets, {formatBytes(allStats.totalBytes)}) · every packet stays available until you
           clear the capture or close Cheese.

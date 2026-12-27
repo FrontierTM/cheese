@@ -226,15 +226,15 @@ export function JsonTreeView({
           <div className="flex min-w-0 items-start gap-2.5">
             <TriangleAlert className="mt-0.5 size-4 shrink-0 text-amber-300" aria-hidden="true" />
             <div className="min-w-0">
-              <p className="text-[12.5px] font-medium text-amber-100">
+              <p className="text-label font-medium text-amber-100">
                 JSON preview truncated at 64 KB
               </p>
-              <p className="mt-1 text-[11.5px] leading-relaxed text-amber-200/80">
+              <p className="mt-1 text-caption leading-relaxed text-amber-200/80">
                 <span className="font-medium">Warning:</span> the decoded JSON exceeds the preview
                 limit. Render the full tree to inspect every field — deeper levels start collapsed.
               </p>
               {loadError ? (
-                <p role="alert" className="mt-1.5 break-words text-[11.5px] text-rose-300">
+                <p role="alert" className="mt-1.5 break-words text-caption text-rose-300">
                   {loadError}
                 </p>
               ) : null}
@@ -246,7 +246,7 @@ export function JsonTreeView({
             loading={loading}
             icon={loading ? undefined : <Braces className="size-3.5" aria-hidden="true" />}
             onClick={() => void handleRenderFullTree()}
-            className="shrink-0 self-start border-amber-400/40 bg-amber-400/10 text-amber-100 hover:border-amber-300/60 hover:bg-amber-400/15 sm:self-auto"
+            className="shrink-0 self-start border-amber-400/30 bg-amber-400/10 text-amber-100 hover:border-amber-300/60 hover:bg-amber-400/15 sm:self-auto"
           >
             {loading ? "Loading full JSON…" : loadError ? "Try again" : "Allow & render full tree"}
           </Button>
@@ -264,12 +264,12 @@ export function JsonTreeView({
       <div className="px-4 pb-5 pt-3 sm:px-5">
         <div
           role="note"
-          className="flex max-w-[560px] items-start gap-2 rounded-md border border-amber-400/25 bg-amber-400/[0.06] px-2.5 py-2 text-[11.5px] leading-relaxed text-amber-200/90"
+          className="flex max-w-[560px] items-start gap-2 rounded-md border border-amber-400/30 bg-amber-400/[0.06] px-2.5 py-2 text-caption leading-relaxed text-amber-200/90"
         >
           <TriangleAlert className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
           <span>This preview can't be shown as a tree: {message}</span>
         </div>
-        <pre className="mt-3 whitespace-pre-wrap break-words font-mono text-[12px] leading-[1.7] text-[#e8e1d6]">
+        <pre className="mt-3 whitespace-pre-wrap break-words font-mono text-label leading-[1.7] text-[#e8e1d6]">
           {text}
         </pre>
       </div>
@@ -281,7 +281,7 @@ export function JsonTreeView({
   return (
     <div>
       {fullTree ? (
-        <div className="flex items-center gap-2 border-b border-line/50 px-4 py-2 text-[11px] text-cream-faint sm:px-5">
+        <div className="flex items-center gap-2 border-b border-line px-4 py-2 text-caption text-cream-faint sm:px-5">
           <Braces className="size-3.5 shrink-0 text-cheese-soft" aria-hidden="true" />
           Full JSON rendered — {fullTree.json.length.toLocaleString()} characters. Deeper levels
           start collapsed; click any triangle to expand.

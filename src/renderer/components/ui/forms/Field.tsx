@@ -32,13 +32,13 @@ export function Field({
         <p
           id={`${id}-error`}
           role="alert"
-          className="flex items-start gap-1.5 text-[12px] leading-snug text-rose-300"
+          className="flex items-start gap-1.5 text-caption leading-snug text-rose-300"
         >
-          <CircleAlert className="mt-[1px] size-3.5 shrink-0" aria-hidden="true" />
+          <CircleAlert className="mt-px size-3.5 shrink-0" aria-hidden="true" />
           <span>{error}</span>
         </p>
       ) : hint ? (
-        <p id={`${id}-hint`} className="text-[11.5px] leading-snug text-cream-faint">
+        <p id={`${id}-hint`} className="font-minecraft text-label leading-snug text-cream-faint">
           {hint}
         </p>
       ) : null}

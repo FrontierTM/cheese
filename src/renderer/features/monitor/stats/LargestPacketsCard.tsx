@@ -18,9 +18,9 @@ export function LargestPacketsCard({ packets, onOpen }: LargestPacketsCardProps)
       aria-label="Largest packets"
       className={cn(STATS_CARD, "flex flex-col overflow-hidden")}
     >
-      <header className="border-b border-line/70 px-4 py-3">
-        <h3 className="text-[15px] font-semibold tracking-[-0.01em] text-cream">Largest packets</h3>
-        <p className="mt-0.5 text-[11.5px] leading-snug text-cream-faint">
+      <header className="border-b border-line px-4 py-3">
+        <h3 className="text-title font-semibold text-cream">Largest packets</h3>
+        <p className="mt-0.5 font-minecraft text-label leading-snug text-cream-faint">
           Biggest single payloads in this scope · click to open in Monitor
         </p>
       </header>
@@ -38,32 +38,27 @@ export function LargestPacketsCard({ packets, onOpen }: LargestPacketsCardProps)
               >
                 <span
                   className={cn(
-                    "w-4 shrink-0 text-right font-mono text-[10.5px] tabular-nums",
+                    "w-4 shrink-0 text-right font-mono text-micro tabular-nums",
                     index === 0 ? "font-semibold text-cheese-soft" : "text-cream-faint",
                   )}
                   aria-hidden="true"
                 >
                   {index + 1}
                 </span>
-                <span
-                  className={cn(
-                    "inline-flex size-6 shrink-0 items-center justify-center rounded-[5px] border",
-                    meta.tile,
-                  )}
-                  aria-hidden="true"
-                >
-                  <DirectionIcon direction={packet.direction} className="size-3.5" />
-                </span>
+                <DirectionIcon
+                  direction={packet.direction}
+                  className={cn("size-3.5 shrink-0", meta.text)}
+                />
                 <span className="min-w-0 flex-1">
                   <span className="flex min-w-0 items-center gap-1.5">
-                    <span className="truncate text-[12.5px] font-medium text-cream">
+                    <span className="truncate text-label font-medium text-cream">
                       {packet.name}
                     </span>
                     {packet.state !== "play" ? (
                       <StateChip state={packet.state} className="shrink-0" />
                     ) : null}
                   </span>
-                  <span className="mt-0.5 flex items-center gap-1.5 font-mono text-[10px] tabular-nums text-cream-faint">
+                  <span className="mt-0.5 flex items-center gap-1.5 font-mono text-micro tabular-nums text-cream-faint">
                     <span className={meta.text}>{formatPacketId(packet.packetId)}</span>
                     <span aria-hidden="true">·</span>
                     <span>#{packet.id}</span>
@@ -73,7 +68,7 @@ export function LargestPacketsCard({ packets, onOpen }: LargestPacketsCardProps)
                     <span className={meta.text}>{meta.label}</span>
                   </span>
                 </span>
-                <span className="shrink-0 text-right font-mono text-[12px] font-medium tabular-nums text-cream">
+                <span className="shrink-0 text-right font-mono text-label font-medium tabular-nums text-cream">
                   {formatBytes(packet.length)}
                 </span>
                 <ArrowUpRight

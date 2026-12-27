@@ -51,7 +51,6 @@ export function ImportFiltersModal({
   return (
     <ImportJsonModal
       idPrefix="import-filters"
-      eyebrow="Filters"
       title="Import filters"
       description="Paste JSON exported from Cheese with Copy JSON or Export JSON. Nothing is applied until you choose Import."
       jsonLabel="Filters JSON"

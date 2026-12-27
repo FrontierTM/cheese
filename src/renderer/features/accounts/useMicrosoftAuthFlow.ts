@@ -183,7 +183,7 @@ export function useMicrosoftAuthFlow(onSaved: () => void): MicrosoftAuthFlow {
     pushToast({
       kind: "success",
       title: "Microsoft account added",
-      description: `Microsoft Account (${result.data.account.username})`,
+      description: `Microsoft account (${result.data.account.username})`,
     });
     onSavedRef.current();
   }, [applyAccountAdded, isMounted, phase, pushToast]);

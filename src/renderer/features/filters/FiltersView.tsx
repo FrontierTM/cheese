@@ -40,7 +40,7 @@ const TABS: readonly { id: FiltersTab; label: string; icon: typeof SlidersHorizo
 ];
 
 const TAB_BASE =
-  "inline-flex h-7 items-center gap-1.5 rounded-md px-3 text-[12px] font-medium outline-none transition-colors focus-visible:ring-2 focus-visible:ring-cheese/50";
+  "inline-flex h-7 items-center gap-1.5 rounded-md px-3 text-label font-medium outline-none transition-colors focus-visible:ring-2 focus-visible:ring-cheese/50";
 
 /**
  * Filters page: a Basic tab for saved filters, editor, templates, and recent
@@ -302,7 +302,7 @@ export function FiltersView() {
           <div
             role="tablist"
             aria-label="Filters sections"
-            className="inline-flex shrink-0 items-center gap-0.5 rounded-lg border border-line/80 bg-ink/40 p-0.5"
+            className="inline-flex shrink-0 items-center gap-0.5 rounded-md border border-line bg-ink p-0.5"
           >
             {TABS.map((entry, index) => {
               const active = tab === entry.id;
@@ -323,9 +323,7 @@ export function FiltersView() {
                   onKeyDown={(event) => handleTabKeyDown(event, index)}
                   className={cn(
                     TAB_BASE,
-                    active
-                      ? "bg-surface-4 text-cream shadow-[inset_0_1px_0_rgba(255,255,255,0.06)]"
-                      : "text-cream-dim hover:text-cream",
+                    active ? "bg-surface-4 text-cream" : "text-cream-dim hover:text-cream",
                   )}
                 >
                   <Icon
@@ -337,7 +335,7 @@ export function FiltersView() {
               );
             })}
           </div>
-          <p className="text-[11px] leading-snug text-cream-faint">
+          <p className="font-minecraft text-label leading-snug text-cream-faint">
             {tab === "basic"
               ? "Saved filters, rule editor, templates, and recent searches"
               : "View-only hidden packet types and capture detail retention"}
@@ -395,7 +393,7 @@ export function FiltersView() {
           </div>
         )}
 
-        <p className="px-1 pb-1 text-center text-[11px] leading-relaxed text-cream-faint">
+        <p className="px-1 pb-1 text-center font-minecraft text-label leading-relaxed text-cream-faint">
           Filters only observe traffic — saved rules highlight rows, raise alerts, or exclude
           packets from the capture buffer; hidden packet types only hide rows in Monitor; detail
           levels control what is retained for new captures. None block or modify what is sent to the

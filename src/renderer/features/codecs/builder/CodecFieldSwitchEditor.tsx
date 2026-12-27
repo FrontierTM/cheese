@@ -45,10 +45,10 @@ export function CodecFieldSwitchEditor({
   };
 
   return (
-    <div className="mt-2 flex flex-col gap-2.5 rounded-md border border-line/70 bg-ink/25 p-2">
+    <div className="mt-2 flex flex-col gap-2.5 border-t border-line pt-3">
       <div className="flex flex-wrap items-end gap-x-2 gap-y-1.5">
         <div className="flex w-[200px] flex-col gap-1">
-          <Label htmlFor={onSelectId} className="text-[11px]">
+          <Label htmlFor={onSelectId} className="text-caption">
             Switch on field
           </Label>
           <Select
@@ -60,28 +60,26 @@ export function CodecFieldSwitchEditor({
             placeholder={
               priorNames.length === 0 ? "Add an earlier field first" : "Select earlier field"
             }
-            className="h-8 font-mono text-[12px]"
+            className="h-8 font-mono text-label"
             searchable={false}
           />
         </div>
-        <p className="min-w-[180px] flex-1 pb-1.5 text-[10.5px] leading-snug text-cream-faint">
+        <p className="min-w-[180px] flex-1 pb-1.5 text-micro leading-snug text-cream-faint">
           Cases are keyed by the decoded value of an earlier sibling field.
         </p>
       </div>
 
       <div className="flex flex-col gap-1.5">
-        <p className="text-[10px] font-medium uppercase tracking-[0.14em] text-cream-faint">
-          Cases
-        </p>
+        <p className="text-caption text-cream-faint">Cases</p>
         {field.cases.map((entry, index) => (
           <div
             key={entry.id}
-            className="flex flex-wrap items-start gap-2 rounded-md border border-line/70 bg-surface-2/30 p-2"
+            className="flex flex-wrap items-start gap-2 rounded-md border border-line bg-surface-2 p-2"
           >
             <div className="flex w-[132px] flex-col gap-1">
               <Label
                 htmlFor={`${idPrefix}-case-key-${index}`}
-                className="text-[10.5px] text-cream-faint"
+                className="text-micro text-cream-faint"
               >
                 Case value
               </Label>
@@ -91,7 +89,7 @@ export function CodecFieldSwitchEditor({
                 value={entry.key}
                 onValueChange={(key) => updateCase(index, { ...entry, key })}
                 placeholder="e.g. 1"
-                className="h-8 font-mono text-[12px]"
+                className="h-8 font-mono text-label"
               />
             </div>
             <div className="min-w-[200px] flex-1">
@@ -132,7 +130,7 @@ export function CodecFieldSwitchEditor({
       <div className="flex flex-col gap-1.5">
         <Label
           htmlFor={defaultId}
-          className="cursor-pointer justify-start gap-2 text-[11.5px] leading-none"
+          className="cursor-pointer justify-start gap-2 text-caption leading-none"
         >
           <Checkbox
             id={defaultId}

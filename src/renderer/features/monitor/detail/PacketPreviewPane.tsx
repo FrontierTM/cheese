@@ -23,19 +23,19 @@ import type { FieldLink, FieldMapStatus } from "./usePacketFieldLink";
 export type PreviewTab = "hex" | "json" | "strings";
 
 const PANE_BUTTON =
-  "inline-flex h-7 shrink-0 items-center gap-1.5 rounded-lg border px-2 text-[11.5px] font-medium outline-none transition-colors focus-visible:ring-2 focus-visible:ring-cheese/50 disabled:pointer-events-none disabled:opacity-40";
+  "inline-flex h-7 shrink-0 items-center gap-1.5 rounded-md border px-2 text-caption font-medium outline-none transition-colors focus-visible:ring-2 focus-visible:ring-cheese/50 disabled:pointer-events-none disabled:opacity-40";
 const PANE_BUTTON_NEUTRAL =
-  "border-line/80 bg-surface-2/60 text-cream-dim hover:border-line-strong hover:bg-surface-2 hover:text-cream";
+  "border-line bg-surface-2 text-cream-dim hover:border-line-strong hover:bg-surface-3 hover:text-cream";
 
 function PreviewEmpty({ text, compact = false }: { text: string; compact?: boolean }) {
   return (
     <div
       className={cn(
         "flex min-h-0 flex-1 flex-col items-center justify-center px-6 text-center",
-        !compact && "border-t border-line/60",
+        !compact && "border-t border-line",
       )}
     >
-      <p className="text-[13px] text-cream-dim">{text}</p>
+      <p className="text-body text-cream-dim">{text}</p>
     </div>
   );
 }
@@ -57,15 +57,13 @@ function FieldLinkChip({
           link.range.end - 1,
         )} (${length} ${length === 1 ? "byte" : "bytes"})`}
         className={cn(
-          "inline-flex h-6 min-w-0 items-center gap-1.5 rounded-md border px-1.5 font-mono text-[10.5px]",
-          link.pinned
-            ? "border-sky-400/35 bg-sky-400/10 text-sky-100"
-            : "border-line bg-surface-2/70 text-cream-dim",
+          "inline-flex h-6 min-w-0 items-center gap-1.5 rounded border border-line bg-surface-2 px-1.5 font-mono text-micro",
+          link.pinned ? "border-sky-400/30 bg-sky-400/10 text-sky-100" : "text-cream-dim",
         )}
       >
         <Link className="size-3 shrink-0 text-sky-300" aria-hidden="true" />
-        <span className="truncate text-[11px] font-medium">{link.label}</span>
-        <span className="hidden shrink-0 text-[10px] text-cream-faint sm:inline">
+        <span className="truncate text-caption font-medium">{link.label}</span>
+        <span className="hidden shrink-0 text-micro text-cream-faint sm:inline">
           {formatHexOffset(link.range.start)}–{formatHexOffset(link.range.end - 1)}
         </span>
         {link.pinned ? (
@@ -84,14 +82,14 @@ function FieldLinkChip({
   }
   if (fieldMapStatus === "loading") {
     return (
-      <span className="hidden truncate text-[10.5px] text-cream-faint md:inline">
+      <span className="hidden truncate text-caption text-cream-faint md:inline">
         Mapping decoded fields…
       </span>
     );
   }
   if (fieldMapStatus === "unavailable") {
     return (
-      <span className="hidden truncate text-[10.5px] text-cream-faint md:inline">
+      <span className="hidden truncate text-caption text-cream-faint md:inline">
         Field map unavailable for this packet
       </span>
     );
@@ -99,7 +97,7 @@ function FieldLinkChip({
   return (
     <span
       title="Hover bytes or fields to link Hex ↔ JSON; click a byte or field to pin it"
-      className="hidden min-w-0 truncate text-[10.5px] text-cream-faint md:inline"
+      className="hidden min-w-0 truncate text-caption text-cream-faint md:inline"
     >
       Hover bytes or fields to link
     </span>
@@ -235,7 +233,7 @@ export function PreviewPane({
     >
       <div className="flex shrink-0 flex-wrap items-center justify-between gap-x-2 gap-y-1.5 px-4 py-2.5 sm:px-5">
         <div className="flex min-w-0 flex-1 items-center gap-2">
-          <span className="shrink-0 truncate font-mono text-[10px] uppercase tracking-[0.14em] text-cream-faint">
+          <span className="shrink-0 truncate font-mono text-micro text-cream-faint">
             {lineCount > 0
               ? `${lineCount.toLocaleString()} ${lineCount === 1 ? "line" : "lines"}`
               : "Empty"}
@@ -266,9 +264,7 @@ export function PreviewPane({
               }
               className={cn(
                 PANE_BUTTON,
-                splitLinked
-                  ? "border-sky-400/35 bg-sky-400/[0.1] text-sky-200"
-                  : PANE_BUTTON_NEUTRAL,
+                splitLinked ? "border-sky-400/30 bg-sky-400/10 text-sky-200" : PANE_BUTTON_NEUTRAL,
               )}
             >
               {splitLinked ? (
@@ -294,7 +290,7 @@ export function PreviewPane({
             }
             className={cn(
               PANE_BUTTON,
-              copied === "copied" ? "border-mint/35 bg-mint/[0.1] text-mint" : PANE_BUTTON_NEUTRAL,
+              copied === "copied" ? "border-mint bg-mint/[0.1] text-mint" : PANE_BUTTON_NEUTRAL,
             )}
           >
             {copied === "copied" ? (
@@ -312,7 +308,7 @@ export function PreviewPane({
       </div>
 
       {tab === "strings" && preview.stringsTruncated ? (
-        <div className="mx-4 mb-2.5 flex shrink-0 items-start gap-2 rounded-md border border-amber-400/25 bg-amber-400/[0.06] px-2.5 py-2 text-[11.5px] leading-snug text-amber-200/90 sm:mx-5">
+        <div className="mx-4 mb-2.5 flex shrink-0 items-start gap-2 rounded-md border border-amber-400/30 bg-amber-400/[0.05] px-2.5 py-2 text-caption leading-snug text-amber-200/90 sm:mx-5">
           <TriangleAlert className="mt-px size-3.5 shrink-0" aria-hidden="true" />
           <span>Preview truncated — printable strings are previewed up to 64 KB.</span>
         </div>
@@ -320,7 +316,7 @@ export function PreviewPane({
 
       {tab === "strings" ? (
         config.text ? (
-          <div className="min-h-0 flex-1 overflow-auto border-t border-line/60">
+          <div className="min-h-0 flex-1 overflow-auto border-t border-line">
             <StringsCodeView
               className="px-4 pb-5 pt-3 sm:px-5"
               text={config.text}
@@ -332,11 +328,11 @@ export function PreviewPane({
           <PreviewEmpty text={config.empty} />
         )
       ) : splitLinked ? (
-        <div className="flex min-h-0 flex-1 flex-col border-t border-line/60">
+        <div className="flex min-h-0 flex-1 flex-col border-t border-line">
           <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
             {hexViewer ?? <PreviewEmpty text="This packet has no payload bytes." compact />}
           </div>
-          <div className="flex min-h-0 flex-1 flex-col overflow-hidden border-t border-line/60">
+          <div className="flex min-h-0 flex-1 flex-col overflow-hidden border-t border-line">
             {jsonViewer ? (
               <div className="min-h-0 flex-1 overflow-auto">{jsonViewer}</div>
             ) : (
@@ -346,12 +342,12 @@ export function PreviewPane({
         </div>
       ) : tab === "hex" ? (
         hexViewer ? (
-          <div className="flex min-h-0 flex-1 flex-col border-t border-line/60">{hexViewer}</div>
+          <div className="flex min-h-0 flex-1 flex-col border-t border-line">{hexViewer}</div>
         ) : (
           <PreviewEmpty text="This packet has no payload bytes." />
         )
       ) : jsonViewer ? (
-        <div className="min-h-0 flex-1 overflow-auto border-t border-line/60">{jsonViewer}</div>
+        <div className="min-h-0 flex-1 overflow-auto border-t border-line">{jsonViewer}</div>
       ) : (
         <PreviewEmpty text="No decoded fields are available for this packet." />
       )}

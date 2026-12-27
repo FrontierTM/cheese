@@ -22,7 +22,7 @@ import { cn } from "@/renderer/lib/ui/cn";
 import { type MonitorView, useAppStore } from "@/renderer/store/appStore";
 
 const NAV_ITEM =
-  "inline-flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-[12.5px] font-medium outline-none transition-colors focus-visible:ring-2 focus-visible:ring-cheese/50 disabled:pointer-events-none disabled:opacity-60";
+  "relative inline-flex h-full items-center gap-1.5 px-3 text-label font-medium outline-none transition-colors focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-cheese/50 disabled:pointer-events-none disabled:opacity-60";
 const NAV_LABEL = "hidden min-[1080px]:inline";
 
 const VIEW_ITEMS: { view: MonitorView; label: string; icon: LucideIcon }[] = [
@@ -75,53 +75,46 @@ export function MonitorNavbar() {
   };
 
   return (
-    <header className="flex h-[60px] shrink-0 items-center gap-3 border-b border-line/70 bg-surface/75 px-3 backdrop-blur-xl sm:px-4">
+    <header className="flex h-[52px] shrink-0 items-center gap-3 border-b border-line bg-surface pl-3 pr-3 sm:pl-4">
       <span
         aria-hidden="true"
         title={listening ? "Listening" : "Stopped"}
         className={cn(
           "inline-flex size-2 shrink-0 rounded-full md:hidden",
-          listening ? "live-dot bg-mint" : "bg-cream-faint",
+          listening ? "bg-mint" : "bg-cream-faint",
         )}
       />
 
-      <div className="hidden min-w-0 flex-1 items-center gap-3 md:flex" aria-live="polite">
+      <div className="hidden min-w-0 flex-1 items-center gap-2.5 md:flex" aria-live="polite">
         <span
+          aria-hidden="true"
           className={cn(
-            "relative inline-flex size-8 shrink-0 items-center justify-center rounded-full border bg-surface-2/70",
-            listening ? "border-mint/25" : "border-line",
+            "inline-flex size-2 shrink-0 rounded-full",
+            listening ? "bg-mint" : "bg-cream-faint",
           )}
-        >
-          <span
-            aria-hidden="true"
-            className={cn(
-              "inline-flex size-2 rounded-full",
-              listening ? "live-dot bg-mint" : "bg-cream-faint",
-            )}
-          />
-        </span>
-        <div className="min-w-0 leading-[1.4]">
-          <p className="flex min-w-0 items-center gap-1.5 truncate font-mono text-[12px] text-cream/90">
+        />
+        <div className="min-w-0 leading-tight">
+          <p className="flex min-w-0 items-center gap-1.5 truncate font-mono text-label text-cream">
             <span className="truncate">{formatEndpoint(listen.host, listen.port)}</span>
             <ArrowRight className="size-3 shrink-0 text-cream-faint" aria-hidden="true" />
             <span className="truncate">{formatEndpoint(target.host, target.port)}</span>
           </p>
-          <p className="mt-0.5 flex min-w-0 items-center gap-1.5 truncate text-[10.5px] text-cream-faint">
-            <span className={listening ? "text-mint/90" : undefined}>
+          <p className="mt-0.5 flex min-w-0 items-center gap-1.5 truncate text-caption text-cream-faint">
+            <span className={listening ? "text-mint" : undefined}>
               {listening ? "Listening" : "Stopped"}
             </span>
-            <span className="text-line-strong">·</span>
+            <span>·</span>
             <span>Java {version || "—"}</span>
-            <span className="text-line-strong">·</span>
+            <span>·</span>
             <span className={sessions > 0 ? "text-mint" : undefined}>
               {formatSessions(sessions)}
             </span>
             {account ? (
               <>
-                <span className="text-line-strong">·</span>
+                <span>·</span>
                 <span className="truncate">
                   {account.mode === "microsoft"
-                    ? `Microsoft Account (${account.username})`
+                    ? `Microsoft account (${account.username})`
                     : account.username}
                 </span>
               </>
@@ -130,8 +123,8 @@ export function MonitorNavbar() {
         </div>
       </div>
 
-      <nav aria-label="Primary" className="ml-auto flex shrink-0 items-center gap-2">
-        <div className="flex items-center gap-0.5 rounded-xl border border-line/80 bg-surface-2/60 p-1">
+      <nav aria-label="Primary" className="ml-auto flex h-full shrink-0 items-center gap-1">
+        <div className="flex h-full items-center">
           {VIEW_ITEMS.map((item) => {
             const active = monitorView === item.view;
             const Icon = item.icon;
@@ -145,22 +138,26 @@ export function MonitorNavbar() {
                 onClick={() => setMonitorView(item.view)}
                 className={cn(
                   NAV_ITEM,
-                  active
-                    ? "bg-surface-4 text-cream shadow-[inset_0_1px_0_rgba(255,255,255,0.06)]"
-                    : "text-cream-dim hover:bg-white/[0.05] hover:text-cream",
+                  active ? "text-cream" : "text-cream-dim hover:bg-white/[0.04] hover:text-cream",
                 )}
               >
                 <Icon
-                  className={cn("size-[15px]", active && "text-cheese-soft")}
+                  className={cn("size-[15px]", active ? "text-cheese-soft" : "text-cream-faint")}
                   aria-hidden="true"
                 />
                 <span className={NAV_LABEL}>{item.label}</span>
+                {active ? (
+                  <span
+                    aria-hidden="true"
+                    className="absolute inset-x-2 bottom-0 h-0.5 rounded-t bg-cheese"
+                  />
+                ) : null}
               </button>
             );
           })}
         </div>
 
-        <span className="mx-0.5 hidden h-5 w-px bg-line sm:block" aria-hidden="true" />
+        <span className="mx-1.5 hidden h-5 w-px bg-line sm:block" aria-hidden="true" />
 
         {listening ? (
           <button
@@ -169,10 +166,7 @@ export function MonitorNavbar() {
             title="Disconnect and stop listening"
             onClick={() => void handleDisconnect()}
             disabled={stopping}
-            className={cn(
-              NAV_ITEM,
-              "border border-rose-400/20 bg-rose-500/[0.06] text-rose-300 hover:border-rose-400/35 hover:bg-rose-500/[0.12] hover:text-rose-200",
-            )}
+            className="inline-flex h-8 items-center gap-1.5 rounded-md border border-rose-400/30 px-2.5 text-label font-medium text-rose-300 outline-none transition-colors hover:border-rose-400 hover:bg-rose-500/10 hover:text-rose-200 focus-visible:ring-2 focus-visible:ring-cheese/50 disabled:pointer-events-none disabled:opacity-60"
           >
             {stopping ? (
               <Spinner className="size-[15px]" />
@@ -187,10 +181,7 @@ export function MonitorNavbar() {
             aria-label="Home"
             title="Back to Home"
             onClick={() => setView("home")}
-            className={cn(
-              NAV_ITEM,
-              "border border-line-strong/80 bg-surface-2/80 text-cream hover:bg-surface-3",
-            )}
+            className="inline-flex h-8 items-center gap-1.5 rounded-md border border-line-strong bg-surface-2 px-2.5 text-label font-medium text-cream outline-none transition-colors hover:bg-surface-3 focus-visible:ring-2 focus-visible:ring-cheese/50"
           >
             <House className="size-[15px]" aria-hidden="true" />
             <span className={NAV_LABEL}>Home</span>

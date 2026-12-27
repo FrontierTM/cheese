@@ -21,19 +21,22 @@ const VIEW_BADGES: Record<ContentView, { label: string; title: string; className
   strings: {
     label: "Aa",
     title: "Strings",
-    className: "border-emerald-400/30 bg-emerald-400/10 text-emerald-300",
+    className: "bg-emerald-400/10 text-emerald-300",
   },
   json: {
     label: "{ }",
     title: "JSON",
-    className: "border-sky-400/30 bg-sky-400/10 text-sky-300",
+    className: "bg-sky-400/10 text-sky-300",
   },
   hex: {
     label: "0x",
     title: "Hex",
-    className: "border-amber-400/30 bg-amber-400/10 text-amber-300",
+    className: "bg-amber-400/10 text-amber-300",
   },
 };
+
+const TAG =
+  "inline-flex h-4 shrink-0 items-center rounded px-1 font-mono text-micro font-medium leading-none";
 
 function MatchBadge({ view, count }: { view: ContentView; count: number }) {
   const meta = VIEW_BADGES[view];
@@ -43,10 +46,7 @@ function MatchBadge({ view, count }: { view: ContentView; count: number }) {
       role="img"
       aria-label={title}
       title={title}
-      className={cn(
-        "inline-flex h-[17px] shrink-0 items-center gap-0.5 rounded-[4px] border px-1 font-mono text-[9.5px] font-medium leading-none tabular-nums",
-        meta.className,
-      )}
+      className={cn(TAG, "gap-0.5 tabular-nums", meta.className)}
     >
       <span aria-hidden="true">{meta.label}</span>
       {count > 1 ? <span aria-hidden="true">{count > 99 ? "99+" : count}</span> : null}
@@ -58,7 +58,6 @@ export function PacketRow({
   packet,
   preview,
   selected,
-  fresh,
   highlight,
   contentResult,
   validation,
@@ -68,7 +67,6 @@ export function PacketRow({
   packet: PacketSummary;
   preview?: string;
   selected: boolean;
-  fresh: boolean;
   highlight?: RowHighlight;
   contentResult?: PacketSearchResult;
   validation?: PacketValidation;
@@ -105,73 +103,55 @@ export function PacketRow({
       }}
       className={cn(
         LIST_GRID,
-        "group relative isolate h-full w-full cursor-default select-none border-b border-line/60 transition-colors",
+        "group relative isolate h-full w-full cursor-default select-none border-b border-line transition-colors",
         selected
-          ? "bg-surface-3/90 shadow-[inset_0_1px_0_rgba(255,255,255,0.03)]"
+          ? "bg-surface-3"
           : highlightMeta
             ? cn(highlightMeta.wash, "hover:bg-white/[0.05]")
-            : "hover:bg-white/[0.035]",
-        fresh && "packet-row-fresh",
+            : "hover:bg-white/[0.04]",
       )}
     >
-      {fresh ? (
-        <span
-          aria-hidden="true"
-          className="packet-fresh-flash pointer-events-none absolute inset-0 -z-10"
-        />
-      ) : null}
-
       <span
         aria-hidden="true"
         className={cn(
-          "absolute inset-y-0 left-0 w-[3px] transition-opacity",
-          selected ? "bg-cheese" : cn(direction.rail, "opacity-70 group-hover:opacity-100"),
+          "absolute inset-y-0 left-0 w-0.5",
+          selected ? "bg-cheese" : cn(direction.rail, "opacity-60 group-hover:opacity-100"),
         )}
       />
       {highlightMeta ? (
         <span
           aria-hidden="true"
-          className={cn(
-            "absolute inset-y-[7px] right-0 w-[3px] rounded-l-full",
-            highlightMeta.rail,
-          )}
+          className={cn("absolute inset-y-2 right-0 w-0.5 rounded-l-full", highlightMeta.rail)}
         />
       ) : null}
 
-      <span className="pr-2 text-right font-mono text-[11px] tabular-nums text-cream-faint">
+      <span className="pr-2 text-right font-mono text-caption tabular-nums text-cream-faint">
         {packet.id}
       </span>
 
-      <span className="flex min-w-0 flex-col justify-center gap-0.5 overflow-hidden pl-1.5">
+      <span className="flex min-w-0 flex-col justify-center gap-0.5 overflow-hidden pl-2">
         <span className="flex min-w-0 items-center gap-1.5 overflow-hidden">
-          <span
-            className={cn(
-              "inline-flex size-5 shrink-0 items-center justify-center rounded-md border",
-              direction.tile,
-            )}
-          >
-            <DirectionIcon direction={packet.direction} className="size-3" />
-          </span>
-          <span className={cn("shrink-0 font-mono text-[11px] font-medium", direction.text)}>
+          <DirectionIcon
+            direction={packet.direction}
+            className={cn("size-3.5 shrink-0", direction.text)}
+          />
+          <span className={cn("shrink-0 font-mono text-caption font-medium", direction.text)}>
             {formatPacketId(packet.packetId)}
           </span>
-          <span className="truncate text-[13px] font-medium text-cream" title={packet.name}>
+          <span className="truncate text-body font-medium text-cream" title={packet.name}>
             {packet.name}
           </span>
           <PacketProvenancePill provenance={packet.provenance} />
           {packet.metadataOnly ? (
             <span
               title="Metadata-only capture: payload not retained"
-              className="inline-flex h-[17px] shrink-0 items-center rounded-[4px] border border-amber-400/30 bg-amber-400/10 px-1 font-mono text-[9px] font-medium leading-none text-amber-200"
+              className={cn(TAG, "bg-amber-400/10 text-amber-200")}
             >
               metadata
             </span>
           ) : null}
           {invalid ? (
-            <span
-              title={invalidDiagnostic}
-              className="inline-flex h-[17px] shrink-0 items-center rounded-[4px] border border-rose-400/35 bg-rose-500/10 px-1 font-mono text-[9px] font-medium leading-none text-rose-300"
-            >
+            <span title={invalidDiagnostic} className={cn(TAG, "bg-rose-500/10 text-rose-300")}>
               invalid
             </span>
           ) : null}
@@ -183,18 +163,18 @@ export function PacketRow({
                   : `Decoded payload · ${packet.codec.label}`
               }
               className={cn(
-                "inline-flex h-[17px] shrink-0 items-center rounded-[4px] border px-1 font-mono text-[9px] font-medium leading-none",
+                TAG,
                 packet.codec.status === "ok"
-                  ? "border-sky-400/30 bg-sky-400/10 text-sky-300"
-                  : "border-amber-400/30 bg-amber-400/10 text-amber-200",
+                  ? "bg-sky-400/10 text-sky-300"
+                  : "bg-amber-400/10 text-amber-200",
               )}
             >
               {packet.codec.status === "ok" ? "{}" : "!"}
             </span>
           ) : null}
-          {packet.state !== "play" ? <StateChip state={packet.state} className="ml-0.5" /> : null}
+          {packet.state !== "play" ? <StateChip state={packet.state} /> : null}
           {contentResult && contentResult.views.length > 0 ? (
-            <span className="ml-0.5 flex shrink-0 items-center gap-1">
+            <span className="flex shrink-0 items-center gap-1">
               {contentResult.views.map((view) => (
                 <MatchBadge key={view} view={view} count={contentResult.counts[view]} />
               ))}
@@ -204,8 +184,8 @@ export function PacketRow({
         {preview ? (
           <span
             className={cn(
-              "block truncate pl-[30px] font-mono text-[10.5px] leading-[13px]",
-              selected ? "text-cream-dim" : "text-cream-faint/90",
+              "block truncate pl-5 font-mono text-micro leading-[13px]",
+              selected ? "text-cream-dim" : "text-cream-faint",
             )}
             title={preview}
           >
@@ -214,10 +194,10 @@ export function PacketRow({
         ) : null}
       </span>
 
-      <span className="text-right font-mono text-[11px] tabular-nums text-cream-dim">
+      <span className="text-right font-mono text-caption tabular-nums text-cream-dim">
         {formatBytes(packet.length)}
       </span>
-      <span className="pr-1 text-right font-mono text-[11px] tabular-nums text-cream-dim">
+      <span className="pr-1 text-right font-mono text-caption tabular-nums text-cream-dim">
         {formatClock(packet.timestamp)}
       </span>
       <span className="flex items-center justify-center">
@@ -232,7 +212,7 @@ export function PacketRow({
             event.stopPropagation();
             onHideType(packet);
           }}
-          className="opacity-0 transition-opacity group-hover:opacity-100 hover:bg-sky-400/10 hover:text-sky-300 focus-visible:opacity-100"
+          className="opacity-0 transition-opacity hover:text-cream focus-visible:opacity-100 group-hover:opacity-100"
         />
       </span>
     </div>

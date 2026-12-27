@@ -38,7 +38,7 @@ export function CodecFieldListEditor({
   return (
     <div className="flex flex-col gap-2">
       {fields.length === 0 ? (
-        <p className="rounded-md border border-dashed border-line px-3 py-3 text-center text-[11.5px] text-cream-faint">
+        <p className="rounded-md border border-dashed border-line px-3 py-3 text-center text-caption text-cream-faint">
           {emptyMessage}
         </p>
       ) : null}
@@ -101,10 +101,7 @@ function CodecFieldEditor({
 
   return (
     <div
-      className={cn(
-        "rounded-lg border border-line bg-surface-2/35 p-2.5",
-        !named && "border-line/80 bg-surface-2/25",
-      )}
+      className={cn("rounded-md border border-line bg-surface-2 p-3", !named && "bg-transparent")}
     >
       <CodecFieldHeader
         field={field}
@@ -126,7 +123,7 @@ function CodecFieldEditor({
       {field.type === "bytes" || field.type === "array" ? (
         <div className="mt-2 flex flex-wrap items-end gap-x-2 gap-y-1.5">
           <div className="flex w-[168px] flex-col gap-1">
-            <Label htmlFor={countInputId} className="text-[11px]">
+            <Label htmlFor={countInputId} className="text-caption">
               {field.type === "bytes" ? "Byte count" : "Item count"}
             </Label>
             <Input
@@ -134,20 +131,18 @@ function CodecFieldEditor({
               value={field.count}
               onValueChange={(count) => onChange({ ...field, count })}
               placeholder={field.type === "bytes" ? "16 or varint" : "varint or 3"}
-              className="h-8 font-mono text-[12px]"
+              className="h-8 font-mono text-label"
             />
           </div>
-          <p className="min-w-[180px] flex-1 pb-1.5 text-[10.5px] leading-snug text-cream-faint">
+          <p className="min-w-[180px] flex-1 pb-1.5 text-micro leading-snug text-cream-faint">
             {COUNT_HINT}
           </p>
         </div>
       ) : null}
 
       {field.type === "array" ? (
-        <div className="mt-2 rounded-md border border-line/70 bg-ink/25 p-2">
-          <p className="mb-1.5 text-[10px] font-medium uppercase tracking-[0.14em] text-cream-faint">
-            Array item schema
-          </p>
+        <div className="mt-2 rounded-md border border-line bg-ink p-2">
+          <p className="mb-1.5 text-caption font-medium text-cream-faint">Array item schema</p>
           {field.of ? (
             <CodecFieldEditor
               field={field.of}
@@ -163,8 +158,8 @@ function CodecFieldEditor({
       ) : null}
 
       {field.type === "optional" ? (
-        <div className="mt-2 rounded-md border border-line/70 bg-ink/25 p-2">
-          <p className="mb-1.5 text-[10.5px] leading-snug text-cream-faint">
+        <div className="mt-2 rounded-md border border-line bg-ink p-2">
+          <p className="mb-1.5 text-micro leading-snug text-cream-faint">
             A presence byte is read first; when non-zero, the value below is decoded.
           </p>
           {field.of ? (
@@ -182,10 +177,8 @@ function CodecFieldEditor({
       ) : null}
 
       {field.type === "struct" ? (
-        <div className="mt-2 rounded-md border border-line/70 bg-ink/25 p-2">
-          <p className="mb-1.5 text-[10px] font-medium uppercase tracking-[0.14em] text-cream-faint">
-            Struct fields
-          </p>
+        <div className="mt-2 rounded-md border border-line bg-ink p-2">
+          <p className="mb-1.5 text-caption font-medium text-cream-faint">Struct fields</p>
           <CodecFieldListEditor
             fields={field.fields}
             onChange={(fields) => onChange({ ...field, fields })}

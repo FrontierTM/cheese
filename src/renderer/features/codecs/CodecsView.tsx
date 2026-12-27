@@ -5,7 +5,7 @@ import {
   MAX_CUSTOM_CODECS,
 } from "@shared/codecs";
 import { codecExportBaseName, codecsExportBaseName } from "@shared/contracts/exports";
-import { Braces, Copy, Download, Plus, TriangleAlert, Upload, X } from "lucide-react";
+import { Copy, Download, Plus, TriangleAlert, Upload, X } from "lucide-react";
 import { useMemo, useState } from "react";
 import { Button } from "@/renderer/components/ui/actions/Button";
 import { IconButton } from "@/renderer/components/ui/actions/IconButton";
@@ -146,7 +146,6 @@ export function CodecsView() {
       <div className="mx-auto flex w-full max-w-[1520px] flex-col gap-3 p-3">
         <PageHeader
           sectionLabel="Codecs overview"
-          icon={Braces}
           title="Mod codecs"
           meta={statsLine}
           description="Decode custom payload bodies by channel. Decoded fields appear in JSON, content search, and saved packets."
@@ -202,14 +201,6 @@ export function CodecsView() {
               >
                 Export JSON
               </Button>
-              <Button
-                variant="outline"
-                size="sm"
-                icon={<Copy className="size-3.5" aria-hidden="true" />}
-                onClick={() => void handleCopyExample()}
-              >
-                Copy example
-              </Button>
             </>
           }
         />
@@ -217,7 +208,7 @@ export function CodecsView() {
         {importReport ? (
           <section
             aria-label="Import report"
-            className="flex items-start gap-2.5 rounded-lg border border-amber-400/25 bg-amber-400/[0.06] px-3.5 py-2.5 text-[11.5px] leading-relaxed text-amber-100/90"
+            className="flex items-start gap-2.5 rounded-md border border-amber-400/30 bg-amber-400/[0.05] px-3 py-2.5 text-caption leading-relaxed text-amber-100/90"
           >
             <TriangleAlert className="mt-0.5 size-3.5 shrink-0 text-amber-300" aria-hidden="true" />
             <div className="min-w-0 flex-1">
@@ -246,11 +237,9 @@ export function CodecsView() {
           <div className="flex min-w-0 flex-col gap-3">
             <section aria-label="Custom codecs" className={cn(STATS_CARD, "flex min-w-0 flex-col")}>
               <PanelHeader
-                icon={Braces}
-                tone="sky"
                 title="Custom codecs"
                 badge={
-                  <span className="inline-flex h-6 shrink-0 items-center rounded-full border border-line bg-surface-2 px-2 font-mono text-[10.5px] tabular-nums text-cream-dim">
+                  <span className="font-mono text-caption tabular-nums text-cream-faint">
                     {formatCount(customCodecs.length)} of {MAX_CUSTOM_CODECS} slots used
                   </span>
                 }
@@ -259,16 +248,8 @@ export function CodecsView() {
 
               {customCodecs.length === 0 ? (
                 <div className="flex flex-col items-center justify-center px-6 py-10 text-center">
-                  <span
-                    className="inline-flex size-11 items-center justify-center rounded-xl border border-line-strong/70 bg-surface-2 text-sky-300"
-                    aria-hidden="true"
-                  >
-                    <Braces className="size-5" />
-                  </span>
-                  <h4 className="mt-3 text-[14px] font-semibold tracking-[-0.01em] text-cream">
-                    No custom codecs yet
-                  </h4>
-                  <p className="mt-1 max-w-[430px] text-[12px] leading-relaxed text-cream-dim">
+                  <h4 className="text-title font-semibold text-cream">No custom codecs yet</h4>
+                  <p className="mt-1 max-w-[430px] font-minecraft text-body leading-relaxed text-cream-dim">
                     Build a codec field by field or import a declarative manifest that maps modded
                     payload channels to field layouts. Use the example as a starting point or copy
                     one from a server&apos;s mod developer.
@@ -293,7 +274,7 @@ export function CodecsView() {
                   </div>
                 </div>
               ) : (
-                <ul className="flex flex-col gap-2 p-3">
+                <ul className="divide-y divide-line">
                   {customCodecs.map((codec) => (
                     <li key={codec.id}>
                       <CodecCard
@@ -316,16 +297,15 @@ export function CodecsView() {
               className={cn(STATS_CARD, "flex min-w-0 flex-col")}
             >
               <PanelHeader
-                icon={Braces}
                 title="Built-in codecs"
                 badge={
-                  <span className="inline-flex h-6 shrink-0 items-center rounded-full border border-line bg-surface-2 px-2 font-mono text-[10.5px] tabular-nums text-cream-dim">
+                  <span className="font-mono text-caption tabular-nums text-cream-faint">
                     {formatCount(builtins.length)} active
                   </span>
                 }
                 description="Shipped with Cheese using the same safe declarative field schema."
               />
-              <ul className="flex flex-col gap-2 p-3">
+              <ul className="divide-y divide-line">
                 {builtins.map((codec) => (
                   <li key={codec.id}>
                     <CodecCard codec={codec} />
@@ -338,7 +318,7 @@ export function CodecsView() {
           <CodecReferenceCard onCopyExample={() => void handleCopyExample()} />
         </div>
 
-        <p className="px-1 pb-1 text-center text-[11px] leading-relaxed text-cream-faint">
+        <p className="px-1 pb-1 text-center font-minecraft text-label leading-relaxed text-cream-faint">
           Codecs are declarative data decoders — Cheese never runs JavaScript from a manifest.
           Decoding is bounded and applies to newly captured payloads; forwarded bytes are never
           changed.

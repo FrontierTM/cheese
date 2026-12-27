@@ -2,7 +2,6 @@ import type { PacketSummary } from "@shared/contracts/models";
 import {
   type KeyboardEvent as ReactKeyboardEvent,
   type PointerEvent as ReactPointerEvent,
-  useId,
   useMemo,
   useState,
 } from "react";
@@ -58,9 +57,6 @@ export function TrafficTimeline({ packets }: TrafficTimelineProps) {
   const [metric, setMetric] = useState<TimelineMetric>("bytes");
   const [bucketChoice, setBucketChoice] = useState<number | "auto">("auto");
   const [hoverIndex, setHoverIndex] = useState<number | null>(null);
-  const gradientId = useId().replace(/:/g, "");
-  const incomingGradientId = `timeline-incoming-${gradientId}`;
-  const outgoingGradientId = `timeline-outgoing-${gradientId}`;
 
   const choiceInfo = useMemo(() => timelineBucketChoices(packets), [packets]);
   const autoSelected = bucketChoice === "auto" || !choiceInfo.choices.includes(bucketChoice);
@@ -113,12 +109,12 @@ export function TrafficTimeline({ packets }: TrafficTimelineProps) {
       aria-label="Traffic over time"
       className={cn(STATS_CARD, "flex flex-col overflow-hidden")}
     >
-      <header className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2.5 border-b border-line/70 px-4 py-3">
+      <header className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2.5 border-b border-line px-4 py-3">
         <div className="min-w-0">
-          <h3 className="text-[15px] font-semibold tracking-[-0.01em] text-cream">
-            Traffic over time
-          </h3>
-          <p className="mt-0.5 text-[11.5px] leading-snug text-cream-faint">{subtitle}</p>
+          <h3 className="text-title font-semibold text-cream">Traffic over time</h3>
+          <p className="mt-0.5 font-minecraft text-label leading-snug text-cream-faint">
+            {subtitle}
+          </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <SegmentedRadio
@@ -145,14 +141,14 @@ export function TrafficTimeline({ packets }: TrafficTimelineProps) {
             searchable={false}
             placeholder="Auto"
             wrapperClassName="shrink-0"
-            className="h-7 rounded-md border-line bg-ink/55 pl-2.5 pr-2 font-mono text-[11px] font-normal text-cream-dim"
+            className="h-7 rounded-md border-line bg-surface-2 pl-2.5 pr-2 font-mono text-caption font-normal text-cream-dim"
             menuClassName="font-mono"
           />
         </div>
       </header>
 
       <div className="flex flex-1 flex-col px-4 pb-3 pt-3">
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-cream-dim">
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-caption text-cream-dim">
           <span className="inline-flex items-center gap-1.5">
             <DirectionSwatch direction="incoming" />
             {TRAFFIC_LABEL.incoming}
@@ -161,7 +157,7 @@ export function TrafficTimeline({ packets }: TrafficTimelineProps) {
             <DirectionSwatch direction="outgoing" />
             {TRAFFIC_LABEL.outgoing}
           </span>
-          <span className="ml-auto font-mono text-[10.5px] tabular-nums text-cream-faint">
+          <span className="ml-auto font-mono text-micro tabular-nums text-cream-faint">
             Peak per {bucketLabel}:{" "}
             <span className="text-mint">{formatTimelineMetricValue(maxIncoming, metric)}</span> ↓ ·{" "}
             <span className="text-coral">{formatTimelineMetricValue(maxOutgoing, metric)}</span> ↑
@@ -185,17 +181,6 @@ export function TrafficTimeline({ packets }: TrafficTimelineProps) {
                 onKeyDown={handleKeyDown}
                 onBlur={() => setHoverIndex(null)}
               >
-                <defs>
-                  <linearGradient id={incomingGradientId} x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="0%" stopColor="#3ad9a5" stopOpacity="0.95" />
-                    <stop offset="100%" stopColor="#3ad9a5" stopOpacity="0.5" />
-                  </linearGradient>
-                  <linearGradient id={outgoingGradientId} x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="0%" stopColor="#ff7166" stopOpacity="0.5" />
-                    <stop offset="100%" stopColor="#ff7166" stopOpacity="0.95" />
-                  </linearGradient>
-                </defs>
-
                 {/* Grid: top, zero line, bottom */}
                 {[TIMELINE_PLOT_TOP, zeroY, TIMELINE_PLOT_TOP + plotHeight].map((y, index) => (
                   <line
@@ -204,7 +189,7 @@ export function TrafficTimeline({ packets }: TrafficTimelineProps) {
                     x2={width - TIMELINE_PLOT_RIGHT}
                     y1={y}
                     y2={y}
-                    stroke={index === 1 ? "#2c3643" : "#1d242d"}
+                    stroke={index === 1 ? "var(--color-line-strong)" : "var(--color-line)"}
                     strokeWidth="1"
                     strokeDasharray={index === 1 ? undefined : "2 4"}
                   />
@@ -217,7 +202,7 @@ export function TrafficTimeline({ packets }: TrafficTimelineProps) {
                   textAnchor="end"
                   fill="var(--color-mint)"
                   fillOpacity={0.85}
-                  className="font-mono text-[10px] tabular-nums"
+                  className="font-mono text-micro tabular-nums"
                 >
                   {formatTimelineMetricValue(scaleMax, metric)}
                 </text>
@@ -226,7 +211,7 @@ export function TrafficTimeline({ packets }: TrafficTimelineProps) {
                   y={zeroY + 3.5}
                   textAnchor="end"
                   fill="var(--color-cream-faint)"
-                  className="font-mono text-[10px] tabular-nums"
+                  className="font-mono text-micro tabular-nums"
                 >
                   0
                 </text>
@@ -236,7 +221,7 @@ export function TrafficTimeline({ packets }: TrafficTimelineProps) {
                   textAnchor="end"
                   fill="var(--color-coral)"
                   fillOpacity={0.85}
-                  className="font-mono text-[10px] tabular-nums"
+                  className="font-mono text-micro tabular-nums"
                 >
                   {formatTimelineMetricValue(scaleMax, metric)}
                 </text>
@@ -247,8 +232,8 @@ export function TrafficTimeline({ packets }: TrafficTimelineProps) {
                     y={TIMELINE_PLOT_TOP}
                     width={slotWidth}
                     height={plotHeight}
-                    fill="#f6f1e7"
-                    fillOpacity={0.045}
+                    fill="var(--color-cream)"
+                    fillOpacity={0.05}
                   />
                 ) : null}
 
@@ -273,13 +258,15 @@ export function TrafficTimeline({ packets }: TrafficTimelineProps) {
                             incomingHeight,
                             true,
                           )}
-                          fill={`url(#${incomingGradientId})`}
+                          fill="var(--color-mint)"
+                          fillOpacity={0.9}
                         />
                       ) : null}
                       {outgoingHeight > 0 ? (
                         <path
                           d={timelineBarPath(x, zeroY, barWidth, outgoingHeight, false)}
-                          fill={`url(#${outgoingGradientId})`}
+                          fill="var(--color-coral)"
+                          fillOpacity={0.9}
                         />
                       ) : null}
                     </g>
@@ -307,7 +294,7 @@ export function TrafficTimeline({ packets }: TrafficTimelineProps) {
                           y={TIMELINE_CHART_HEIGHT - 7}
                           textAnchor={first ? "start" : last ? "end" : "middle"}
                           fill="var(--color-cream-faint)"
-                          className="font-mono text-[10px] tabular-nums"
+                          className="font-mono text-micro tabular-nums"
                         >
                           {timelineTickLabel(bucket.start, timeline.bucketMs)}
                         </text>
@@ -347,10 +334,10 @@ function TimelineTooltip({
       className="pointer-events-none absolute z-20 rounded-md border border-line-strong bg-surface-3 px-2.5 py-2 shadow-pop"
       style={{ left, top: 2, width: TIMELINE_TOOLTIP_WIDTH }}
     >
-      <p className="font-mono text-[10px] tabular-nums text-cream-faint">
+      <p className="font-mono text-micro tabular-nums text-cream-faint">
         {formatClock(bucket.start)} – {formatClock(bucket.end)}
       </p>
-      <div className="mt-1.5 space-y-1 font-mono text-[10.5px] tabular-nums">
+      <div className="mt-1.5 space-y-1 font-mono text-micro tabular-nums">
         <div className="flex items-center gap-1.5">
           <DirectionSwatch direction="incoming" />
           <span className="text-cream-dim">{TRAFFIC_LABEL.incoming}</span>

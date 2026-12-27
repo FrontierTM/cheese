@@ -93,7 +93,7 @@ export function StringsCodeView({
     <div
       ref={rootRef}
       className={cn(
-        "whitespace-pre-wrap break-words font-mono text-[12px] leading-[1.7] text-[#e8e1d6]",
+        "whitespace-pre-wrap break-words font-mono text-label leading-[1.7] text-[#e8e1d6]",
         className,
       )}
     >
@@ -110,9 +110,9 @@ export function StringsCodeView({
                   segment.matchIndex === activeMatchIndex ? segment.matchIndex : undefined
                 }
                 className={cn(
-                  "rounded-[2px]",
+                  "rounded",
                   segment.matchIndex === activeMatchIndex
-                    ? "bg-cheese font-semibold text-[#1b0e03]"
+                    ? "bg-cheese font-semibold text-on-accent"
                     : "bg-cheese/25 text-[#ffe0c2]",
                 )}
               >

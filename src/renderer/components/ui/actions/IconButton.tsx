@@ -19,10 +19,10 @@ export interface IconButtonProps
 }
 
 const BASE =
-  "inline-flex shrink-0 items-center justify-center rounded-lg outline-none transition-colors focus-visible:ring-2 focus-visible:ring-cheese/50 disabled:pointer-events-none disabled:opacity-40";
+  "inline-flex shrink-0 items-center justify-center rounded-md outline-none transition-colors focus-visible:ring-2 focus-visible:ring-cheese/50 disabled:pointer-events-none disabled:opacity-40";
 
 const SIZES: Record<IconButtonSize, string> = {
-  xs: "size-5 rounded-md",
+  xs: "size-5 rounded",
   sm: "size-7",
   md: "size-8",
 };

@@ -49,19 +49,11 @@ export function EntityBreakdown({ entities, query = "" }: EntityBreakdownProps) 
         aria-label="Entity breakdown"
         className={cn(STATS_CARD, "flex min-w-0 flex-col overflow-hidden")}
       >
-        <header className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-line/70 px-4 py-3">
-          <span
-            aria-hidden="true"
-            className="inline-flex size-8 shrink-0 items-center justify-center rounded-lg border border-line bg-surface-2 text-cheese-soft"
-          >
-            <Bug className="size-4" />
-          </span>
+        <header className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2 border-b border-line px-4 py-3">
           <div className="min-w-0 flex-1">
-            <div className="flex flex-wrap items-center gap-2">
-              <h3 className="text-[15px] font-semibold tracking-[-0.01em] text-cream">
-                Entity breakdown
-              </h3>
-              <span className="rounded-full border border-line bg-surface-2/70 px-2 py-0.5 font-mono text-[10px] tabular-nums text-cream-dim">
+            <div className="flex flex-wrap items-baseline gap-x-2.5 gap-y-1">
+              <h3 className="text-title font-semibold text-cream">Entity breakdown</h3>
+              <span className="font-mono text-caption tabular-nums text-cream-faint">
                 {trimmedQuery
                   ? `${formatCount(rows.length)} of ${formatCount(typeCount)}`
                   : `${formatCount(typeCount)}`}{" "}
@@ -70,20 +62,19 @@ export function EntityBreakdown({ entities, query = "" }: EntityBreakdownProps) 
               {entities.metadataOnlySkipped > 0 ? (
                 <span
                   title="Entity spawn or remove packets captured as metadata-only cannot be counted"
-                  className="rounded-full border border-amber-400/25 bg-amber-400/[0.08] px-2 py-0.5 font-mono text-[10px] tabular-nums text-amber-300"
+                  className="font-mono text-caption tabular-nums text-amber-300"
                 >
                   {formatCount(entities.metadataOnlySkipped)} metadata-only skipped
                 </span>
               ) : null}
             </div>
-            <p className="mt-0.5 text-[11.5px] leading-snug text-cream-faint">
-              Spawns, live counts, and peaks from incoming play-state entity packets across all
-              supported Java versions
+            <p className="mt-1 font-minecraft text-label leading-snug text-cream-faint">
+              Spawns, live counts, and peaks from incoming play-state entity packets.
             </p>
           </div>
         </header>
 
-        <div className="grid grid-cols-2 gap-2 border-b border-line/70 px-4 py-3 sm:grid-cols-4">
+        <dl className="grid grid-cols-2 divide-x divide-y divide-line border-b border-line sm:grid-cols-4 sm:divide-y-0">
           <EntityMetric label="Spawned" value={formatCount(entities.totalSpawns)} />
           <EntityMetric
             label="Alive at end"
@@ -100,7 +91,7 @@ export function EntityBreakdown({ entities, query = "" }: EntityBreakdownProps) 
                 : undefined
             }
           />
-        </div>
+        </dl>
 
         {hasSpawns ? (
           <>
@@ -111,7 +102,7 @@ export function EntityBreakdown({ entities, query = "" }: EntityBreakdownProps) 
                     Entity spawns, live counts, peaks, removals, and share by entity type
                   </caption>
                   <thead>
-                    <tr className="text-[10px] font-medium uppercase tracking-[0.14em] text-cream-faint">
+                    <tr className="text-caption text-cream-faint">
                       <th scope="col" className="px-4 py-2 text-left font-medium">
                         Entity
                       </th>
@@ -139,19 +130,18 @@ export function EntityBreakdown({ entities, query = "" }: EntityBreakdownProps) 
                       const identity = (
                         <span className="min-w-0">
                           <span
-                            className="block truncate text-[12.5px] font-medium leading-tight text-cream"
+                            className="block truncate text-label font-medium leading-tight text-cream"
                             title={entity.label}
                           >
                             {entity.label}
                           </span>
                           <span
-                            className="mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[10.5px] leading-none text-cream-faint"
+                            className="mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-caption leading-none text-cream-faint"
                             title={lifetimeTitle(entity)}
                           >
-                            <span className="rounded-[4px] border border-line bg-surface-2/70 px-1.5 py-[2px] font-mono text-[9.5px] text-cream-dim">
-                              {entity.category}
-                            </span>
-                            <span className="truncate font-mono text-[10px]">{entity.type}</span>
+                            <span className="font-mono">{entity.type}</span>
+                            <span aria-hidden="true">·</span>
+                            <span>{entity.category}</span>
                             <span aria-hidden="true">·</span>
                             <span>
                               {formatCount(entity.sessions)}{" "}
@@ -172,7 +162,7 @@ export function EntityBreakdown({ entities, query = "" }: EntityBreakdownProps) 
                       return (
                         <tr
                           key={entity.type}
-                          className="border-t border-line/50 align-middle transition-colors hover:bg-white/[0.025]"
+                          className="border-t border-line align-middle transition-colors hover:bg-white/[0.04]"
                         >
                           <th scope="row" className="px-4 py-2 text-left font-normal">
                             {isPlayerRoster ? (
@@ -189,21 +179,21 @@ export function EntityBreakdown({ entities, query = "" }: EntityBreakdownProps) 
                               </span>
                             )}
                           </th>
-                          <td className="px-2 py-2 text-right font-mono text-[11.5px] tabular-nums text-cream">
+                          <td className="px-2 py-2 text-right font-mono text-caption tabular-nums text-cream">
                             {formatCount(entity.spawned)}
                           </td>
                           <td
                             className={cn(
-                              "px-2 py-2 text-right font-mono text-[11.5px] tabular-nums",
+                              "px-2 py-2 text-right font-mono text-caption tabular-nums",
                               entity.alive > 0 ? "text-mint" : "text-cream-faint",
                             )}
                           >
                             {formatCount(entity.alive)}
                           </td>
-                          <td className="px-2 py-2 text-right font-mono text-[11.5px] tabular-nums text-cream-dim">
+                          <td className="px-2 py-2 text-right font-mono text-caption tabular-nums text-cream-dim">
                             {formatCount(entity.peakAlive)}
                           </td>
-                          <td className="px-2 py-2 text-right font-mono text-[11.5px] tabular-nums text-cream-dim">
+                          <td className="px-2 py-2 text-right font-mono text-caption tabular-nums text-cream-dim">
                             {formatCount(entity.destroyed)}
                           </td>
                           <td className="py-2 pl-2 pr-4 text-right">
@@ -218,7 +208,7 @@ export function EntityBreakdown({ entities, query = "" }: EntityBreakdownProps) 
                                 />
                               </span>
                               <span
-                                className="w-[58px] shrink-0 font-mono text-[11px] tabular-nums text-cream-dim"
+                                className="w-[58px] shrink-0 font-mono text-caption tabular-nums text-cream-dim"
                                 title={`${formatShare(entity.survivalRate)} of spawned entities still alive at the end of the capture`}
                               >
                                 {formatPercent(entity.spawned, entities.totalSpawns)}
@@ -233,17 +223,17 @@ export function EntityBreakdown({ entities, query = "" }: EntityBreakdownProps) 
               </div>
             ) : (
               <div className="flex flex-col items-center px-4 py-7 text-center">
-                <p className="text-[12.5px] font-medium text-cream">
+                <p className="text-label font-medium text-cream">
                   No entity types match “{trimmedQuery}”
                 </p>
-                <p className="mt-1 text-[11.5px] text-cream-faint">
+                <p className="mt-1 text-caption text-cream-faint">
                   Try an entity name, category, or canonical type such as{" "}
                   <span className="font-mono">zombie</span>.
                 </p>
               </div>
             )}
 
-            <footer className="flex flex-wrap items-center justify-between gap-2 border-t border-line/70 px-4 py-2 text-[10.5px] text-cream-faint">
+            <footer className="flex flex-wrap items-center justify-between gap-2 border-t border-line px-4 py-2 text-caption text-cream-faint">
               <span>
                 {formatCount(entities.trackedSessions)} tracked{" "}
                 {entities.trackedSessions === 1 ? "session" : "sessions"}
@@ -259,15 +249,10 @@ export function EntityBreakdown({ entities, query = "" }: EntityBreakdownProps) 
             </footer>
           </>
         ) : (
-          <div className="flex flex-col items-center px-4 py-7 text-center">
-            <span
-              aria-hidden="true"
-              className="inline-flex size-9 items-center justify-center rounded-xl border border-line bg-surface-2 text-cream-faint"
-            >
-              <Bug className="size-4" />
-            </span>
-            <p className="mt-2.5 text-[12.5px] font-medium text-cream">No entity spawns captured</p>
-            <p className="mt-1 max-w-[420px] text-[11.5px] leading-relaxed text-cream-faint">
+          <div className="flex flex-col items-center px-4 py-8 text-center">
+            <Bug className="size-5 text-cream-faint" aria-hidden="true" />
+            <p className="mt-3 text-label font-medium text-cream">No entity spawns captured</p>
+            <p className="mt-1 max-w-[440px] font-minecraft text-label leading-relaxed text-cream-faint">
               Entity counts appear when the captured server-to-client play stream includes spawn and
               remove packets such as <span className="font-mono">spawn_entity</span>,{" "}
               <span className="font-mono">named_entity_spawn</span>, and{" "}
@@ -298,22 +283,17 @@ function EntityMetric({
   tone?: "mint";
 }) {
   return (
-    <div
-      title={hint}
-      className="min-w-0 rounded-lg border border-line/70 bg-surface-2/35 px-3 py-2"
-    >
-      <div className="font-mono text-[10px] uppercase tracking-[0.12em] text-cream-faint">
-        {label}
-      </div>
-      <div
+    <div title={hint} className="min-w-0 px-4 py-3">
+      <dt className="text-caption text-cream-faint">{label}</dt>
+      <dd
         className={cn(
-          "mt-0.5 font-mono text-[18px] font-semibold leading-none tabular-nums",
+          "mt-1 font-mono text-heading font-semibold leading-none tabular-nums",
           tone === "mint" ? "text-mint" : "text-cream",
         )}
       >
         {value}
-      </div>
-      {hint ? <div className="mt-1 truncate text-[10px] text-cream-faint">{hint}</div> : null}
+      </dd>
+      {hint ? <dd className="mt-1 truncate text-caption text-cream-faint">{hint}</dd> : null}
     </div>
   );
 }

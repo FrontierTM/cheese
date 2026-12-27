@@ -128,12 +128,12 @@ export function shortUuid(uuid: string): string {
 
 export function accountDisplayName(account: Pick<Account, "mode" | "username">): string {
   return account.mode === "microsoft"
-    ? `Microsoft Account (${account.username})`
+    ? `Microsoft account (${account.username})`
     : account.username;
 }
 
 export function modeLabel(mode: Account["mode"]): string {
-  return mode === "microsoft" ? "MICROSOFT" : "OFFLINE";
+  return mode === "microsoft" ? "Microsoft" : "Offline";
 }
 
 /** Offline accounts are keyed by username; Microsoft accounts by UUID. */

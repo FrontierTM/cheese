@@ -1,0 +1,825 @@
+import type { CodecCatalogEntry, CodecFieldSpec } from "@shared/codecs";
+import type {
+  ActionResult,
+  AppError,
+  AppPreferences,
+  Bootstrap,
+  CaptureDetailLevels,
+  HiddenPacketType,
+  PacketDetail,
+  PacketDirection,
+  PacketProvenance,
+  PacketRowPreview,
+  PacketSummary,
+  PacketTypeInfo,
+  ProtocolState,
+  VersionCatalog,
+} from "@shared/contracts/models";
+
+/**
+ * Browser preview shim for `electrobun/view`. It implements the tiny RPC
+ * surface the renderer calls with deterministic sample data so every screen
+ * can be inspected in a plain browser without the desktop shell.
+ */
+
+type MessageHandler = (payload: unknown) => void;
+
+const messageHandlers = new Map<string, MessageHandler>();
+const requestLog: string[] = [];
+
+const CATALOG: VersionCatalog = {
+  versions: ["1.21.4", "1.21.3", "1.21.1", "1.20.4", "1.20.1", "1.19.4", "1.8.9"],
+  defaultVersion: "1.21.4",
+};
+
+const now = Date.now();
+const BASE_TIME = now - 48_000;
+
+const ACCOUNTS = [
+  {
+    id: "acc-offline",
+    mode: "offline" as const,
+    username: "Alex",
+    uuid: "11111111-2222-3333-4444-555555555555",
+    createdAt: now - 86_400_000,
+  },
+  {
+    id: "acc-microsoft",
+    mode: "microsoft" as const,
+    username: "SteveBuilds",
+    uuid: "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
+    createdAt: now - 172_800_000,
+    authKey: "preview-flow",
+  },
+];
+
+const RELAYED: PacketProvenance = { kind: "relayed" };
+const REWRITTEN: PacketProvenance = { kind: "proxy_rewritten", reason: "chat_signing" };
+const GENERATED: PacketProvenance = { kind: "proxy_generated", reason: "login_acknowledged" };
+
+function makeDetailLevels(): CaptureDetailLevels {
+  const level = { incoming: "full", outgoing: "full" } as const;
+  return {
+    handshaking: { ...level },
+    status: { ...level },
+    login: { ...level },
+    configuration: { ...level },
+    play: { ...level },
+  };
+}
+
+const PACKET_SEEDS: Array<{
+  name: string;
+  packetId: number;
+  direction: PacketDirection;
+  state?: ProtocolState;
+  length: number;
+  sessionId?: number;
+  version?: string;
+  provenance?: PacketProvenance;
+  codec?: PacketSummary["codec"];
+  metadataOnly?: boolean;
+  validity?: PacketSummary["validity"];
+  diagnostic?: string;
+}> = [
+  { name: "map_chunk", packetId: 0x27, direction: "incoming", length: 213 },
+  { name: "position_look", packetId: 0x18, direction: "outgoing", length: 34 },
+  { name: "update_light", packetId: 0x2a, direction: "incoming", length: 68 },
+  {
+    name: "custom_payload|minecraft:brand",
+    packetId: 0x0c,
+    direction: "outgoing",
+    length: 20,
+    codec: { id: "builtin:brand", label: "minecraft:brand", source: "builtin", status: "ok" },
+  },
+  {
+    name: "chat_message",
+    packetId: 0x07,
+    direction: "outgoing",
+    length: 58,
+    provenance: REWRITTEN,
+  },
+  { name: "player_chat", packetId: 0x3c, direction: "incoming", length: 358 },
+  { name: "set_entity_metadata", packetId: 0x5c, direction: "incoming", length: 64 },
+  { name: "entity_velocity", packetId: 0x5b, direction: "incoming", length: 27 },
+  { name: "rel_entity_move", packetId: 0x2f, direction: "incoming", length: 22 },
+  { name: "bundle_delimiter", packetId: 0x00, direction: "incoming", length: 6 },
+  { name: "sound_effect", packetId: 0x6f, direction: "incoming", length: 31 },
+  { name: "keep_alive", packetId: 0x26, direction: "incoming", length: 17 },
+  { name: "update_time", packetId: 0x69, direction: "incoming", length: 20 },
+  { name: "spawn_entity", packetId: 0x01, direction: "incoming", length: 61 },
+  { name: "named_entity_spawn", packetId: 0x0c, direction: "incoming", length: 62 },
+  { name: "teleport_entity", packetId: 0x70, direction: "incoming", length: 44 },
+  {
+    name: "custom_payload|minecraft:brand",
+    packetId: 0x0c,
+    direction: "incoming",
+    length: 24,
+    codec: { id: "builtin:brand", label: "minecraft:brand", source: "builtin", status: "ok" },
+  },
+  { name: "keep_alive", packetId: 0x0f, direction: "outgoing", length: 17 },
+  { name: "player_chat", packetId: 0x3c, direction: "incoming", length: 412 },
+  {
+    name: "custom_payload|mymod:status",
+    packetId: 0x0c,
+    direction: "incoming",
+    length: 39,
+    codec: {
+      id: "example:player_status",
+      label: "Example player status",
+      source: "custom",
+      status: "ok",
+    },
+  },
+  {
+    name: "login_acknowledged",
+    packetId: 0x03,
+    direction: "outgoing",
+    state: "login",
+    length: 5,
+    provenance: GENERATED,
+  },
+  { name: "game_profile", packetId: 0x02, direction: "incoming", state: "login", length: 128 },
+];
+
+function seedPackets(variant: string): PacketSummary[] {
+  if (variant === "home") return [];
+  const count = variant === "empty" ? 0 : 44;
+  const packets: PacketSummary[] = [];
+  for (let index = 0; index < count; index += 1) {
+    const seed = PACKET_SEEDS[index % PACKET_SEEDS.length]!;
+    const sessionId = index >= count - 8 ? 2 : 1;
+    const version = sessionId === 2 ? "1.20.4" : "1.21.4";
+    const id = count - index;
+    const packet: PacketSummary = {
+      id,
+      sessionId,
+      direction: seed.direction,
+      state: seed.state ?? "play",
+      version: seed.version ?? version,
+      packetId: seed.packetId,
+      name: seed.name,
+      provenance: seed.provenance ?? RELAYED,
+      length: seed.length,
+      timestamp: BASE_TIME + index * 1000,
+    };
+    if (seed.name.includes("|")) packet.channel = seed.name.split("|")[1];
+    if (seed.codec) packet.codec = seed.codec;
+    if (seed.metadataOnly) packet.metadataOnly = true;
+    if (seed.validity) {
+      packet.validity = seed.validity;
+      packet.diagnostic = seed.diagnostic;
+    }
+    if (seed.name === "player_chat" || seed.name === "chat_message")
+      packet.provenance = seed.provenance ?? RELAYED;
+    if (seed.name === "spawn_entity") {
+      packet.entities = {
+        spawns: [{ key: `e:${100 + index}`, type: index % 2 === 0 ? "zombie" : "cow" }],
+      };
+    }
+    if (seed.name === "named_entity_spawn") {
+      packet.entities = {
+        spawns: [
+          { key: `e:${200 + index}`, type: "player", uuid: "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee" },
+        ],
+        playerSkins: [
+          {
+            uuid: "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
+            name: "SteveBuilds",
+            skinUrl: "https://textures.minecraft.net/texture/preview",
+            capeUrl: "https://textures.minecraft.net/texture/cape",
+            slim: false,
+            gamemode: "survival",
+            ping: 42,
+          },
+          {
+            uuid: "bbbbbbbb-cccc-dddd-eeee-ffffffffffff",
+            name: "Alex",
+            skinUrl: "https://textures.minecraft.net/texture/preview-2",
+            slim: true,
+            ping: 180,
+          },
+        ],
+      };
+    }
+    packets.push(packet);
+  }
+  if (count > 0) {
+    const oldest = packets[Math.floor(count / 2)]!;
+    oldest.validity = "invalid";
+    oldest.diagnostic = "Trailing 2 bytes after the decoded packet body";
+    const metadataPacket = packets[Math.floor(count / 3)]!;
+    metadataPacket.metadataOnly = true;
+  }
+  return packets.reverse();
+}
+
+const FILTERS: Bootstrap["filters"] = [
+  {
+    id: "f-chat",
+    name: "Chat and commands",
+    description: "Highlight chat traffic while testing plugins.",
+    query: "packet:*chat* OR packet:chat_command*",
+    color: "cheese",
+    enabled: true,
+    actions: { highlight: true, alert: "off", capture: "keep" },
+    createdAt: now - 4000,
+    updatedAt: now - 4000,
+  },
+  {
+    id: "f-big",
+    name: "Large packets",
+    description: "Watch chunk and registry payloads over 1 KB.",
+    query: "size:>1kb",
+    color: "amber",
+    enabled: true,
+    actions: { highlight: true, alert: "toast", capture: "keep" },
+    createdAt: now - 3000,
+    updatedAt: now - 3000,
+  },
+  {
+    id: "f-ping",
+    name: "Keep-alive noise",
+    description: "Drop keep-alives before they reach the capture.",
+    query: "packet:keep_alive",
+    color: "sky",
+    enabled: true,
+    actions: { highlight: false, alert: "off", capture: "ignore" },
+    createdAt: now - 2000,
+    updatedAt: now - 2000,
+  },
+  {
+    id: "f-debug",
+    name: "Debug payloads",
+    description: "",
+    query: 'channel:"mymod:*"',
+    color: "coral",
+    enabled: false,
+    actions: { highlight: false, alert: "desktop", capture: "keep" },
+    createdAt: now - 1000,
+    updatedAt: now - 1000,
+  },
+];
+
+const HIDDEN: Record<string, HiddenPacketType[]> = {
+  "1.21.4": [
+    { name: "update_light", state: "play", direction: "incoming", packetId: 0x2a },
+    { name: "keep_alive", state: "play", direction: "incoming", packetId: 0x26 },
+  ],
+};
+
+const CODECS: CodecCatalogEntry[] = [
+  {
+    id: "builtin:brand",
+    name: "Server brand",
+    description: "The server or client brand string sent on minecraft:brand.",
+    channels: ["minecraft:brand", "MC|Brand"],
+    states: ["configuration", "play"],
+    directions: ["incoming", "outgoing"],
+    versions: [],
+    fields: [{ name: "brand", type: "string" }],
+    source: "builtin",
+    builtin: true,
+    enabled: true,
+  },
+  {
+    id: "builtin:register",
+    name: "Register channels",
+    description: "Channel list advertised by minecraft:register.",
+    channels: ["minecraft:register", "REGISTER"],
+    states: ["configuration", "play"],
+    directions: ["incoming", "outgoing"],
+    versions: [],
+    fields: [{ name: "channels", type: "nulList" }],
+    source: "builtin",
+    builtin: true,
+    enabled: true,
+  },
+  {
+    id: "builtin:unregister",
+    name: "Unregister channels",
+    description: "Channel list removed by minecraft:unregister.",
+    channels: ["minecraft:unregister", "UNREGISTER"],
+    states: ["configuration", "play"],
+    directions: ["incoming", "outgoing"],
+    versions: [],
+    fields: [{ name: "channels", type: "nulList" }],
+    source: "builtin",
+    builtin: true,
+    enabled: true,
+  },
+  {
+    id: "builtin:velocity",
+    name: "Velocity player info",
+    description: "Velocity modern forwarding version and address data.",
+    channels: ["velocity:player_info"],
+    states: ["login"],
+    directions: ["incoming"],
+    versions: ["1.13.*", "1.20.*", "1.21.*"],
+    fields: [
+      { name: "version", type: "u8" },
+      { name: "address", type: "string" },
+      { name: "uuid", type: "uuid" },
+    ],
+    source: "builtin",
+    builtin: true,
+    enabled: true,
+  },
+  {
+    id: "example:player_status",
+    name: "Example player status",
+    description: "Decode a modded player status payload.",
+    channels: ["mymod:status", "mymod:events"],
+    states: ["play"],
+    directions: ["incoming", "outgoing"],
+    versions: ["1.21.*"],
+    fields: [
+      { name: "version", type: "u8" },
+      { name: "name", type: "string" },
+      { name: "health", type: "f32" },
+      {
+        name: "position",
+        type: "struct",
+        fields: [
+          { name: "x", type: "i32" },
+          { name: "y", type: "i32" },
+          { name: "z", type: "i32" },
+        ],
+      },
+      { name: "tags", type: "array", count: "varint", of: { type: "string" } },
+      { name: "flags", type: "switch", on: "version", cases: { "1": { type: "u8" } } },
+    ] as CodecFieldSpec[],
+    source: "custom",
+    builtin: false,
+    enabled: true,
+    createdAt: now - 10_000,
+    updatedAt: now - 10_000,
+  },
+];
+
+const PREVIEW_PREFERENCES: AppPreferences = {
+  transferRedirects: "ask",
+  chatSigning: "auto",
+  logging: {
+    fileEnabled: true,
+    directory: "",
+    format: "text",
+    includeDecoded: false,
+    maxFileSizeMb: 16,
+  },
+  ui: { scale: 1, monitorListWidth: null },
+  mcp: {
+    enabled: true,
+    port: 3847,
+    authToken: "preview_bearer_token_0123456789abcdefghijklmnopqrstuvwxyz",
+  },
+};
+
+const LOG_STATUS = {
+  resolvedDirectory: "C:\\Users\\Alex\\AppData\\Roaming\\Cheese\\logs",
+  filePath: "C:\\Users\\Alex\\AppData\\Roaming\\Cheese\\logs\\packets-2026-12-27.log",
+  lastError: null,
+};
+
+const MCP_STATUS = {
+  status: "listening" as const,
+  host: "127.0.0.1",
+  port: 3847,
+  url: "http://127.0.0.1:3847/mcp",
+  lastError: null,
+  startedAt: now - 30_000,
+};
+
+function variant(): string {
+  return new URLSearchParams(window.location.search).get("state") ?? "live";
+}
+
+function buildBootstrap(): Bootstrap {
+  const state = variant();
+  const listening = state !== "home";
+  return {
+    catalog: CATALOG,
+    accounts: ACCOUNTS,
+    settings: {
+      targetHost: "play.example.com",
+      targetPort: 25565,
+      version: "1.21.4",
+      listenHost: "127.0.0.1",
+      listenPort: 25565,
+      spoofHost: "",
+      spoofUuid: "",
+      forgeFml: "",
+      selectedAccountId: "acc-microsoft",
+    },
+    preferences: PREVIEW_PREFERENCES,
+    logStatus: LOG_STATUS,
+    mcpStatus: MCP_STATUS,
+    proxy: listening
+      ? {
+          status: "listening",
+          listen: { host: "127.0.0.1", port: 25565 },
+          target: { host: "play.example.com", port: 25565 },
+          version: "1.21.4",
+          account: { id: "acc-microsoft", username: "SteveBuilds", mode: "microsoft" },
+          activeSessions: state === "empty" ? 0 : 1,
+          startedAt: now - 60_000,
+        }
+      : { status: "stopped", activeSessions: 0 },
+    packets: seedPackets(state),
+    captureGeneration: 1,
+    wikiUrl: "https://minecraft.wiki/w/Java_Edition_protocol/Packets",
+    filters: state === "empty" ? [] : FILTERS,
+    recentSearches:
+      state === "empty" ? [] : ["packet:map_chunk", "dir:in state:play", 'json:"health"'],
+    hiddenPacketTypes: state === "empty" ? {} : HIDDEN,
+    detailLevels: makeDetailLevels(),
+    profiles:
+      state === "empty"
+        ? []
+        : [
+            {
+              id: "profile-pvp",
+              name: "PvP triage",
+              description: "Chat, knockback, and entity tracking filters.",
+              filters: FILTERS.slice(0, 2),
+              hiddenPacketTypes: HIDDEN,
+              detailLevels: makeDetailLevels(),
+              createdAt: now - 20_000,
+              updatedAt: now - 5_000,
+            },
+          ],
+    activeProfileId: state === "empty" ? null : "profile-pvp",
+    codecs: state === "empty" ? CODECS.filter((codec) => codec.builtin) : CODECS,
+  };
+}
+
+function findPacket(id: number): PacketSummary | undefined {
+  return buildBootstrap().packets.find((packet) => packet.id === id);
+}
+
+function dataPreviewFor(packet: PacketSummary): string {
+  if (packet.name.includes("chat")) {
+    return '{"message":"chunk borders fixed after relog","timestamp":1870834528891}';
+  }
+  if (packet.name.includes("map_chunk")) {
+    return '{"x":12,"z":-4,"heightmaps":{"type":"compound","value":{}}}';
+  }
+  if (packet.name.includes("custom_payload")) {
+    return `{"channel":"${packet.channel ?? "minecraft:brand"}","data":"0x0a4d4f4453"}`;
+  }
+  if (packet.name.includes("keep_alive")) return '{"keepAliveId":1870834521044}';
+  if (packet.name.includes("position")) {
+    return '{"x":128.42,"y":72.0,"z":-64.18,"yaw":-135.0,"pitch":12.5}';
+  }
+  if (packet.name.includes("spawn_entity"))
+    return '{"type":84,"entityId":142,"x":128.5,"y":72.0,"z":-64.5}';
+  return `{"sample":true,"packetId":${packet.packetId},"length":${packet.length}}`;
+}
+
+function toHex(bytes: number[]): string {
+  return bytes.map((byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+
+function buildHexDump(raw: Uint8Array): string {
+  const lines: string[] = [];
+  for (let offset = 0; offset < raw.length; offset += 16) {
+    const row = raw.subarray(offset, offset + 16);
+    const hex = Array.from(row, (byte) => byte.toString(16).padStart(2, "0"));
+    const groups = [0, 4, 8, 12]
+      .map((start) => hex.slice(start, start + 4).join(" "))
+      .join("  ")
+      .padEnd(48, " ");
+    const ascii = Array.from(row, (byte) =>
+      byte >= 0x20 && byte <= 0x7e ? String.fromCharCode(byte) : ".",
+    ).join("");
+    lines.push(`${offset.toString(16).padStart(8, "0")}  ${groups}  |${ascii}|`);
+  }
+  return lines.join("\n");
+}
+
+function detailFor(packet: PacketSummary): PacketDetail {
+  const jsonValue = packet.name.includes("chat")
+    ? {
+        signedChatContent: { text: "chunk borders fixed after relog", type: "text" },
+        unsignedChatContent: null,
+        type: 0,
+        senderUuid: "069a79f4-44e9-4726-a5be-fca90e38aaf5",
+        senderName: "Alex",
+        senderTeamName: null,
+        timestamp: "1870834528891",
+        salt: "3918800291144",
+        signature: "0x5f3c9a7e18d24b06a1f0c3d4e8b9720c6a5d1f4e8b3c7a92",
+        messageCount: 4,
+      }
+    : packet.name.includes("map_chunk")
+      ? {
+          x: 12,
+          z: -4,
+          heightmaps: { MOTION_BLOCKING: "0x00000000", WORLD_SURFACE: "0x00000000" },
+          biomes: [1, 1, 4, 4, 4, 27],
+          blockEntities: [],
+        }
+      : { sample: true, packetId: packet.packetId, payload: "0x0a4d4f4453" };
+  const json = JSON.stringify(jsonValue, null, 2);
+  const baseText = `${packet.name} sample payload for ${packet.version} · session ${packet.sessionId}`;
+  const raw = new TextEncoder().encode(`\u0001${baseText}`);
+  const rawHex = toHex(Array.from(raw));
+  const strings = Array.from(raw, (byte) =>
+    byte >= 0x20 && byte <= 0x7e ? String.fromCharCode(byte) : ".",
+  ).join("");
+  return {
+    ...packet,
+    preview: {
+      hexDump: buildHexDump(raw),
+      rawHex,
+      json,
+      strings,
+      hexTruncated: false,
+      jsonTruncated: false,
+      stringsTruncated: false,
+    },
+    validation:
+      packet.validity === "invalid"
+        ? {
+            validity: "invalid",
+            reason: "trailing_bytes",
+            diagnostic: packet.diagnostic ?? "Trailing bytes after packet body",
+            rawBytes: raw.length,
+            encodedBytes: raw.length - 2,
+            firstDifference: raw.length - 2,
+          }
+        : {
+            validity: "valid",
+            reason: "valid",
+            rawBytes: raw.length,
+            encodedBytes: raw.length,
+          },
+  };
+}
+
+const PACKET_TYPES: PacketTypeInfo[] = [
+  { name: "keep_alive", packetId: 0x26, state: "play", direction: "incoming" },
+  { name: "keep_alive", packetId: 0x0f, state: "play", direction: "outgoing" },
+  { name: "update_light", packetId: 0x2a, state: "play", direction: "incoming" },
+  { name: "map_chunk", packetId: 0x27, state: "play", direction: "incoming" },
+  { name: "player_chat", packetId: 0x3c, state: "play", direction: "incoming" },
+  { name: "chat_message", packetId: 0x07, state: "play", direction: "outgoing" },
+  { name: "position_look", packetId: 0x18, state: "play", direction: "outgoing" },
+  { name: "spawn_entity", packetId: 0x01, state: "play", direction: "incoming" },
+  { name: "login_start", packetId: 0x00, state: "login", direction: "outgoing" },
+  { name: "login_acknowledged", packetId: 0x03, state: "login", direction: "outgoing" },
+];
+
+function ok<T>(data: T): ActionResult<T> {
+  return { ok: true, data };
+}
+
+function previewError(method: string): ActionResult<never> {
+  const error: AppError = {
+    code: "preview_unavailable",
+    title: "Not available in preview",
+    message: `The preview shim has no response for ${method}.`,
+  };
+  return { ok: false, error };
+}
+
+function handleRequest(method: string, params: unknown): unknown {
+  const input = (params ?? {}) as Record<string, unknown>;
+  requestLog.push(method);
+
+  if (method === "getBootstrap" && variant() === "booterror") {
+    throw new Error("The preview shim was asked to fail during bootstrap.");
+  }
+
+  switch (method) {
+    case "getBootstrap":
+      if (variant() === "loading") {
+        return new Promise((resolve) => window.setTimeout(() => resolve(buildBootstrap()), 5000));
+      }
+      return buildBootstrap();
+    case "windowControl":
+      return { maximized: false };
+    case "setTitleBarMaxOverlay":
+      return {};
+    case "getPacketPreviews": {
+      const ids = Array.isArray(input.ids) ? (input.ids as number[]) : [];
+      const previews: PacketRowPreview[] = ids.map((id) => {
+        const packet = findPacket(id);
+        return { id, dataPreview: packet ? dataPreviewFor(packet) : "" };
+      });
+      return ok({ previews });
+    }
+    case "getPacketDetail": {
+      const packet = findPacket(Number(input.id));
+      return ok({ detail: packet ? detailFor(packet) : null });
+    }
+    case "getPacketFullJson": {
+      const packet = findPacket(Number(input.id));
+      const json = packet ? JSON.stringify(detailFor(packet), null, 2) : "{}";
+      return ok({ json, length: json.length });
+    }
+    case "getPacketFullHex": {
+      const packet = findPacket(Number(input.id));
+      const detail = packet ? detailFor(packet) : null;
+      const rawHex = detail?.preview.rawHex ?? "";
+      return ok({ hexDump: detail?.preview.hexDump ?? "", rawHex, byteLength: rawHex.length / 2 });
+    }
+    case "getPacketFieldMap": {
+      const packet = findPacket(Number(input.id));
+      if (!packet) return ok({ fieldMap: null });
+      const size = detailFor(packet).preview.rawHex.length / 2;
+      return ok({
+        fieldMap: {
+          header: { start: 0, end: 1 },
+          spans: [{ path: [], start: 0, end: size }],
+          truncated: false,
+        },
+      });
+    }
+    case "getPacketWikiTarget": {
+      const packet = findPacket(Number(input.id));
+      if (!packet) return previewError(method);
+      return ok({
+        target: {
+          version: packet.version,
+          protocol: 769,
+          state: packet.state,
+          direction: packet.direction,
+          bound: packet.direction === "incoming" ? "clientbound" : "serverbound",
+          packetName: packet.name.split("|")[0],
+          anchor: "Packet_format",
+          heading: "Packet format",
+          url: "https://minecraft.wiki/w/Java_Edition_protocol/Packets#Packet_format",
+          pageUrl: "https://minecraft.wiki/w/Java_Edition_protocol/Packets",
+          pageTitle: "Java Edition protocol/Packets",
+          pageVersion: "26.3",
+          pageProtocol: 777,
+          pageMatchesVersion: false,
+          newerThanWiki: false,
+          match: "approximate",
+          note: "Wiki page documents Java 26.3 (protocol 777); this packet is from Java 1.21.4. Field layouts can differ for older versions.",
+        },
+      });
+    }
+    case "deletePacket":
+      return ok({ deleted: true });
+    case "clearPackets":
+      return ok({ cleared: 44 });
+    case "savePacket":
+      return ok({
+        path: "C:\\Users\\Alex\\Downloads\\Cheese\\packet-00001-map_chunk.json",
+        filename: "packet-00001-map_chunk.json",
+        directory: "C:\\Users\\Alex\\Downloads\\Cheese",
+      });
+    case "resendPacket":
+      return ok({ sessionId: 1 });
+    case "pickCaptureFile":
+      return ok({ path: null, filename: null });
+    case "pickExportDirectory":
+      return ok({ path: "C:\\Users\\Alex\\Downloads\\Cheese" });
+    case "exportCapture":
+      return ok({
+        format: "cheese",
+        path: "C:\\Users\\Alex\\Downloads\\Cheese\\capture.cheese",
+        filename: "capture.cheese",
+        directory: "C:\\Users\\Alex\\Downloads\\Cheese",
+        packets: 44,
+        sessions: 2,
+      });
+    case "writeExportFile":
+      return ok({
+        path: "C:\\Users\\Alex\\Downloads\\Cheese\\stats.md",
+        filename: "stats.md",
+        directory: "C:\\Users\\Alex\\Downloads\\Cheese",
+        bytes: 2048,
+      });
+    case "searchPackets": {
+      const query = String(input.query ?? "").trim();
+      const packets = buildBootstrap().packets;
+      const needle = query
+        .replace(/^strings:|^json:/, "")
+        .replace(/"/g, "")
+        .toLowerCase();
+      const matches = packets
+        .filter((packet) => dataPreviewFor(packet).toLowerCase().includes(needle))
+        .slice(0, 8)
+        .map((packet) => ({
+          id: packet.id,
+          views: ["strings", "json"] as Array<"strings" | "json" | "hex">,
+          counts: { hex: 0, strings: 2, json: 1 },
+        }));
+      return ok({ query, matches });
+    }
+    case "getPacketMatches":
+      return ok({
+        id: Number(input.id),
+        query: String(input.query ?? ""),
+        hex: [{ start: 4, end: 9 }],
+        strings: [{ start: 4, end: 9 }],
+        json: [{ path: ["sample"], part: "key", start: 0, end: 6 }],
+        counts: { hex: 1, strings: 1, json: 1 },
+        truncated: false,
+      });
+    case "evaluateFilters": {
+      const packets = buildBootstrap().packets;
+      const byId = packets
+        .filter((packet) => packet.name.includes("chat"))
+        .map((packet) => packet.id);
+      const bigIds = packets.filter((packet) => packet.length > 300).map((packet) => packet.id);
+      return ok({
+        results: [
+          { id: "f-chat", packetIds: byId, contentMatches: 4 },
+          { id: "f-big", packetIds: bigIds, contentMatches: 0 },
+          { id: "f-ping", packetIds: [], contentMatches: 0 },
+          { id: "f-debug", packetIds: [], contentMatches: 0 },
+        ],
+        ignoredPackets: 6,
+        ignoredBytes: 102,
+        skippedPackets: 0,
+        skippedBytes: 0,
+      });
+    }
+    case "getPacketTypes":
+      return ok({ types: PACKET_TYPES });
+    case "updatePreferences": {
+      const preferences = input.preferences as AppPreferences;
+      return ok({ preferences, logStatus: LOG_STATUS, mcpStatus: MCP_STATUS });
+    }
+    case "updateSettings":
+      return ok({ settings: input.settings });
+    case "saveRecentSearches":
+      return ok({ recentSearches: input.recents });
+    case "addOfflineAccount":
+      return ok({ account: ACCOUNTS[0], settings: buildBootstrap().settings });
+    case "deleteAccount":
+      return ok({ settings: buildBootstrap().settings });
+    case "startListening":
+      return ok({ proxy: buildBootstrap().proxy });
+    case "stopListening":
+      return ok({ proxy: { status: "stopped", activeSessions: 0 } });
+    case "respondTransfer":
+      return ok({ decision: input.decision, preferences: PREVIEW_PREFERENCES });
+    case "microsoftAuthStart":
+      return ok({
+        flowId: "preview-flow",
+        userCode: "K7QP-2XMN",
+        verificationUri: "https://www.microsoft.com/link",
+        expiresInSeconds: 900,
+      });
+    case "microsoftAuthCancel":
+      return ok({ cancelled: true });
+    case "openExternal":
+    case "copyText":
+      return ok({});
+    case "createFilter":
+    case "updateFilter":
+    case "deleteFilter":
+    case "setFilterEnabled":
+    case "duplicateFilter":
+    case "importFilters":
+    case "saveFilterProfile":
+    case "updateFilterProfile":
+    case "deleteFilterProfile":
+    case "activateFilterProfile":
+    case "overwriteFilterProfile":
+    case "duplicateFilterProfile":
+    case "setHiddenPacketTypes":
+    case "applyHiddenPreset":
+    case "clearHiddenPacketTypes":
+    case "setCaptureDetailLevels":
+    case "saveCodec":
+    case "deleteCodec":
+    case "setCodecEnabled":
+    case "importCodecs":
+      return ok({});
+    default:
+      return previewError(method);
+  }
+}
+
+// biome-ignore lint/complexity/noStaticOnlyClass: mirrors the Electrobun Electroview static API
+export class Electroview {
+  static defineRPC(config: { handlers?: { messages?: Record<string, MessageHandler> } }): {
+    request: (method: string, params: unknown) => unknown;
+  } {
+    for (const [name, handler] of Object.entries(config.handlers?.messages ?? {})) {
+      messageHandlers.set(name, handler);
+    }
+    return { request: handleRequest };
+  }
+}
+
+declare global {
+  interface Window {
+    __previewEmit?: (name: string, payload: unknown) => void;
+    __previewRequests?: () => string[];
+  }
+}
+
+if (typeof window !== "undefined") {
+  (window as unknown as { __electrobun?: unknown }).__electrobun = { preview: true };
+  window.__previewEmit = (name, payload) => {
+    messageHandlers.get(name)?.(payload);
+  };
+  window.__previewRequests = () => [...requestLog];
+}

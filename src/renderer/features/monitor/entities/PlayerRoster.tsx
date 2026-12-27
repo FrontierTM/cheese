@@ -53,29 +53,19 @@ export function PlayerRosterTrigger({ players, onOpen, children }: PlayerRosterT
       type="button"
       onClick={onOpen}
       aria-label={`View all ${formatCount(players.length)} captured ${players.length === 1 ? "player" : "players"}`}
-      className="group -m-1 flex min-w-0 items-center gap-2.5 rounded-lg p-1 text-left outline-none transition-colors hover:bg-white/[0.035] focus-visible:ring-2 focus-visible:ring-cheese/50"
+      className="group -m-1 flex min-w-0 items-center gap-2.5 rounded-lg p-1 text-left outline-none transition-colors hover:bg-white/[0.04] focus-visible:ring-2 focus-visible:ring-cheese/50"
     >
-      <span className="flex shrink-0 items-center pl-0.5">
+      <span className="flex shrink-0 items-center">
         {preview.map((player, index) => (
           <span
             key={player.uuid}
-            style={index > 0 ? { transitionDelay: `${index * 24}ms` } : undefined}
-            className={cn(
-              "relative inline-flex rounded-md shadow-[0_0_0_2px_var(--color-surface)] transition-[margin-left,transform] duration-200 ease-out group-hover:-translate-y-0.5",
-              index > 0 && "-ml-2 group-hover:ml-1",
-            )}
+            className={cn("relative inline-flex rounded ring-2 ring-surface", index > 0 && "-ml-2")}
           >
             <PlayerHeadIcon skin={player} size={24} />
           </span>
         ))}
         {remaining > 0 ? (
-          <span
-            style={preview.length > 0 ? { transitionDelay: `${preview.length * 24}ms` } : undefined}
-            className={cn(
-              "relative z-10 inline-flex h-6 min-w-6 items-center justify-center rounded-md border border-line bg-surface-2 px-1.5 font-mono text-[10px] font-medium tabular-nums text-cream-dim shadow-[0_0_0_2px_var(--color-surface)] transition-[margin-left,transform] duration-200 ease-out group-hover:-translate-y-0.5",
-              preview.length > 0 && "-ml-1.5 group-hover:ml-1",
-            )}
-          >
+          <span className="relative z-10 -ml-2 inline-flex h-6 min-w-6 items-center justify-center rounded bg-surface-3 px-1.5 font-mono text-micro font-medium tabular-nums text-cream-dim ring-2 ring-surface">
             +{formatCount(remaining)}
           </span>
         ) : null}
@@ -120,7 +110,6 @@ export function PlayerRosterModal({ open, onClose, players }: PlayerRosterModalP
       className="max-w-[840px]"
     >
       <ModalHeader
-        eyebrow="Entities · Players"
         title="Captured players"
         titleId="player-roster-title"
         description={`${formatCount(players.length)} player ${players.length === 1 ? "profile" : "profiles"} received from player-info / spawn packets. Hover a row to inspect all captured data.`}
@@ -130,8 +119,8 @@ export function PlayerRosterModal({ open, onClose, players }: PlayerRosterModalP
       />
 
       <div className="grid h-[min(66vh,600px)] min-h-0 gap-4 overflow-hidden px-5 pb-5 sm:px-6 sm:pb-6 md:grid-cols-[minmax(0,1fr)_minmax(0,1.08fr)]">
-        <div className="min-h-0 overflow-y-auto pr-1">
-          <ul className="space-y-1.5" aria-label="Captured players">
+        <div className="min-h-0 overflow-y-auto rounded-md border border-line">
+          <ul className="divide-y divide-line" aria-label="Captured players">
             {players.map((player) => {
               const active = player.uuid === activeUuid;
               return (
@@ -148,14 +137,12 @@ export function PlayerRosterModal({ open, onClose, players }: PlayerRosterModalP
                       setHoveredUuid((current) => (current === player.uuid ? null : current))
                     }
                     className={cn(
-                      "flex w-full items-center gap-3 rounded-xl border px-2.5 py-2 text-left outline-none transition-colors focus-visible:ring-2 focus-visible:ring-cheese/50",
-                      active
-                        ? "border-cheese/40 bg-surface-3/90"
-                        : "border-line/70 bg-surface-2/35 hover:border-line-strong hover:bg-surface-2/65",
+                      "relative flex w-full items-center gap-3 px-3 py-2.5 text-left outline-none transition-colors focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-cheese/50",
+                      active ? "bg-surface-3" : "hover:bg-white/[0.04]",
                     )}
                   >
                     <PlayerHeadIcon skin={player} size={32} />
-                    <span className="min-w-0 flex-1 truncate text-[12.5px] font-medium text-cream">
+                    <span className="min-w-0 flex-1 truncate text-label font-medium text-cream">
                       {playerName(player)}
                     </span>
                     <span
@@ -167,7 +154,7 @@ export function PlayerRosterModal({ open, onClose, players }: PlayerRosterModalP
                       }
                     >
                       <PingBars ping={player.ping} />
-                      <span className="pointer-events-none absolute -top-7 right-0 z-10 hidden whitespace-nowrap rounded-md border border-line-strong bg-ink-deep px-1.5 py-0.5 font-mono text-[10px] text-cream shadow-pop group-hover/ping:block">
+                      <span className="pointer-events-none absolute -top-7 right-0 z-10 hidden whitespace-nowrap rounded-md border border-line-strong bg-ink-deep px-1.5 py-0.5 font-mono text-micro text-cream shadow-pop group-hover/ping:block">
                         {player.ping !== undefined
                           ? `${formatCount(player.ping)} ms`
                           : "Ping not captured"}
@@ -180,13 +167,13 @@ export function PlayerRosterModal({ open, onClose, players }: PlayerRosterModalP
           </ul>
         </div>
 
-        <div className="min-h-0 overflow-y-auto rounded-xl border border-line/70 bg-surface-2/30">
+        <div className="min-h-0 overflow-y-auto rounded-md border border-line bg-surface-2">
           {activePlayer ? (
             <PlayerDetailCard player={activePlayer} pinned={!hoveredUuid} />
           ) : (
             <div className="flex h-full min-h-[220px] flex-col items-center justify-center px-4 text-center text-cream-faint">
               <UserRound className="size-6" aria-hidden="true" />
-              <p className="mt-2 text-[12px]">No captured players in this scope.</p>
+              <p className="mt-2 text-label">No captured players in this scope.</p>
             </div>
           )}
         </div>
@@ -245,32 +232,29 @@ function PlayerDetailCard({ player, pinned }: { player: PlayerSkinStat; pinned: 
       <div className="flex items-start gap-3">
         <PlayerFullSkin skin={player} />
         <div className="min-w-0 flex-1">
-          <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-cheese-soft/90">
+          <p className="text-caption text-cream-faint">
             {pinned ? "Selected player" : "Hovered player"}
           </p>
-          <h3 className="mt-1 truncate text-[17px] font-semibold leading-tight tracking-[-0.015em] text-cream">
+          <h3 className="mt-1 truncate text-heading font-semibold leading-tight text-cream">
             {playerName(player)}
           </h3>
-          <p className="mt-1 flex flex-wrap items-center gap-1.5">
+          <p className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-caption text-cream-dim">
             {player.skinUrl ? (
-              <span className="rounded-full border border-mint/25 bg-mint/[0.08] px-2 py-0.5 font-mono text-[9.5px] text-mint">
-                {player.slim ? "Slim skin" : "Classic skin"}
-              </span>
+              <span>{player.slim ? "Slim skin" : "Classic skin"}</span>
             ) : (
-              <span className="rounded-full border border-line bg-surface-2 px-2 py-0.5 font-mono text-[9.5px] text-cream-faint">
-                No skin received
-              </span>
+              <span className="text-cream-faint">No skin received</span>
             )}
             {player.capeUrl ? (
-              <span className="rounded-full border border-line bg-surface-2 px-2 py-0.5 font-mono text-[9.5px] text-cream-dim">
-                Cape
-              </span>
+              <>
+                <span aria-hidden="true">·</span>
+                <span>Cape</span>
+              </>
             ) : null}
           </p>
         </div>
       </div>
 
-      <dl className="mt-4 space-y-2 border-t border-line/60 pt-3">
+      <dl className="mt-4 space-y-2 border-t border-line pt-3">
         <DetailRow label="UUID" value={player.uuid} mono selectable copyValue={player.uuid} />
         <DetailRow
           label="Skin hash"
@@ -363,11 +347,11 @@ function DetailRow({
 }) {
   const valueClass = cn(
     "text-cream-dim",
-    mono && "font-mono text-[10.5px]",
+    mono && "font-mono text-micro",
     selectable && "select-all",
   );
   return (
-    <div className="grid grid-cols-[104px_minmax(0,1fr)] items-center gap-2 text-[11px] leading-snug">
+    <div className="grid grid-cols-[104px_minmax(0,1fr)] items-center gap-2 text-caption leading-snug">
       <dt className="text-cream-faint">{label}</dt>
       {copyValue ? (
         <dd className="flex min-w-0 items-center gap-1">

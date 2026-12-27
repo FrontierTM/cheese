@@ -105,7 +105,6 @@ export function CodecBuilderModal({ codec, onClose, onSaved }: CodecBuilderModal
         className="relative flex max-h-[calc(100vh-2rem)] flex-col overflow-hidden"
       >
         <ModalHeader
-          eyebrow="Codecs"
           title={isEditing ? "Edit codec" : "New codec"}
           titleId={titleId}
           description={
@@ -147,7 +146,7 @@ export function CodecBuilderModal({ codec, onClose, onSaved }: CodecBuilderModal
                   placeholder="mymod:status"
                   autoComplete="off"
                   spellCheck={false}
-                  className="font-mono text-[12.5px]"
+                  className="font-mono text-label"
                   aria-describedby="codec-builder-id-hint"
                 />
               </Field>
@@ -179,7 +178,7 @@ export function CodecBuilderModal({ codec, onClose, onSaved }: CodecBuilderModal
                   placeholder="mymod:status, mymod:events"
                   autoComplete="off"
                   spellCheck={false}
-                  className="font-mono text-[12.5px]"
+                  className="font-mono text-label"
                   aria-describedby="codec-builder-channels-hint"
                 />
               </Field>
@@ -197,19 +196,17 @@ export function CodecBuilderModal({ codec, onClose, onSaved }: CodecBuilderModal
                   placeholder="1.20.*, 1.21.*"
                   autoComplete="off"
                   spellCheck={false}
-                  className="font-mono text-[12.5px]"
+                  className="font-mono text-label"
                   aria-describedby="codec-builder-versions-hint"
                 />
               </Field>
             </div>
 
             <div className="grid gap-3 sm:grid-cols-2">
-              <fieldset className="min-w-0 rounded-lg border border-line bg-surface-2/25 p-3">
-                <legend className="flex items-center gap-1.5 px-1 text-[12px] font-medium leading-none text-cream-dim">
+              <fieldset className="min-w-0 border-t border-line pt-3">
+                <legend className="flex items-center gap-2 text-label font-medium leading-none text-cream-dim">
                   Protocol states
-                  <span className="rounded-[3px] border border-line bg-surface-2 px-1 py-px text-[9px] font-medium uppercase tracking-[0.12em] text-cream-faint">
-                    Optional
-                  </span>
+                  <span className="text-caption font-normal text-cream-faint">Optional</span>
                 </legend>
                 <div className="flex flex-wrap gap-1.5">
                   {CODEC_STATE_OPTIONS.map((option) => {
@@ -220,10 +217,10 @@ export function CodecBuilderModal({ codec, onClose, onSaved }: CodecBuilderModal
                         key={option.value}
                         htmlFor={inputId}
                         className={cn(
-                          "cursor-pointer gap-1.5 rounded-md border px-2 py-1.5 text-[11.5px] leading-none transition-colors focus-within:ring-2 focus-within:ring-cheese/50",
+                          "cursor-pointer gap-1.5 rounded-md border px-2 py-1.5 text-caption leading-none transition-colors focus-within:ring-2 focus-within:ring-cheese/50",
                           active
                             ? "border-cheese/50 bg-cheese/[0.08] text-cream"
-                            : "border-line bg-surface-2/50 text-cream-dim hover:border-line-strong hover:bg-surface-2",
+                            : "border-line bg-surface-2 text-cream-dim hover:border-line-strong hover:bg-surface-2",
                         )}
                       >
                         <Checkbox
@@ -245,17 +242,15 @@ export function CodecBuilderModal({ codec, onClose, onSaved }: CodecBuilderModal
                     );
                   })}
                 </div>
-                <p className="mt-2 text-[11px] leading-snug text-cream-faint">
+                <p className="mt-2 font-minecraft text-label leading-snug text-cream-faint">
                   Leave all unchecked to match every protocol state.
                 </p>
               </fieldset>
 
-              <fieldset className="min-w-0 rounded-lg border border-line bg-surface-2/25 p-3">
-                <legend className="flex items-center gap-1.5 px-1 text-[12px] font-medium leading-none text-cream-dim">
+              <fieldset className="min-w-0 border-t border-line pt-3">
+                <legend className="flex items-center gap-2 text-label font-medium leading-none text-cream-dim">
                   Directions
-                  <span className="rounded-[3px] border border-line bg-surface-2 px-1 py-px text-[9px] font-medium uppercase tracking-[0.12em] text-cream-faint">
-                    Optional
-                  </span>
+                  <span className="text-caption font-normal text-cream-faint">Optional</span>
                 </legend>
                 <div className="flex flex-wrap gap-1.5">
                   {CODEC_DIRECTION_OPTIONS.map((option) => {
@@ -266,10 +261,10 @@ export function CodecBuilderModal({ codec, onClose, onSaved }: CodecBuilderModal
                         key={option.value}
                         htmlFor={inputId}
                         className={cn(
-                          "cursor-pointer items-start gap-1.5 rounded-md border px-2 py-1.5 text-[11.5px] leading-none transition-colors focus-within:ring-2 focus-within:ring-cheese/50",
+                          "cursor-pointer items-start gap-1.5 rounded-md border px-2 py-1.5 text-caption leading-none transition-colors focus-within:ring-2 focus-within:ring-cheese/50",
                           active
                             ? "border-cheese/50 bg-cheese/[0.08] text-cream"
-                            : "border-line bg-surface-2/50 text-cream-dim hover:border-line-strong hover:bg-surface-2",
+                            : "border-line bg-surface-2 text-cream-dim hover:border-line-strong hover:bg-surface-2",
                         )}
                       >
                         <Checkbox
@@ -289,7 +284,7 @@ export function CodecBuilderModal({ codec, onClose, onSaved }: CodecBuilderModal
                         />
                         <span className="flex flex-col gap-0.5">
                           <span>{option.label}</span>
-                          <span className="text-[10px] font-normal text-cream-faint">
+                          <span className="text-micro font-normal text-cream-faint">
                             {option.description}
                           </span>
                         </span>
@@ -297,7 +292,7 @@ export function CodecBuilderModal({ codec, onClose, onSaved }: CodecBuilderModal
                     );
                   })}
                 </div>
-                <p className="mt-2 text-[11px] leading-snug text-cream-faint">
+                <p className="mt-2 font-minecraft text-label leading-snug text-cream-faint">
                   Leave both unchecked to match both directions.
                 </p>
               </fieldset>
@@ -308,12 +303,12 @@ export function CodecBuilderModal({ codec, onClose, onSaved }: CodecBuilderModal
             <div className="flex flex-wrap items-end justify-between gap-2">
               <div className="min-w-0">
                 <h3 className={SECTION_TITLE}>Payload fields</h3>
-                <p className="mt-0.5 text-[11.5px] leading-snug text-cream-faint">
+                <p className="mt-0.5 font-minecraft text-label leading-snug text-cream-faint">
                   Decoded in order from the first byte to the last. Structs, arrays, optionals, and
                   switches nest up to 6 levels.
                 </p>
               </div>
-              <span className="inline-flex h-6 shrink-0 items-center rounded-full border border-line bg-surface-2 px-2 font-mono text-[10.5px] tabular-nums text-cream-dim">
+              <span className="font-mono text-caption tabular-nums text-cream-faint">
                 {totalFields} of {MAX_CODEC_FIELDS} fields
               </span>
             </div>
@@ -327,29 +322,29 @@ export function CodecBuilderModal({ codec, onClose, onSaved }: CodecBuilderModal
             />
           </section>
 
-          <details className="rounded-lg border border-line bg-surface-2/25">
-            <summary className="cursor-pointer select-none rounded-lg px-3 py-2 text-[11.5px] font-medium text-cream-dim outline-none transition-colors hover:text-cream focus-visible:ring-2 focus-visible:ring-cheese/50">
+          <details className="rounded-md border border-line">
+            <summary className="cursor-pointer select-none rounded-lg px-3 py-2 text-caption font-medium text-cream-dim outline-none transition-colors hover:text-cream focus-visible:ring-2 focus-visible:ring-cheese/50">
               Manifest preview
             </summary>
-            <pre className="max-h-[220px] overflow-auto border-t border-line/80 bg-ink/55 p-3 font-mono text-[10.5px] leading-relaxed text-cream-dim">
+            <pre className="max-h-[220px] overflow-auto border-t border-line bg-ink p-3 font-mono text-micro leading-relaxed text-cream-dim">
               {manifestPreview}
             </pre>
           </details>
         </div>
 
-        <div className="flex flex-col gap-2 border-t border-line/80 bg-surface-2/20 px-5 py-4 sm:px-6">
+        <div className="flex flex-col gap-2 border-t border-line px-5 py-4 sm:px-6">
           {error ? (
             <p
               id="codec-builder-error"
               role="alert"
-              className="flex items-start gap-1.5 text-[11.5px] leading-snug text-rose-300"
+              className="flex items-start gap-1.5 text-caption leading-snug text-rose-300"
             >
               <CircleAlert className="mt-px size-3.5 shrink-0" aria-hidden="true" />
               <span className="min-w-0 break-words">{error}</span>
             </p>
           ) : null}
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <p className="text-[10.5px] leading-snug text-cream-faint">
+            <p className="font-minecraft text-label leading-snug text-cream-faint">
               {isEditing ? (
                 `Enabled state is kept when saving. Limit: ${MAX_CUSTOM_CODECS} custom codecs.`
               ) : (

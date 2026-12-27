@@ -158,7 +158,7 @@ export function MonitorSplitHandle({
       onDoubleClick={onReset}
       onKeyDown={handleKeyDown}
       className={cn(
-        "group relative z-10 w-[7px] shrink-0 touch-none cursor-col-resize bg-surface-2/35 outline-none",
+        "group relative z-10 w-[7px] shrink-0 touch-none cursor-col-resize bg-surface outline-none",
         "focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-cheese/60",
         dragging && "bg-cheese/10",
       )}
@@ -173,15 +173,11 @@ export function MonitorSplitHandle({
       <span
         aria-hidden="true"
         className={cn(
-          "pointer-events-none absolute left-1/2 top-1/2 flex h-9 w-[5px] -translate-x-1/2 -translate-y-1/2 flex-col items-center justify-center gap-[3px] rounded-full border border-line-strong bg-surface-3 opacity-0 shadow-sm transition-opacity",
+          "pointer-events-none absolute left-1/2 top-1/2 flex h-8 w-1 -translate-x-1/2 -translate-y-1/2 flex-col items-center justify-center gap-1 rounded-full bg-line-strong opacity-0 transition-opacity",
           "group-hover:opacity-100 group-focus-visible:opacity-100",
-          dragging && "border-cheese/50 opacity-100",
+          dragging && "bg-cheese opacity-100",
         )}
-      >
-        <span className="size-[2px] rounded-full bg-cream-faint" />
-        <span className="size-[2px] rounded-full bg-cream-faint" />
-        <span className="size-[2px] rounded-full bg-cream-faint" />
-      </span>
+      />
     </div>
   );
 }

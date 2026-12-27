@@ -4,7 +4,7 @@ import {
   FORGE_FML_PRESETS,
   normalizeForgeFml,
 } from "@shared/protocol/forge";
-import { ChevronDown, Fingerprint, Puzzle, Router } from "lucide-react";
+import { ChevronDown } from "lucide-react";
 import type { ReactNode } from "react";
 import { Button } from "@/renderer/components/ui/actions/Button";
 import { describedBy, Field } from "@/renderer/components/ui/forms/Field";
@@ -23,7 +23,6 @@ function CollapsibleSection({
   id,
   open,
   onToggle,
-  icon,
   title,
   summary,
   children,
@@ -31,31 +30,22 @@ function CollapsibleSection({
   id: string;
   open: boolean;
   onToggle: () => void;
-  icon: ReactNode;
   title: string;
   summary: string;
   children: ReactNode;
 }) {
   return (
-    <div
-      className={cn(
-        "overflow-hidden rounded-xl border transition-colors",
-        open ? "border-line-strong/70 bg-surface-2/50" : "border-line/80 bg-surface-2/30",
-      )}
-    >
+    <div className={cn("transition-colors", open && "bg-surface-2")}>
       <button
         type="button"
         aria-expanded={open}
         aria-controls={`${id}-content`}
         onClick={onToggle}
-        className="flex w-full items-center gap-2.5 px-3.5 py-2.5 text-left outline-none transition-colors hover:bg-white/[0.03] focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-cheese/50"
+        className="flex w-full items-center gap-2.5 px-3 py-2.5 text-left outline-none transition-colors hover:bg-white/[0.04] focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-cheese/50"
       >
-        <span className="shrink-0 text-cream-faint" aria-hidden="true">
-          {icon}
-        </span>
-        <span className="shrink-0 text-[12.5px] font-medium text-cream">{title}</span>
+        <span className="shrink-0 text-label font-medium text-cream">{title}</span>
         {!open ? (
-          <span className="ml-auto min-w-0 truncate pl-3 font-mono text-[11px] text-cream-faint">
+          <span className="ml-auto min-w-0 truncate pl-3 font-mono text-caption text-cream-faint">
             {summary}
           </span>
         ) : (
@@ -63,17 +53,13 @@ function CollapsibleSection({
         )}
         <ChevronDown
           className={cn(
-            "size-4 shrink-0 text-cream-faint transition-transform duration-200",
+            "size-4 shrink-0 text-cream-faint transition-transform duration-150",
             open && "rotate-180",
           )}
           aria-hidden="true"
         />
       </button>
-      <div
-        id={`${id}-content`}
-        hidden={!open}
-        className="border-t border-line/70 px-3.5 pb-3.5 pt-3"
-      >
+      <div id={`${id}-content`} hidden={!open} className="border-t border-line px-3 pb-3.5 pt-3">
         {children}
       </div>
     </div>
@@ -104,12 +90,11 @@ export function ConnectionAdvancedSections({
   update,
 }: ConnectionAdvancedSectionsProps) {
   return (
-    <div className="space-y-1.5">
+    <div className="divide-y divide-line overflow-hidden rounded-md border border-line">
       <CollapsibleSection
         id="listen-settings"
         open={listenOpen}
         onToggle={onListenToggle}
-        icon={<Router className="size-3.5" aria-hidden="true" />}
         title="Listen settings"
         summary={listenSummary(settings)}
       >
@@ -147,7 +132,7 @@ export function ConnectionAdvancedSections({
             />
           </Field>
         </div>
-        <p className="mt-2.5 text-[11.5px] leading-relaxed text-cream-faint">
+        <p className="mt-2.5 font-minecraft text-label leading-relaxed text-cream-faint">
           Point your Minecraft client at this address once the proxy is listening.
         </p>
       </CollapsibleSection>
@@ -156,7 +141,6 @@ export function ConnectionAdvancedSections({
         id="spoof-settings"
         open={spoofOpen}
         onToggle={onSpoofToggle}
-        icon={<Fingerprint className="size-3.5" aria-hidden="true" />}
         title="Spoof settings"
         summary={spoofSummary(settings)}
       >
@@ -188,11 +172,11 @@ export function ConnectionAdvancedSections({
               spellCheck={false}
               aria-invalid={errors.spoofUuid ? true : undefined}
               aria-describedby={describedBy(INPUT_IDS.spoofUuid, errors.spoofUuid)}
-              className="font-mono text-[12px]"
+              className="font-mono text-label"
             />
           </Field>
         </div>
-        <p className="mt-2.5 text-[11.5px] leading-relaxed text-cream-faint">
+        <p className="mt-2.5 font-minecraft text-label leading-relaxed text-cream-faint">
           Both fields are optional. Leave them blank to announce the target host and the selected
           account's UUID to the server. A spoofed host changes the handshake address; it cannot
           change your real network address.
@@ -203,7 +187,6 @@ export function ConnectionAdvancedSections({
         id="forge-fml-settings"
         open={forgeFmlOpen}
         onToggle={onForgeFmlToggle}
-        icon={<Puzzle className="size-3.5" aria-hidden="true" />}
         title="Forge FML"
         summary={forgeFmlSummary(settings)}
       >
@@ -230,9 +213,7 @@ export function ConnectionAdvancedSections({
           />
         </Field>
         <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
-          <span className="font-mono text-[10px] uppercase tracking-[0.14em] text-cream-faint">
-            Presets
-          </span>
+          <span className="text-caption text-cream-faint">Presets</span>
           {FORGE_FML_PRESETS.map((preset) => {
             const active = normalizeForgeFml(settings.forgeFml) === preset.value;
             return (
@@ -245,9 +226,8 @@ export function ConnectionAdvancedSections({
                 aria-pressed={active}
                 title={`Forge ${preset.era} · ${describeForgeFmlSuffix(preset.value)}`}
                 className={cn(
-                  "font-mono text-[11px]",
-                  active &&
-                    "border-cheese/45 bg-cheese/10 text-cheese hover:border-cheese/60 hover:bg-cheese/15",
+                  "font-mono",
+                  active && "border-cheese/50 bg-cheese/10 text-cheese-soft hover:bg-cheese/15",
                 )}
               >
                 {preset.value}
@@ -265,7 +245,7 @@ export function ConnectionAdvancedSections({
             </Button>
           ) : null}
         </div>
-        <p className="mt-2 text-[11.5px] leading-relaxed text-cream-faint">
+        <p className="mt-2 font-minecraft text-label leading-relaxed text-cream-faint">
           Common markers: FML (Forge 1.7–1.12.2), FML2 (1.13–1.17.x), FML3 (1.18–1.20.1), and FORGE
           (1.20.4+). On 26.4+, FORGE becomes the <code className="font-mono">FORGE=0</code>{" "}
           connection property. Type any custom marker if your server expects a different one.

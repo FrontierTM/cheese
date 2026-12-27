@@ -3,6 +3,7 @@ import { CircleAlert, Download, FolderOpen } from "lucide-react";
 import { useRef, useState } from "react";
 import { Button } from "@/renderer/components/ui/actions/Button";
 import { Input } from "@/renderer/components/ui/forms/Input";
+import { Label } from "@/renderer/components/ui/forms/Label";
 import { Modal } from "@/renderer/components/ui/overlays/Modal";
 import { ModalHeader } from "@/renderer/components/ui/overlays/ModalHeader";
 import {
@@ -103,9 +104,8 @@ export function ExportLocationDialog({
       layer="top"
       className="max-w-[540px]"
     >
-      <div className="relative overflow-hidden">
+      <div>
         <ModalHeader
-          eyebrow="Export location"
           title={title}
           titleId="export-location-title"
           description={description}
@@ -118,12 +118,7 @@ export function ExportLocationDialog({
         <div className="flex flex-col gap-3.5 px-5 pb-5 pt-4 sm:px-6 sm:pb-6">
           <div className="flex min-w-0 flex-col gap-1.5">
             <div className="flex items-center justify-between gap-2">
-              <label
-                htmlFor="export-location-folder"
-                className="text-[12px] font-medium leading-none text-cream-dim"
-              >
-                Save to folder
-              </label>
+              <Label htmlFor="export-location-folder">Save to folder</Label>
               {hasCustomDirectory ? (
                 <button
                   type="button"
@@ -133,7 +128,7 @@ export function ExportLocationDialog({
                     setError(null);
                     folderRef.current?.focus();
                   }}
-                  className="rounded-sm text-[11px] font-medium text-cheese-soft outline-none hover:text-cream focus-visible:ring-2 focus-visible:ring-cheese/50 disabled:pointer-events-none disabled:opacity-50"
+                  className="rounded text-caption font-medium text-cheese-soft outline-none hover:text-cheese-bright focus-visible:ring-2 focus-visible:ring-cheese/50 disabled:pointer-events-none disabled:opacity-50"
                 >
                   Use default (Downloads/Cheese)
                 </button>
@@ -163,7 +158,7 @@ export function ExportLocationDialog({
                     void handleConfirm();
                   }
                 }}
-                className="h-9 font-mono text-[12px]"
+                className="h-9 font-mono text-label"
               />
               <Button
                 variant="outline"
@@ -181,24 +176,22 @@ export function ExportLocationDialog({
 
             <p
               id="export-location-folder-hint"
-              className="text-[11.5px] leading-snug text-cream-faint"
+              className="font-minecraft text-label leading-snug text-cream-faint"
             >
               Leave blank to use <span className="font-mono">Downloads/Cheese</span>, or choose any
               folder. Cheese creates the folder if it doesn&apos;t exist.
             </p>
           </div>
 
-          <div className="rounded-lg border border-line/80 bg-surface-2/40 px-3.5 py-2.5">
-            <p className="text-[10px] font-medium uppercase tracking-[0.14em] text-cream-faint">
-              File
-            </p>
+          <div className="rounded-md border border-line bg-surface-2 px-3.5 py-2.5">
+            <p className="text-caption font-medium text-cream-faint">File</p>
             <p
               title={filename}
-              className="mt-1 truncate font-mono text-[12px] leading-snug text-cream"
+              className="mt-1 truncate font-mono text-label leading-snug text-cream"
             >
               {filename}
             </p>
-            <p className="mt-1 text-[11px] leading-snug text-cream-faint">
+            <p className="mt-1 font-minecraft text-label leading-snug text-cream-faint">
               If that file already exists, Cheese adds <span className="font-mono">-2</span>,{" "}
               <span className="font-mono">-3</span>, and so on instead of overwriting it.
             </p>
@@ -208,7 +201,7 @@ export function ExportLocationDialog({
             <p
               id="export-location-error"
               role="alert"
-              className="flex items-start gap-1.5 text-[11.5px] leading-snug text-rose-300"
+              className="flex items-start gap-1.5 text-caption leading-snug text-rose-300"
             >
               <CircleAlert className="mt-px size-3.5 shrink-0" aria-hidden="true" />
               <span className="min-w-0 break-words">{error}</span>
@@ -216,7 +209,7 @@ export function ExportLocationDialog({
           ) : null}
         </div>
 
-        <div className="flex items-center justify-end gap-2 border-t border-line/70 bg-surface-2/30 px-5 py-3.5 sm:px-6">
+        <div className="flex items-center justify-end gap-2 border-t border-line px-5 py-3.5 sm:px-6">
           <Button variant="outline" size="sm" onClick={requestClose} disabled={busy}>
             Cancel
           </Button>

@@ -65,7 +65,7 @@ export function CodecFieldHeader({
       {named ? (
         <div className="flex min-w-[130px] flex-1 basis-[150px] items-center gap-1.5">
           {badge ? (
-            <span className="shrink-0 font-mono text-[10px] tabular-nums text-cream-faint">
+            <span className="shrink-0 font-mono text-micro tabular-nums text-cream-faint">
               {badge}
             </span>
           ) : null}
@@ -74,13 +74,11 @@ export function CodecFieldHeader({
             value={field.name}
             onValueChange={(name) => onChange({ ...field, name })}
             placeholder="Field name"
-            className="h-8 font-mono text-[12px]"
+            className="h-8 font-mono text-label"
           />
         </div>
       ) : (
-        <span className="min-w-0 flex-1 truncate text-[10px] font-medium uppercase tracking-[0.14em] text-cream-faint">
-          {roleLabel}
-        </span>
+        <span className="min-w-0 flex-1 truncate text-caption text-cream-faint">{roleLabel}</span>
       )}
 
       <Select
@@ -89,7 +87,7 @@ export function CodecFieldHeader({
         options={typeOptions}
         onChange={handleTypeChange}
         aria-label={`${fieldLabel} field type`}
-        className="h-8 w-[148px] font-mono text-[12px]"
+        className="h-8 w-[148px] font-mono text-label"
         menuClassName="font-mono"
         searchable={typeOptions.length > 8}
         searchPlaceholder="Search field types…"
@@ -103,7 +101,7 @@ export function CodecFieldHeader({
           onChange={(endian) => onChange({ ...field, endian })}
           aria-label={`${fieldLabel} byte order`}
           title="Byte order"
-          className="h-8 w-[124px] text-[12px]"
+          className="h-8 w-[124px] text-label"
           searchable={false}
         />
       ) : null}

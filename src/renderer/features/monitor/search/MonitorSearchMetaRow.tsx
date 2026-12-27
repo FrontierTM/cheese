@@ -61,10 +61,10 @@ export function MonitorSearchMetaRow() {
             key={`${chip.start}-${chip.end}`}
             title={chip.label}
             className={cn(
-              "inline-flex h-6 max-w-[250px] items-center gap-1 rounded-[5px] border pl-2 pr-1 font-mono text-[10.5px]",
+              "inline-flex h-6 max-w-[250px] items-center gap-1 rounded border pl-2 pr-1 font-mono text-micro",
               chip.filter
-                ? "border-cheese/25 bg-cheese/[0.08] text-cheese-soft"
-                : "border-line bg-ink/60 text-cream-dim",
+                ? "border-cheese/50 bg-cheese/[0.08] text-cheese-soft"
+                : "border-line bg-ink text-cream-dim",
             )}
           >
             <span className="min-w-0 truncate">{chip.label}</span>
@@ -72,7 +72,7 @@ export function MonitorSearchMetaRow() {
               type="button"
               aria-label={`Remove ${chip.label}`}
               onClick={() => removeChip(chip.start, chip.end)}
-              className="inline-flex size-4 shrink-0 items-center justify-center rounded-[3px] text-cream-faint transition-colors hover:bg-white/[0.08] hover:text-cream focus-visible:ring-2 focus-visible:ring-cheese/50"
+              className="inline-flex size-4 shrink-0 items-center justify-center rounded text-cream-faint transition-colors hover:bg-white/[0.08] hover:text-cream focus-visible:ring-2 focus-visible:ring-cheese/50"
             >
               <X className="size-3" aria-hidden="true" />
             </button>
@@ -82,7 +82,7 @@ export function MonitorSearchMetaRow() {
           <span
             role={diagnostic.kind === "error" ? "alert" : "status"}
             className={cn(
-              "inline-flex min-w-0 items-center gap-1.5 text-[11px] leading-snug",
+              "inline-flex min-w-0 items-center gap-1.5 text-caption leading-snug",
               diagnostic.kind === "error" ? "text-rose-300" : "text-amber-200/90",
             )}
           >
@@ -95,7 +95,7 @@ export function MonitorSearchMetaRow() {
           </span>
         ) : null}
         {chips.length === 0 && !diagnostic && searching ? (
-          <span className="inline-flex items-center gap-1.5 text-[11px] text-cream-faint">
+          <span className="inline-flex items-center gap-1.5 text-caption text-cream-faint">
             <Spinner className="size-3.5 text-cheese-soft" />
             Searching payloads…
           </span>
@@ -104,13 +104,16 @@ export function MonitorSearchMetaRow() {
 
       <div className="ml-auto flex shrink-0 items-center gap-1.5">
         {searching && (chips.length > 0 || diagnostic) ? (
-          <span className="inline-flex items-center gap-1.5 text-[11px] text-cream-faint">
+          <span className="inline-flex items-center gap-1.5 text-caption text-cream-faint">
             <Spinner className="size-3.5 text-cheese-soft" />
             Searching payloads…
           </span>
         ) : null}
         {searchError ? (
-          <span role="alert" className="inline-flex items-center gap-1.5 text-[11px] text-rose-300">
+          <span
+            role="alert"
+            className="inline-flex items-center gap-1.5 text-caption text-rose-300"
+          >
             <CircleAlert className="size-3.5 shrink-0" aria-hidden="true" />
             {searchError}
           </span>
@@ -122,7 +125,7 @@ export function MonitorSearchMetaRow() {
               setMonitorFilters({ query: "" });
               requestAnimationFrame(() => document.getElementById("packet-search")?.focus());
             }}
-            className="inline-flex h-7 items-center rounded-md px-2 text-[11.5px] font-medium text-cream-faint outline-none transition-colors hover:bg-white/[0.05] hover:text-cream focus-visible:ring-2 focus-visible:ring-cheese/50"
+            className="inline-flex h-7 items-center rounded-md px-2 text-caption font-medium text-cream-faint outline-none transition-colors hover:bg-white/[0.05] hover:text-cream focus-visible:ring-2 focus-visible:ring-cheese/50"
           >
             Clear all
           </button>
@@ -139,7 +142,7 @@ export function MonitorSearchMetaRow() {
             if (!showSave) return;
             seedFilterDraft(query);
           }}
-          className="inline-flex h-7 items-center gap-1.5 rounded-md border border-line bg-surface-2 px-2 text-[11.5px] font-medium text-cream-dim outline-none transition-colors hover:border-line-strong hover:text-cream focus-visible:ring-2 focus-visible:ring-cheese/50 disabled:pointer-events-none disabled:opacity-40"
+          className="inline-flex h-7 items-center gap-1.5 rounded-md border border-line bg-surface-2 px-2 text-caption font-medium text-cream-dim outline-none transition-colors hover:border-line-strong hover:text-cream focus-visible:ring-2 focus-visible:ring-cheese/50 disabled:pointer-events-none disabled:opacity-40"
         >
           <BookmarkPlus className="size-3.5" aria-hidden="true" />
           Save as filter

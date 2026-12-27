@@ -58,7 +58,7 @@ export function FilterBasicsSection({
         <div className="flex flex-col gap-1.5">
           <div className="flex items-center justify-between gap-2">
             <Label htmlFor="filter-name">Name</Label>
-            <span className="font-mono text-[10px] tabular-nums text-cream-faint">
+            <span className="font-mono text-micro tabular-nums text-cream-faint">
               {draft.name.length}/{MAX_FILTER_NAME}
             </span>
           </div>
@@ -74,7 +74,7 @@ export function FilterBasicsSection({
             aria-invalid={nameError ? true : undefined}
             aria-describedby={nameError ? "filter-name-error" : undefined}
             onValueChange={(name) => onIdentityChange({ name }, "name")}
-            className="h-9 px-2.5 text-[13px]"
+            className="h-9 px-2.5 text-body"
           />
           {nameError ? <FieldError id="filter-name-error" message={nameError} /> : null}
         </div>
@@ -84,7 +84,7 @@ export function FilterBasicsSection({
             <Label htmlFor="filter-description" optional>
               Description
             </Label>
-            <span className="font-mono text-[10px] tabular-nums text-cream-faint">
+            <span className="font-mono text-micro tabular-nums text-cream-faint">
               {draft.description.length}/{MAX_FILTER_DESCRIPTION}
             </span>
           </div>
@@ -99,7 +99,7 @@ export function FilterBasicsSection({
             aria-invalid={descriptionError ? true : undefined}
             aria-describedby={descriptionError ? "filter-description-error" : undefined}
             onValueChange={(description) => onIdentityChange({ description }, "description")}
-            className="h-9 px-2.5 text-[12.5px]"
+            className="h-9 px-2.5 text-label"
           />
           {descriptionError ? (
             <FieldError id="filter-description-error" message={descriptionError} />
@@ -111,11 +111,11 @@ export function FilterBasicsSection({
         <div className="flex items-center justify-between gap-2">
           <span
             id="filter-color-label"
-            className="text-[12px] font-medium leading-none text-cream-dim"
+            className="text-label font-medium leading-none text-cream-dim"
           >
             Color
           </span>
-          <span className="text-[11px] text-cream-faint">{colorMeta.label}</span>
+          <span className="text-caption text-cream-faint">{colorMeta.label}</span>
         </div>
         <fieldset
           aria-labelledby="filter-color-label"
@@ -166,16 +166,16 @@ export function FilterActionsSection({
   onPatchActions,
 }: FilterActionsSectionProps) {
   return (
-    <div className="flex flex-col gap-3 border-t border-line/70 pt-3.5">
+    <div className="flex flex-col gap-3 border-t border-line pt-3.5">
       <h4 className={SECTION_TITLE}>Actions</h4>
 
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
-          <p className="flex items-center gap-1.5 text-[12px] font-medium text-cream">
+          <p className="flex items-center gap-1.5 text-label font-medium text-cream">
             <Sparkles className="size-3.5 shrink-0 text-cream-faint" aria-hidden="true" />
             Highlight matches in Monitor
           </p>
-          <p className="mt-1 text-[11px] leading-snug text-cream-faint">
+          <p className="mt-1 font-minecraft text-label leading-snug text-cream-faint">
             Tints matching rows with this filter&apos;s color — currently {colorLabel.toLowerCase()}
             .
           </p>
@@ -199,7 +199,7 @@ export function FilterActionsSection({
           options={ALERT_OPTIONS}
           onChange={(alert) => onPatchActions({ alert })}
         />
-        <p className="text-[11px] leading-snug text-cream-faint">
+        <p className="font-minecraft text-label leading-snug text-cream-faint">
           Fires when new packets match while listening. Desktop notifications are opt-in and
           rate-limited.
         </p>
@@ -217,13 +217,13 @@ export function FilterActionsSection({
           options={CAPTURE_OPTIONS}
           onChange={(capture) => onPatchActions({ capture })}
         />
-        <p className="text-[11px] leading-snug text-cream-faint">
+        <p className="font-minecraft text-label leading-snug text-cream-faint">
           Excluded packets never reach the capture buffer; only metadata-only queries can be
           exclusions.
         </p>
 
         {actions.capture === "ignore" ? (
-          <div className="flex items-start gap-2 rounded-md border border-amber-400/30 bg-amber-400/[0.07] px-2.5 py-2 text-[11px] leading-snug text-amber-100/90">
+          <div className="flex items-start gap-2 rounded-md border border-amber-400/30 bg-amber-400/[0.07] px-2.5 py-2 text-caption leading-snug text-amber-100/90">
             <TriangleAlert className="mt-px size-3.5 shrink-0 text-amber-300" aria-hidden="true" />
             <span className="min-w-0">
               Matching packets are skipped before capture — they won&apos;t appear in Monitor,
@@ -233,7 +233,7 @@ export function FilterActionsSection({
         ) : null}
 
         {actions.capture === "ignore" && queryState.trimmed && queryState.parsed.requiresContent ? (
-          <p className="flex items-start gap-1.5 text-[11.5px] leading-snug text-rose-300">
+          <p className="flex items-start gap-1.5 text-caption leading-snug text-rose-300">
             <CircleAlert className="mt-px size-3.5 shrink-0" aria-hidden="true" />
             <span className="min-w-0">
               This query scans packet content. Capture exclusions need a metadata-only query
@@ -245,7 +245,7 @@ export function FilterActionsSection({
         {actionsError ? <FieldError id="filter-actions-error" message={actionsError} /> : null}
       </div>
 
-      <p className="text-[11px] leading-snug text-cream-faint">
+      <p className="font-minecraft text-label leading-snug text-cream-faint">
         Rules never block or modify network traffic.
       </p>
     </div>

@@ -12,6 +12,7 @@
     "start": "bun run prepare:protocols && bun run hutch -- electrobun prepare && bun run hutch -- pm exec -- vite build && bun run hutch -- electrobun dev",
     "dev": "bun run prepare:protocols && bun run hutch -- electrobun prepare && bun run hutch -- pm exec -- vite build && bun run hutch -- electrobun dev --watch",
     "dev:hmr": "bun run hutch -- pm exec -- concurrently \"bun run hutch -- run hmr\" \"bun run hutch -- run start\"",
+    "preview:web": "vite --config scripts/preview/vite.preview.config.ts",
     "hmr": "bun run hutch -- electrobun prepare && bun run hutch -- pm exec -- vite --port 5173",
     "build": "bun run prepare:protocols && bun run hutch -- electrobun prepare && bun run hutch -- pm exec -- vite build && bun run hutch -- electrobun build --env=stable",
     "build:canary": "bun run prepare:protocols && bun run hutch -- electrobun prepare && bun run hutch -- pm exec -- vite build && bun run hutch -- electrobun build --env=canary",

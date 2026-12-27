@@ -4,7 +4,7 @@ import { cn } from "@/renderer/lib/ui/cn";
 import type { EditorMode } from "./filterDraft";
 
 const TAB_BASE =
-  "inline-flex h-7 shrink-0 items-center gap-1.5 rounded-md px-2.5 text-[12px] font-medium outline-none transition-colors focus-visible:ring-2 focus-visible:ring-cheese/50";
+  "inline-flex h-7 shrink-0 items-center gap-1.5 rounded-md px-2.5 text-label font-medium outline-none transition-colors focus-visible:ring-2 focus-visible:ring-cheese/50";
 
 interface FilterEditorQueryTabsProps {
   mode: EditorMode;
@@ -26,7 +26,7 @@ export function FilterEditorQueryTabs({
     <div
       role="tablist"
       aria-label="Query editor mode"
-      className="inline-flex items-center gap-0.5 rounded-lg border border-line/80 bg-ink/40 p-0.5"
+      className="inline-flex items-center gap-0.5 rounded-lg border border-line bg-ink p-0.5"
     >
       <button
         ref={builderTabRef}
@@ -40,9 +40,7 @@ export function FilterEditorQueryTabs({
         onKeyDown={(event) => onTabKeyDown(event, "builder")}
         className={cn(
           TAB_BASE,
-          mode === "builder"
-            ? "bg-surface-4 text-cream shadow-[inset_0_1px_0_rgba(255,255,255,0.06)]"
-            : "text-cream-dim hover:text-cream",
+          mode === "builder" ? "bg-surface-4 text-cream " : "text-cream-dim hover:text-cream",
         )}
       >
         <ListFilter
@@ -63,15 +61,13 @@ export function FilterEditorQueryTabs({
         onKeyDown={(event) => onTabKeyDown(event, "query")}
         className={cn(
           TAB_BASE,
-          mode === "query"
-            ? "bg-surface-4 text-cream shadow-[inset_0_1px_0_rgba(255,255,255,0.06)]"
-            : "text-cream-dim hover:text-cream",
+          mode === "query" ? "bg-surface-4 text-cream " : "text-cream-dim hover:text-cream",
         )}
       >
         <span
           aria-hidden="true"
           className={cn(
-            "font-mono text-[11px] font-semibold",
+            "font-mono text-caption font-semibold",
             mode === "query" ? "text-cheese-soft" : "text-cream-faint",
           )}
         >

@@ -1,7 +1,7 @@
 import { Minus, X } from "lucide-react";
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { useDebounceCallback, useEventListener } from "usehooks-ts";
-import { CheeseMark } from "@/branding";
+import { CheeseMark, CheeseWordmark } from "@/branding";
 import { request } from "@/renderer/lib/platform/rpc";
 import {
   getTitleBarOverlayState,
@@ -86,24 +86,18 @@ export function TitleBar() {
   return (
     <header
       className={cn(
-        "app-titlebar electrobun-webkit-app-region-drag relative z-[90] flex h-10 shrink-0 items-center justify-between",
-        "border-b border-line/70 bg-ink/85 pl-2.5 text-cream backdrop-blur-xl select-none",
+        "app-titlebar electrobun-webkit-app-region-drag relative z-[90] flex h-9 shrink-0 items-center justify-between",
+        "border-b border-line bg-ink pl-3 text-cream select-none",
       )}
     >
-      <div className="flex min-w-0 items-center gap-2">
-        <span className="inline-flex size-6 shrink-0 items-center justify-center rounded-lg border border-white/[0.06] bg-surface-2/80">
-          <CheeseMark size={15} title="Cheese" />
-        </span>
-        <span className="text-[12.5px] font-semibold leading-none tracking-[-0.01em] text-cream">
-          Cheese
-        </span>
-        <span className="mx-0.5 h-3.5 w-px shrink-0 bg-line-strong/80" aria-hidden="true" />
-        <span className="hidden truncate font-mono text-[10px] font-medium uppercase tracking-[0.16em] text-cream-faint sm:inline">
-          {stage}
-        </span>
+      <div className="flex min-w-0 items-center gap-2.5">
+        <CheeseMark size={15} title="Cheese" />
+        <CheeseWordmark height={17} title="Cheese" />
+        <span className="h-3.5 w-px shrink-0 bg-line" aria-hidden="true" />
+        <span className="hidden truncate text-caption text-cream-faint sm:inline">{stage}</span>
         {bootStatus === "ready" && proxyStatus === "listening" ? (
-          <span className="hidden items-center gap-1.5 rounded-full border border-mint/25 bg-mint/[0.07] px-2 py-0.5 font-mono text-[9.5px] font-medium uppercase tracking-[0.12em] text-mint/90 sm:inline-flex">
-            <span className="size-1.5 rounded-full bg-mint shadow-[0_0_8px_rgba(58,217,165,0.7)]" />
+          <span className="hidden items-center gap-1.5 text-caption text-mint sm:inline-flex">
+            <span className="size-1.5 rounded-full bg-mint" aria-hidden="true" />
             Live
           </span>
         ) : null}
@@ -145,7 +139,7 @@ export function TitleBar() {
           onClick={() => void control("close")}
           className={cn(
             TITLEBAR_BUTTON,
-            "hover:bg-[#e5484d] hover:text-white focus-visible:ring-white/70",
+            "hover:bg-[#d83b3b] hover:text-white focus-visible:ring-white/70",
           )}
         >
           <X className="size-4" strokeWidth={1.8} aria-hidden="true" />
@@ -166,7 +160,7 @@ function MaximizeGlyph({ maximized }: { maximized: boolean }) {
           width="7.75"
           height="7.75"
           rx="1"
-          fill="#101317"
+          fill="#111316"
           stroke="currentColor"
         />
       </svg>

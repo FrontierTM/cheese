@@ -1,7 +1,6 @@
-import { Archive, FolderOpen, Upload } from "lucide-react";
+import { FolderOpen, Upload } from "lucide-react";
 import { Button } from "@/renderer/components/ui/actions/Button";
 import { Card } from "@/renderer/components/ui/layout/Card";
-import { IconTile } from "@/renderer/components/ui/layout/IconTile";
 import { formatCount } from "@/renderer/lib/text/format";
 import { useAppStore } from "@/renderer/store/appStore";
 
@@ -18,22 +17,18 @@ export function CapturesCard() {
   const hasPackets = packets.length > 0;
 
   return (
-    <Card className="px-4 py-3 sm:px-5">
+    <Card className="px-4 py-3.5 sm:px-5">
       <div className="flex flex-wrap items-center gap-x-3.5 gap-y-2.5">
-        <IconTile icon={Archive} tone="neutral" size="sm" />
-
         <div className="min-w-0 flex-1 basis-[260px]">
-          <div className="flex flex-wrap items-center gap-2">
-            <h2 className="text-[13.5px] font-semibold leading-tight tracking-[-0.01em] text-cream">
-              Captures
-            </h2>
-            <span className="rounded-full border border-line bg-surface-2/60 px-2 py-0.5 font-mono text-[10px] tabular-nums leading-none text-cream-dim">
+          <div className="flex flex-wrap items-baseline gap-x-2.5 gap-y-1">
+            <h2 className="text-title font-semibold text-cream">Captures</h2>
+            <span className="font-mono text-caption tabular-nums text-cream-faint">
               {hasPackets
                 ? `${formatCount(packets.length)} ${packets.length === 1 ? "packet" : "packets"} · ${sessionCount} ${sessionCount === 1 ? "session" : "sessions"} in memory`
                 : "No capture in memory"}
             </span>
           </div>
-          <p className="mt-1 text-[11.5px] leading-snug text-cream-faint">
+          <p className="mt-1 font-minecraft text-body leading-snug text-cream-faint">
             Import a saved Cheese <span className="font-mono text-cream-dim">.cheese</span> capture
             or ReplayMod <span className="font-mono text-cream-dim">.mcpr</span> replay to inspect
             it in the workbench.

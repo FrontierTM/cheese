@@ -1,0 +1,538 @@
+import { join } from "node:path";
+import type { CodecCatalogEntry } from "@shared/codecs";
+import type { CaptureExportResult, CaptureImportResult } from "@shared/contracts/captureFiles";
+import type { ExportTextFileResult } from "@shared/contracts/exports";
+import {
+  type Account,
+  type ActionResult,
+  type AppError,
+  type AppPreferences,
+  type Bootstrap,
+  type ConnectionSettings,
+  type PacketSummary,
+  type ProxyState,
+  type TransferDecision,
+  DEFAULT_WIKI_URL as WIKI_URL,
+} from "@shared/contracts/models";
+import type { BunMessages } from "@shared/contracts/rpc";
+import type { LogStatus } from "@shared/settings/logging";
+import {
+  AccountService,
+  type MicrosoftAuthFactory,
+  type MicrosoftAuthUpdate,
+} from "@/main/accounts/AccountService";
+import { fail, ok } from "@/main/actionResult";
+import { AccountActionsService } from "@/main/app/accounts/AccountActionsService";
+import { CaptureTransferService } from "@/main/app/capture/CaptureTransferService";
+import { AppLoggingService } from "@/main/app/logging/AppLoggingService";
+import { PacketActionsService } from "@/main/app/packets/PacketActionsService";
+import { PacketInspectionService } from "@/main/app/packets/PacketInspectionService";
+import { ProxyLifecycleService } from "@/main/app/proxy/ProxyLifecycleService";
+import { AppSettingsService } from "@/main/app/settings/AppSettingsService";
+import { TransferRequestBroker } from "@/main/app/transfer/transferRequests";
+import { PacketStore, type PacketStoreEvent } from "@/main/capture/PacketStore";
+import { CodecManager } from "@/main/codecs/CodecManager";
+import { FilterService } from "@/main/filters/FilterService";
+import { getVersionCatalog } from "@/main/protocol/catalog";
+import type { SessionStartInfo } from "@/main/proxy/ProxyServer";
+import type { SrvResolver } from "@/main/proxy/targetResolver";
+import { createJoinClient, type SessionJoinClient } from "@/main/proxy/upstreamEncryption";
+import { AccountStore } from "@/main/storage/AppStorage";
+
+export type OutboundMessage = {
+  [K in keyof BunMessages]: { type: K; payload: BunMessages[K] };
+}[keyof BunMessages];
+
+export interface AppServiceOptions {
+  dataDir: string;
+  downloadsDir: string;
+  emit: (message: OutboundMessage) => void;
+  now?: () => number;
+  authFactory?: MicrosoftAuthFactory;
+  joinServerFactory?: () => SessionJoinClient;
+  /** DNS SRV resolver, injectable for tests; defaults to node:dns/promises. */
+  resolveSrv?: SrvResolver;
+  /** Best-effort native desktop notification sink (Electrobun's showNotification in the app). */
+  notifyDesktop?: (notification: { title: string; body: string }) => void;
+  /** Poll interval for external `filters.json` edits; 0 disables hot reload. */
+  configWatchIntervalMs?: number;
+}
+
+export class AppService {
+  private readonly accountStore: AccountStore;
+  private readonly accountService: AccountService;
+  private readonly appSettings: AppSettingsService;
+  private readonly logging: AppLoggingService;
+  private readonly packetStore: PacketStore;
+  private readonly packetInspection: PacketInspectionService;
+  private readonly packetActions: PacketActionsService;
+  private readonly filterService: FilterService;
+  private readonly codecs: CodecManager;
+  private readonly catalog = getVersionCatalog();
+  private readonly now: () => number;
+  private readonly joinServerFactory: () => SessionJoinClient;
+  private readonly resolveSrv?: SrvResolver;
+
+  private readonly transferRequests: TransferRequestBroker;
+  private readonly proxyLifecycle: ProxyLifecycleService;
+  private readonly accountActions: AccountActionsService;
+  private readonly captureTransfer: CaptureTransferService;
+  /** Import applies atomically and returns the full snapshot in its RPC response. */
+  private suppressPacketStoreEvents = false;
+
+  constructor(private readonly options: AppServiceOptions) {
+    this.now = options.now ?? (() => Date.now());
+    this.joinServerFactory = options.joinServerFactory ?? (() => createJoinClient());
+    this.resolveSrv = options.resolveSrv;
+    this.transferRequests = new TransferRequestBroker({
+      onRequested: (request) => this.emit("transferRequested", request),
+      onResolved: (requestId, decision) =>
+        this.emit("transferRequestResolved", { requestId, decision }),
+    });
+    this.accountStore = new AccountStore(options.dataDir);
+    this.accountService = new AccountService(
+      this.accountStore,
+      join(options.dataDir, "microsoft-auth"),
+      (update) => this.onMicrosoftAuthUpdate(update),
+      options.authFactory,
+    );
+    this.appSettings = new AppSettingsService({
+      dataDir: options.dataDir,
+      catalog: this.catalog,
+      listAccounts: () => this.accountService.list(),
+    });
+    this.logging = new AppLoggingService({
+      dataDir: options.dataDir,
+      now: this.now,
+      initialLogging: this.appSettings.getPreferences().logging,
+      onLogError: (message, timestamp) => this.emit("logError", { message, timestamp }),
+    });
+    this.packetStore = new PacketStore({
+      onEvent: (event) => this.onPacketStoreEvent(event),
+    });
+    this.packetInspection = new PacketInspectionService(this.packetStore);
+    this.filterService = new FilterService({
+      dataDir: options.dataDir,
+      allowedVersions: this.catalog.versions,
+      packetStore: this.packetStore,
+      now: this.now,
+      emit: (type, payload) => this.emit(type, payload),
+      notifyDesktop: options.notifyDesktop,
+      onPacketStored: (record, summary, detailLevel) =>
+        this.logging.logCapturedPacket(
+          record,
+          summary,
+          detailLevel,
+          this.appSettings.getPreferences().logging.includeDecoded,
+        ),
+      configWatchIntervalMs: options.configWatchIntervalMs,
+    });
+    this.captureTransfer = new CaptureTransferService({
+      packetStore: this.packetStore,
+      downloadsDir: options.downloadsDir,
+      now: this.now,
+      resetCapturePolicyState: () => this.filterService.resetCapturePolicyState(),
+      setSuppressStoreEvents: (suppressed) => {
+        this.suppressPacketStoreEvents = suppressed;
+      },
+    });
+    this.codecs = new CodecManager(options.dataDir, this.now);
+    this.proxyLifecycle = new ProxyLifecycleService({
+      now: this.now,
+      allowedVersions: this.catalog.versions,
+      accountService: this.accountService,
+      transferRequests: this.transferRequests,
+      getPreferences: () => this.appSettings.getPreferences(),
+      saveSettings: (settings) => this.appSettings.saveStartSettings(settings),
+      resolveSrv: this.resolveSrv,
+      joinServerFactory: this.joinServerFactory,
+      capture: (record) => this.filterService.handleCapturedRecord(record),
+      decodeCustomPayload: (input) => this.codecs.decode(input),
+      onSessionStarted: (session) => this.handleSessionStarted(session),
+      onSessionEnded: (sessionId) => this.handleSessionEnded(sessionId),
+      onProxyError: (error) => this.handleProxyError(error),
+      logger: this.logging.logger,
+      emitProxyStateChanged: (proxy) => this.emit("proxyStateChanged", { proxy }),
+    });
+    this.packetActions = new PacketActionsService({
+      packetStore: this.packetStore,
+      pruneEndedSessions: () => this.captureTransfer.pruneEndedSessions(),
+      resetCapturePolicyState: () => this.filterService.resetCapturePolicyState(),
+      resend: (sessionId, state, direction, name, raw) =>
+        this.proxyLifecycle.resend(sessionId, state, direction, name, raw),
+    });
+    this.accountActions = new AccountActionsService({
+      accountService: this.accountService,
+      isListeningOrStarting: () => this.proxyLifecycle.isListeningOrStarting(),
+      getSettings: () => this.appSettings.getSettings(),
+      selectAccount: (accountId) => this.appSettings.selectAccount(accountId),
+    });
+  }
+
+  getSettings(): ConnectionSettings {
+    return this.appSettings.getSettings();
+  }
+
+  getPreferences(): AppPreferences {
+    return this.appSettings.getPreferences();
+  }
+
+  getLogStatus(): LogStatus {
+    return this.logging.getStatus();
+  }
+
+  getProxyState(): ProxyState {
+    return this.proxyLifecycle.getState();
+  }
+
+  getAccounts(): Account[] {
+    return this.accountService.list();
+  }
+
+  getPackets(): PacketSummary[] {
+    return this.packetStore.getSummaries();
+  }
+
+  getBootstrap(): Bootstrap {
+    this.packetStore.flush();
+    const filterConfig = this.filterService.snapshotFilterConfig();
+    return {
+      catalog: this.catalog,
+      accounts: this.getAccounts(),
+      settings: this.getSettings(),
+      preferences: this.getPreferences(),
+      logStatus: this.getLogStatus(),
+      proxy: this.getProxyState(),
+      packets: this.getPackets(),
+      captureGeneration: this.packetStore.currentGeneration,
+      wikiUrl: WIKI_URL,
+      filters: filterConfig.filters,
+      recentSearches: this.filterService.getRecentSearches(),
+      hiddenPacketTypes: filterConfig.hiddenPacketTypes,
+      detailLevels: filterConfig.detailLevels,
+      profiles: filterConfig.profiles,
+      activeProfileId: filterConfig.activeProfileId,
+      codecs: this.codecs.catalog(),
+    };
+  }
+
+  updateSettings(input: unknown): ActionResult<{ settings: ConnectionSettings }> {
+    return this.appSettings.updateSettings(input);
+  }
+
+  async updatePreferences(
+    input: unknown,
+  ): Promise<ActionResult<{ preferences: AppPreferences; logStatus: LogStatus }>> {
+    const result = this.appSettings.updatePreferences(input);
+    if (!result.ok) return { ok: false, error: result.error };
+    const { previous, preferences } = result.data;
+    await this.logging.applyLogSettings(previous.logging, preferences.logging);
+
+    if (previous.transferRedirects !== preferences.transferRedirects) {
+      if (preferences.transferRedirects === "allow") {
+        this.transferRequests.settleAll("allow", "allow");
+      } else if (preferences.transferRedirects === "deny") {
+        this.transferRequests.settleAll("deny", "deny");
+      }
+    }
+
+    return ok({ preferences, logStatus: this.logging.getStatus() });
+  }
+
+  async flushLogs(): Promise<void> {
+    await this.logging.flush();
+  }
+
+  private handleProxyError(error: AppError): void {
+    this.logging.logErrorEvent(error.code, error.title, error.message, error.context);
+    this.emit("errorOccurred", { error });
+  }
+
+  private handleSessionStarted(session: SessionStartInfo): void {
+    const startedAt = this.now();
+    this.captureTransfer.sessionStarted(session, startedAt);
+    this.logging.logSessionStarted(session, startedAt);
+  }
+
+  async startListening(input: unknown): Promise<ActionResult<{ proxy: ProxyState }>> {
+    return this.proxyLifecycle.startListening(input);
+  }
+
+  async stopListening(): Promise<ActionResult<{ proxy: ProxyState }>> {
+    return this.proxyLifecycle.stopListening();
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* Server transfer redirects (1.20.5+)                                 */
+
+  /* ------------------------------------------------------------------ */
+
+  respondTransfer(
+    requestId: unknown,
+    decision: unknown,
+  ): ActionResult<{ decision: TransferDecision; preferences: AppPreferences }> {
+    if (typeof requestId !== "string" || !requestId) {
+      return fail(
+        "invalid_transfer",
+        "Invalid transfer response",
+        "The transfer response is malformed.",
+      );
+    }
+    if (decision !== "allow" && decision !== "always_allow" && decision !== "deny") {
+      return fail(
+        "invalid_transfer",
+        "Invalid transfer response",
+        "Choose allow, always allow, or block.",
+      );
+    }
+    if (!this.transferRequests.has(requestId)) {
+      return fail(
+        "transfer_request_expired",
+        "Transfer request expired",
+        "The server's transfer request is no longer waiting for an answer.",
+      );
+    }
+
+    if (decision === "always_allow") {
+      const saved = this.appSettings.saveTransferRedirectPreference("allow");
+      if (!saved.ok) return { ok: false, error: saved.error };
+    }
+
+    this.transferRequests.settle(requestId, decision === "deny" ? "deny" : "allow", decision);
+    if (decision === "always_allow") {
+      this.transferRequests.settleAll("allow", "always_allow");
+    }
+    return ok({ decision, preferences: this.getPreferences() });
+  }
+
+  private handleSessionEnded(sessionId: number): void {
+    const endedAt = this.now();
+    this.captureTransfer.sessionEnded(sessionId, endedAt);
+    this.logging.logSessionEnded(sessionId, endedAt);
+    this.transferRequests.cancelSession(sessionId);
+  }
+
+  addOfflineAccount(username: unknown) {
+    return this.accountActions.addOfflineAccount(username);
+  }
+
+  async startMicrosoftSignIn() {
+    return this.accountActions.startMicrosoftSignIn();
+  }
+
+  microsoftAuthSave(flowId: unknown) {
+    return this.accountActions.microsoftAuthSave(flowId);
+  }
+
+  async microsoftAuthCancel(flowId: unknown) {
+    return this.accountActions.microsoftAuthCancel(flowId);
+  }
+
+  async deleteAccount(id: unknown) {
+    return this.accountActions.deleteAccount(id);
+  }
+
+  getPacketDetail(id: unknown) {
+    return this.packetInspection.getPacketDetail(id);
+  }
+
+  getPacketPreviews(ids: unknown) {
+    return this.packetInspection.getPacketPreviews(ids);
+  }
+
+  getPacketFullJson(id: unknown) {
+    return this.packetInspection.getPacketFullJson(id);
+  }
+
+  getPacketFullHex(id: unknown) {
+    return this.packetInspection.getPacketFullHex(id);
+  }
+
+  getPacketFieldMap(id: unknown) {
+    return this.packetInspection.getPacketFieldMap(id);
+  }
+
+  getPacketWikiTarget(id: unknown) {
+    return this.packetInspection.getPacketWikiTarget(id);
+  }
+
+  deletePacket(id: unknown): ActionResult<{ deleted: boolean }> {
+    return this.packetActions.deletePacket(id);
+  }
+
+  clearPackets(): ActionResult<{ cleared: number }> {
+    return this.packetActions.clearPackets();
+  }
+
+  async savePacket(
+    id: unknown,
+    directoryInput?: unknown,
+  ): Promise<ActionResult<{ path: string; filename: string; directory: string }>> {
+    return this.captureTransfer.savePacket(id, directoryInput);
+  }
+
+  async exportCapture(input: unknown): Promise<ActionResult<CaptureExportResult>> {
+    return this.captureTransfer.exportCapture(input);
+  }
+
+  async writeExportFile(input: unknown): Promise<ActionResult<ExportTextFileResult>> {
+    return this.captureTransfer.writeExportFile(input);
+  }
+
+  async importCapture(input: unknown): Promise<ActionResult<CaptureImportResult>> {
+    return this.captureTransfer.importCapture(input);
+  }
+
+  resendPacket(id: unknown): ActionResult<{ sessionId: number }> {
+    return this.packetActions.resendPacket(id);
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* Search (metadata + payload content)                                  */
+
+  /* ------------------------------------------------------------------ */
+
+  searchPackets(query: unknown) {
+    return this.packetInspection.searchPackets(query);
+  }
+
+  getPacketMatches(id: unknown, query: unknown) {
+    return this.packetInspection.getPacketMatches(id, query);
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* Custom payload codecs (declarative, sandboxed)                       */
+
+  /* ------------------------------------------------------------------ */
+
+  importCodecs(
+    manifest: unknown,
+    mode: unknown,
+  ): ActionResult<{ codecs: CodecCatalogEntry[]; imported: number; skipped: string[] }> {
+    return this.codecs.importCodecs(manifest, mode);
+  }
+
+  saveCodec(
+    input: unknown,
+    originalId: unknown = null,
+  ): ActionResult<{ codecs: CodecCatalogEntry[]; codec: CodecCatalogEntry }> {
+    return this.codecs.saveCodec(input, originalId);
+  }
+
+  deleteCodec(id: unknown): ActionResult<{ codecs: CodecCatalogEntry[] }> {
+    return this.codecs.deleteCodec(id);
+  }
+
+  setCodecEnabled(id: unknown, enabled: unknown): ActionResult<{ codecs: CodecCatalogEntry[] }> {
+    return this.codecs.setCodecEnabled(id, enabled);
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* Saved filters, profiles, hidden types, detail levels, alerts         */
+
+  /* ------------------------------------------------------------------ */
+
+  createFilter(input: unknown) {
+    return this.filterService.createFilter(input);
+  }
+
+  updateFilter(id: unknown, input: unknown) {
+    return this.filterService.updateFilter(id, input);
+  }
+
+  deleteFilter(id: unknown) {
+    return this.filterService.deleteFilter(id);
+  }
+
+  setFilterEnabled(id: unknown, enabled: unknown) {
+    return this.filterService.setFilterEnabled(id, enabled);
+  }
+
+  importFilters(rules: unknown, mode: unknown) {
+    return this.filterService.importFilters(rules, mode);
+  }
+
+  saveRecentSearches(recents: unknown) {
+    return this.filterService.saveRecentSearches(recents);
+  }
+
+  getPacketTypes(version: unknown) {
+    return this.filterService.getPacketTypes(version);
+  }
+
+  setHiddenPacketTypes(version: unknown, entries: unknown) {
+    return this.filterService.setHiddenPacketTypes(version, entries);
+  }
+
+  applyHiddenPreset(version: unknown, preset: unknown) {
+    return this.filterService.applyHiddenPreset(version, preset);
+  }
+
+  clearHiddenPacketTypes(versions?: unknown) {
+    return this.filterService.clearHiddenPacketTypes(versions);
+  }
+
+  setCaptureDetailLevels(detailLevels: unknown) {
+    return this.filterService.setCaptureDetailLevels(detailLevels);
+  }
+
+  createFilterProfile(profile: unknown) {
+    return this.filterService.createFilterProfile(profile);
+  }
+
+  duplicateFilterProfile(id: unknown) {
+    return this.filterService.duplicateFilterProfile(id);
+  }
+
+  updateFilterProfile(id: unknown, input: unknown) {
+    return this.filterService.updateFilterProfile(id, input);
+  }
+
+  deleteFilterProfile(id: unknown) {
+    return this.filterService.deleteFilterProfile(id);
+  }
+
+  activateFilterProfile(id: unknown) {
+    return this.filterService.activateFilterProfile(id);
+  }
+
+  overwriteFilterProfile(id: unknown) {
+    return this.filterService.overwriteFilterProfile(id);
+  }
+
+  evaluateFilters() {
+    return this.filterService.evaluateFilters();
+  }
+
+  async dispose(): Promise<void> {
+    this.filterService.dispose();
+    await this.stopListening();
+    this.transferRequests.cancelAll();
+    this.packetStore.dispose();
+    await this.logging.close();
+  }
+
+  private onMicrosoftAuthUpdate(update: MicrosoftAuthUpdate): void {
+    this.emit("microsoftAuthUpdated", update);
+  }
+
+  private onPacketStoreEvent(event: PacketStoreEvent): void {
+    if (this.suppressPacketStoreEvents) return;
+    if (event.type === "added") {
+      this.emit("packetsAdded", {
+        generation: event.generation,
+        packets: event.packets,
+      });
+      return;
+    }
+    this.emit("packetsRemoved", {
+      generation: event.generation,
+      ids: event.ids,
+      reason: event.reason,
+    });
+  }
+
+  private emit<K extends keyof BunMessages>(type: K, payload: BunMessages[K]): void {
+    this.options.emit({ type, payload } as OutboundMessage);
+  }
+}

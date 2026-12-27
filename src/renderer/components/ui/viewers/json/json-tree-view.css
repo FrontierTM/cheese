@@ -1,0 +1,150 @@
+.json-tree-view {
+  color: #f6f1e7;
+  font-family: var(--font-mono), ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 12px;
+  line-height: 1.7;
+  cursor: default;
+}
+
+.jt-tree {
+  min-width: max-content;
+  font-family: inherit;
+  font-size: inherit;
+  line-height: inherit;
+}
+
+.jt-node {
+  display: block;
+}
+
+.jt-row {
+  border-radius: 3px;
+  white-space: pre;
+  line-height: 1.7;
+}
+
+.jt-row:hover {
+  background: rgba(255, 255, 255, 0.035);
+}
+
+/* Linked field rows (from Hex byte hover/pin or JSON field hover/pin). */
+.jt-row.is-linked {
+  background: rgba(125, 211, 252, 0.16);
+  box-shadow: inset 2px 0 0 rgba(125, 211, 252, 0.65);
+}
+
+.jt-row.is-linked.is-linked-pinned {
+  background: rgba(125, 211, 252, 0.25);
+  box-shadow:
+    inset 2px 0 0 #7dd3fc,
+    inset 0 0 0 1px rgba(125, 211, 252, 0.22);
+}
+
+.jt-row.is-linked-descendant {
+  background: rgba(125, 211, 252, 0.055);
+}
+
+.jt-children {
+  margin-left: 1.25ch;
+  padding-left: 2.75ch;
+  border-left: 1px solid rgba(34, 42, 51, 0.7);
+}
+
+.jt-triangle,
+.jt-spacer {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.25em;
+  height: 1.7em;
+  vertical-align: top;
+  flex: none;
+}
+
+.jt-spacer {
+  display: inline-block;
+}
+
+.jt-triangle {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--color-cheese-soft, #ffb454);
+  font: inherit;
+  cursor: pointer;
+}
+
+.jt-triangle:hover {
+  color: var(--color-cheese, #ff8a1f);
+}
+
+.jt-meta {
+  margin-left: 0.4em;
+  color: #858179;
+  font-size: 0.65625rem;
+  opacity: 0.7;
+}
+
+.jt-key {
+  color: #ffb454;
+}
+
+.jt-string {
+  color: #8fe3b0;
+}
+
+.jt-number {
+  color: #ff8a1f;
+}
+
+.jt-boolean {
+  color: #ff8a6a;
+}
+
+.jt-null {
+  color: #858179;
+}
+
+.jt-punct {
+  color: #aaa59c;
+}
+
+.jt-match {
+  border-radius: 2px;
+  background: rgba(255, 138, 31, 0.28);
+  color: #f6f1e7;
+  box-decoration-break: clone;
+}
+
+.jt-match.jt-match-current {
+  background: #ff8a1f;
+  color: #1b0e03;
+  font-weight: 600;
+}
+
+.jt-more {
+  display: inline-flex;
+  align-items: center;
+  margin: 0.15em 0 0.15em 1.25em;
+  padding: 0.1em 0.55em;
+  border: 1px solid rgba(255, 180, 84, 0.28);
+  border-radius: 4px;
+  background: rgba(255, 180, 84, 0.08);
+  color: #ffb454;
+  font: inherit;
+  font-size: 11px;
+  line-height: 1.5;
+  cursor: pointer;
+}
+
+.jt-more:hover {
+  border-color: rgba(255, 180, 84, 0.5);
+  background: rgba(255, 180, 84, 0.15);
+  color: var(--color-cheese-bright, #ffa040);
+}
+
+.jt-triangle:focus-visible,
+.jt-more:focus-visible {
+  outline: 2px solid var(--color-cheese, #ff8a1f);
+  outline-offset: 1px;
+}

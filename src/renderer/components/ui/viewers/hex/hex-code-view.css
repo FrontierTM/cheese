@@ -1,0 +1,212 @@
+/* In-repo virtualized hex viewer (HexCodeView). Scoped under .hx-* classes. */
+
+[data-hex-viewer] {
+  padding: 12px 20px 20px;
+  color: var(--color-cream-faint);
+  font-family: var(--font-mono), monospace;
+  font-size: 12px;
+  line-height: 24px;
+  font-variant-ligatures: none;
+}
+
+[data-hex-viewer]:focus-visible {
+  outline: 2px solid var(--color-cheese);
+  outline-offset: -2px;
+}
+
+.hx-message {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 100%;
+  min-height: 100%;
+  padding: 24px;
+  color: var(--color-cream-dim);
+  font-size: 13px;
+  line-height: 1.5;
+  text-align: center;
+}
+
+.hx-message.hx-message-error {
+  color: #fda4af;
+}
+
+.hx-content {
+  position: relative;
+  width: 100%;
+}
+
+.hx-row {
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: flex;
+  align-items: center;
+  width: 100%;
+  min-width: max-content;
+  height: 24px;
+  line-height: 24px;
+  white-space: nowrap;
+}
+
+.hx-offset {
+  flex: none;
+  padding-right: 4px;
+  color: var(--color-cream-faint);
+  opacity: 0.7;
+  user-select: none;
+}
+
+.hx-hex {
+  display: flex;
+  flex: none;
+  align-items: center;
+}
+
+.hx-group {
+  display: flex;
+  flex: none;
+}
+
+.hx-group + .hx-group {
+  margin-left: 10px;
+}
+
+.hx-byte {
+  display: block;
+  flex: none;
+  width: 1.95em;
+  border-radius: 3px;
+  color: var(--color-cheese-soft);
+  text-align: center;
+  transition:
+    background-color 90ms ease,
+    color 90ms ease;
+}
+
+.hx-byte.hx-empty {
+  visibility: hidden;
+}
+
+.hx-ascii {
+  display: flex;
+  flex: none;
+  align-items: center;
+  margin-left: 10px;
+}
+
+.hx-ascii-cell {
+  display: block;
+  flex: none;
+  width: 0.72em;
+  border-radius: 3px;
+  color: #8fe3b0;
+  text-align: center;
+  transition:
+    background-color 90ms ease,
+    color 90ms ease;
+}
+
+.hx-ascii-cell.hx-empty {
+  visibility: hidden;
+}
+
+/* Search matches: any range gets an amber wash, the active range wins. */
+.hx-byte.is-match {
+  background: rgba(255, 138, 31, 0.22);
+  color: #ffe0c2;
+}
+
+.hx-ascii-cell.is-match {
+  background: rgba(255, 138, 31, 0.16);
+  color: #ffe0c2;
+}
+
+/* Linked decoded field bytes (JSON hover/pin or byte hover): cool sky wash. */
+.hx-byte.is-linked {
+  background: rgba(125, 211, 252, 0.18);
+  color: #d7f0ff;
+  box-shadow: inset 0 0 0 1px rgba(125, 211, 252, 0.35);
+}
+
+.hx-byte.is-linked.is-linked-pinned {
+  background: rgba(125, 211, 252, 0.28);
+  box-shadow: inset 0 0 0 1px rgba(125, 211, 252, 0.65);
+}
+
+.hx-ascii-cell.is-linked {
+  background: rgba(125, 211, 252, 0.15);
+  color: #d7f0ff;
+}
+
+.hx-ascii-cell.is-linked.is-linked-pinned {
+  background: rgba(125, 211, 252, 0.26);
+  box-shadow: inset 0 0 0 1px rgba(125, 211, 252, 0.5);
+}
+
+/* Hover: brighten the 4-byte group, fill the hovered byte and linked ASCII cell. */
+.hx-byte[data-hover-peer] {
+  color: var(--color-cheese-bright);
+}
+
+.hx-byte.is-active {
+  background: var(--color-cheese);
+  color: #1b0e03;
+  font-weight: 600;
+}
+
+.hx-byte[data-hovered] {
+  background: var(--color-cheese);
+  color: #1b0e03;
+  font-weight: 600;
+}
+
+.hx-ascii-cell.is-active {
+  background: var(--color-mint);
+  color: #06140f;
+  font-weight: 600;
+}
+
+.hx-ascii-cell[data-hovered] {
+  background: var(--color-mint);
+  color: #06140f;
+  font-weight: 600;
+}
+
+/* Byte path tooltip (portalled to body, positioned near the hovered byte). */
+.hx-tooltip {
+  position: fixed;
+  z-index: 80;
+  max-width: min(360px, calc(100vw - 16px));
+  padding: 8px 10px;
+  border: 1px solid rgba(125, 211, 252, 0.35);
+  border-radius: 7px;
+  background: color-mix(in srgb, var(--color-surface-3) 96%, transparent);
+  box-shadow: var(--shadow-pop);
+  color: var(--color-cream);
+  font-family: var(--font-mono), ui-monospace, monospace;
+  font-size: 11px;
+  line-height: 1.45;
+  pointer-events: none;
+  backdrop-filter: blur(4px);
+}
+
+.hx-tooltip-path {
+  margin: 0;
+  color: #bfe9ff;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.hx-tooltip-meta {
+  margin: 4px 0 0;
+  color: var(--color-cream-dim);
+  font-size: 11px;
+  overflow-wrap: anywhere;
+}
+
+.hx-tooltip-hint {
+  margin: 5px 0 0;
+  color: var(--color-cheese-soft);
+  font-size: 10px;
+}

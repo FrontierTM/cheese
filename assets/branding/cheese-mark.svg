@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-labelledby="cheese-mark-title cheese-mark-desc">
+  <title id="cheese-mark-title">Cheese</title>
+  <desc id="cheese-mark-desc">Flat orange cheese wedge with a rounded 45-degree tip. Three cream holes shrink along the slope, joined by circuit traces with 45-degree bends that start at a square cream input pad.</desc>
+  <path fill="#FF8A1F" d="M19.66 17.66A8 8 0 0 0 6 23.31V52A8 8 0 0 0 14 60H54.76A3 3 0 0 0 56.88 54.88Z"/>
+  <g fill="none" stroke="#FFF4E6" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M13.5 22V30L22 38.5"/>
+    <path d="M22 38.5L30 46.5H35.5L37.5 48.5"/>
+    <path d="M37.5 48.5L43 54H46.6"/>
+  </g>
+  <rect x="10.5" y="19" width="6" height="6" rx="1.5" fill="#FFF4E6"/>
+  <circle cx="22" cy="38.5" r="8" fill="#FFF4E6"/>
+  <circle cx="37.5" cy="48.5" r="5" fill="#FFF4E6"/>
+  <circle cx="46.6" cy="54" r="2.7" fill="#FFF4E6"/>
+</svg>

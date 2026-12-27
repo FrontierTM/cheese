@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="64" height="64" role="img" aria-labelledby="cheese-icon-title cheese-icon-desc">
+  <title id="cheese-icon-title">Cheese app icon</title>
+  <desc id="cheese-icon-desc">Deep ink rounded square with a faint surface rim, holding the flat orange Cheese wedge with its cream circuit traces, input pad and three holes.</desc>
+  <rect width="1024" height="1024" rx="228" fill="#090B0D"/>
+  <rect x="22" y="22" width="980" height="980" rx="206" fill="none" stroke="#11151A" stroke-width="14"/>
+  <g transform="translate(512 512) scale(15) translate(-31.88 -32)">
+    <path fill="#FF8A1F" d="M19.66 17.66A8 8 0 0 0 6 23.31V52A8 8 0 0 0 14 60H54.76A3 3 0 0 0 56.88 54.88Z"/>
+    <g fill="none" stroke="#FFF4E6" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M13.5 22V30L22 38.5"/>
+      <path d="M22 38.5L30 46.5H35.5L37.5 48.5"/>
+      <path d="M37.5 48.5L43 54H46.6"/>
+    </g>
+    <rect x="10.5" y="19" width="6" height="6" rx="1.5" fill="#FFF4E6"/>
+    <circle cx="22" cy="38.5" r="8" fill="#FFF4E6"/>
+    <circle cx="37.5" cy="48.5" r="5" fill="#FFF4E6"/>
+    <circle cx="46.6" cy="54" r="2.7" fill="#FFF4E6"/>
+  </g>
+</svg>

@@ -1,0 +1,46 @@
+{
+  "repository": "https://github.com/PrismarineJS/minecraft-data",
+  "license": "MIT",
+  "common": {
+    "branch": "master",
+    "commit": "0472b895985a7be903a86dfd8ce814c1edb8d8d2",
+    "files": ["data/pc/common/protocolVersions.json", "data/pc/common/features.json"]
+  },
+  "versions": [
+    {
+      "version": "1.21.10",
+      "branch": "pc-1_21_10",
+      "commit": "b6d4e89e72a46122b7ce75608237ee3831b42e6e"
+    },
+    {
+      "version": "26.1.1",
+      "branch": "pc_26_1_1",
+      "commit": "cdf30780ad91783d9e4411b84c20ceb15ed393cd"
+    },
+    {
+      "version": "26.1.2",
+      "branch": "pc_26_1_2",
+      "commit": "e84764112dd8d32afd2988fa3dee00370fea14df"
+    },
+    {
+      "version": "26.2",
+      "branch": "pc_26_2",
+      "commit": "282f19b06c7cc98f055c39787acf93904b9587fa"
+    },
+    {
+      "version": "26.3",
+      "branch": "pc_26_3",
+      "commit": "e4cbec4b17815d6ce8d8ba991dd3b2d9d8f4a57d"
+    },
+    {
+      "version": "26.4",
+      "branch": "pc_26_4",
+      "commit": "0ef6b67ee5347982fdbdcf8dd840fa475859ac0d"
+    },
+    {
+      "version": "26.4.1",
+      "branch": "pc_26_4_1",
+      "commit": "0bc964a9eecd3995990cfe58142e000951f7b492"
+    }
+  ]
+}

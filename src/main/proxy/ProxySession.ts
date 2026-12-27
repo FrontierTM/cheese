@@ -1,0 +1,613 @@
+import type { Socket } from "node:net";
+import type { AppError, PacketDirection, ProtocolState } from "@shared/contracts/models";
+import { proxyGenerated, proxyRewritten } from "@shared/protocol/provenance";
+import {
+  loadVersionData,
+  offlineUuid,
+  type ProtocolClient,
+  protocol,
+  toProtocolState,
+} from "@/main/protocol/catalog";
+import { ProxyChatController } from "@/main/proxy/controllers/ProxyChatController";
+import { ProxyLoginController } from "@/main/proxy/controllers/ProxyLoginController";
+import { ProxyTransferController } from "@/main/proxy/controllers/ProxyTransferController";
+import { ProxyUpstreamLink, type QueuedPacket } from "@/main/proxy/controllers/ProxyUpstreamLink";
+import { createChatSigner } from "@/main/proxy/controllers/proxyChatHelpers";
+import {
+  disconnectPacketForLocalState,
+  localConnectionError,
+  upstreamConnectError,
+  upstreamConnectionError,
+} from "@/main/proxy/controllers/proxySessionErrors";
+import {
+  classifyLocalHandshake,
+  type HandshakePacket,
+} from "@/main/proxy/controllers/proxySessionHandshake";
+import { ProxySessionRelay } from "@/main/proxy/controllers/proxySessionRelay";
+import {
+  RESEND_MISSING_TARGET_REASON,
+  resendRejection,
+} from "@/main/proxy/controllers/proxySessionResend";
+import { isSocketTeardownError, setCodecState } from "@/main/proxy/controllers/proxySessionSupport";
+import type {
+  ProxySessionOptions,
+  ResendResult,
+  SessionIdentity,
+} from "@/main/proxy/controllers/proxySessionTypes";
+import { installResilientDeserializer } from "./packetResilience";
+
+export type {
+  CaptureRecordInput,
+  ProxySessionOptions,
+  RedirectEndpoint,
+  ResendResult,
+  SessionIdentity,
+  TransferAuthorizationDetails,
+  TransferVerdict,
+} from "@/main/proxy/controllers/proxySessionTypes";
+
+interface PacketMetaLike {
+  name: string;
+  state: string;
+}
+
+export class ProxySession {
+  private readonly local: ProtocolClient;
+  private readonly relay: ProxySessionRelay;
+  private upstream?: ProtocolClient;
+  private readonly options: ProxySessionOptions;
+  private readonly codecVersion: string;
+  private readonly effectiveUuid: string;
+  private readonly localAddress?: string;
+  private readonly chat: ProxyChatController;
+  private readonly login: ProxyLoginController;
+  private readonly upstreamLink: ProxyUpstreamLink;
+
+  private localState: ProtocolState = "handshaking";
+  private upstreamState: ProtocolState = "handshaking";
+  private statusMode = false;
+  private gotLocalLoginStart = false;
+  private awaitingLocalConfigAck = false;
+  private pendingConfigReentry = false;
+  private bufferedConfigPackets: QueuedPacket[] = [];
+  private readonly transfer: ProxyTransferController;
+  private finishing = false;
+  private ended = false;
+  private shutdownTimer?: ReturnType<typeof setTimeout>;
+  private statusTimer?: ReturnType<typeof setTimeout>;
+
+  constructor(socket: Socket, options: ProxySessionOptions) {
+    this.options = options;
+    // minecraft-protocol expects the concrete minecraftVersion label for its
+    // codec, which can differ from a minecraft-data bucket key (e.g. 1.8 -> 1.8.8
+    // or 1.10-pre1 -> 16w20a).
+    this.codecVersion =
+      loadVersionData(options.version).version.minecraftVersion ?? options.version;
+    this.effectiveUuid = options.spoofUuid?.trim()
+      ? options.spoofUuid.trim().toLowerCase()
+      : options.identity.uuid;
+    this.localAddress = socket.localAddress;
+    const chatSigner = createChatSigner({
+      version: options.version,
+      identity: options.identity,
+      chatSigning: options.chatSigning,
+      effectiveUuid: this.effectiveUuid,
+    });
+
+    const local = new protocol.Client(true, this.codecVersion);
+    this.local = local;
+    this.relay = new ProxySessionRelay({
+      sessionId: options.sessionId,
+      version: options.version,
+      decodeCustomPayload: options.decodeCustomPayload,
+      capture: options.capture,
+      local,
+      upstream: () => this.upstream,
+    });
+    this.upstreamLink = new ProxyUpstreamLink({
+      options,
+      codecVersion: this.codecVersion,
+      effectiveUuid: this.effectiveUuid,
+      upstream: () => this.upstream,
+      setUpstream: (client) => {
+        this.upstream = client;
+      },
+      resetUpstreamState: () => {
+        this.upstreamState = "handshaking";
+      },
+      setUpstreamState: (state) => this.setUpstreamState(state),
+      isStopping: () => this.ended || this.finishing,
+      getLocalState: () => this.localState,
+      getUpstreamState: () => this.upstreamState,
+      gotLocalLoginStart: () => this.gotLocalLoginStart,
+      statusMode: () => this.statusMode,
+      serializeOn: (client, name, params) => this.relay.serializeOn(client, name, params),
+      capture: (direction, state, name, raw, data, provenance) =>
+        this.relay.capture(direction, state, name, raw, data, provenance),
+      forwardToUpstream: (raw, state, name, data) =>
+        this.relay.forwardToUpstream(raw, state, name, data),
+      onPacket: (data, meta, raw) => this.onUpstreamPacket(data, meta, raw),
+      onError: (error) => this.onUpstreamError(error),
+      onEnd: () => this.onEndpointEnded("upstream"),
+    });
+    installResilientDeserializer(local, {
+      version: options.version,
+      state: "handshaking",
+      direction: "outgoing",
+    });
+
+    local.on("packet", (data, meta, buffer) => {
+      this.onLocalPacket(data, meta as PacketMetaLike, Buffer.from(buffer as Buffer));
+    });
+    local.on("error", (error) => this.onLocalError(error));
+    local.on("end", () => this.onEndpointEnded("local"));
+    local.setSocket(socket);
+    this.transfer = new ProxyTransferController({
+      version: options.version,
+      sessionId: options.sessionId,
+      targetHost: options.targetHost,
+      targetPort: options.targetPort,
+      localAddress: this.localAddress,
+      authorizeTransfer: options.authorizeTransfer,
+      createTransferRedirect: options.createTransferRedirect,
+      isActive: () => !this.ended && !this.finishing,
+      localState: () => this.localState,
+      kickLocal: (message) => this.kickLocal(message),
+      reportError: (error) => this.reportError(error),
+      forwardOriginalTransfer: (raw, state, data) => {
+        this.relay.forwardToLocal(raw, state, "transfer", data);
+        this.scheduleShutdown(3000);
+      },
+      serializeLocalTransfer: (rewritten) =>
+        this.relay.serializeOn(this.local, "transfer", rewritten),
+      deliverRewrittenTransfer: (raw, state, rewritten) => {
+        this.local.writeRaw(raw);
+        this.relay.capture(
+          "incoming",
+          state,
+          "transfer",
+          raw,
+          rewritten,
+          proxyRewritten("transfer_redirect"),
+        );
+        this.scheduleShutdown(3000);
+      },
+    });
+    this.chat = new ProxyChatController({
+      signer: chatSigner,
+      upstream: () => this.upstream,
+      localState: () => this.localState,
+      upstreamState: () => this.upstreamState,
+      writeUpstream: (raw) => this.upstream?.writeRaw(raw),
+      serializeOn: (client, name, params) => this.relay.serializeOn(client, name, params),
+      captureGenerated: (kind, name, raw, params) => {
+        this.relay.capture("outgoing", "play", name, raw, params, proxyGenerated(kind));
+      },
+      reportError: (error) => this.reportError(error),
+    });
+    this.login = new ProxyLoginController({
+      version: options.version,
+      identity: options.identity,
+      joinServer: options.joinServer,
+      spoofUuid: options.spoofUuid,
+      effectiveUuid: this.effectiveUuid,
+      upstream: () => this.upstream,
+      local: () => this.local,
+      upstreamState: () => this.upstreamState,
+      isStopping: () => this.ended || this.finishing,
+      serializeOn: (client, name, params) => this.relay.serializeOn(client, name, params),
+      forwardToLocal: (raw, state, name, data) => this.relay.forwardToLocal(raw, state, name, data),
+      capture: (direction, state, name, raw, data, provenance) =>
+        this.relay.capture(direction, state, name, raw, data, provenance),
+      writeLocal: (raw) => this.local.writeRaw(raw),
+      writeUpstream: (raw) => this.upstream?.writeRaw(raw),
+      setUpstreamState: (state) => this.setUpstreamState(state),
+      setLocalState: (state) => this.setLocalState(state),
+      setAwaitingLocalConfigAck: (awaiting) => {
+        this.awaitingLocalConfigAck = awaiting;
+      },
+      sendChatSessionUpdateIfNeeded: () => this.chat.sendSessionUpdateIfNeeded(),
+      scheduleShutdown: (delayMs) => this.scheduleShutdown(delayMs),
+      reportError: (error) => this.reportError(error),
+      kickLocal: (message) => this.kickLocal(message),
+    });
+  }
+
+  get id(): number {
+    return this.options.sessionId;
+  }
+
+  get isAlive(): boolean {
+    return !this.ended;
+  }
+
+  resend(
+    state: ProtocolState,
+    direction: PacketDirection,
+    name: string,
+    raw: Buffer,
+  ): ResendResult {
+    const target = direction === "outgoing" ? this.upstream : this.local;
+    const targetState = direction === "outgoing" ? this.upstreamState : this.localState;
+    const reason = resendRejection({
+      state,
+      name,
+      sessionActive: !this.ended && !this.finishing,
+      targetAvailable: Boolean(target),
+      targetEnded: target?.ended ?? false,
+      targetState,
+    });
+    if (reason) return { ok: false, reason };
+    if (!target) return { ok: false, reason: RESEND_MISSING_TARGET_REASON };
+
+    target.writeRaw(Buffer.from(raw));
+    return { ok: true };
+  }
+
+  /** Closes the session immediately and releases both sockets. */
+  close(): void {
+    if (this.ended) return;
+    this.ended = true;
+    this.clearTimers();
+    for (const client of [this.local, this.upstream]) {
+      if (!client) continue;
+      try {
+        client.end();
+        client.socket?.destroy();
+      } catch {
+        // The socket may already be gone; there is nothing left to release.
+      }
+    }
+    this.options.onEnd();
+  }
+
+  private clearTimers(): void {
+    if (this.shutdownTimer) clearTimeout(this.shutdownTimer);
+    if (this.statusTimer) clearTimeout(this.statusTimer);
+    this.shutdownTimer = undefined;
+    this.statusTimer = undefined;
+  }
+
+  private onEndpointEnded(which: "local" | "upstream"): void {
+    if (this.ended) return;
+    if (which === "upstream" && (this.transfer.inFlight || this.finishing)) {
+      // Servers commonly close the old connection right after sending a
+      // transfer packet or a disconnect. Keep the local leg alive so the
+      // prompt/rewrite or final disconnect can be flushed; the shutdown timer
+      // (or the client closing) ends the session.
+      return;
+    }
+    this.ended = true;
+    this.clearTimers();
+    const other = which === "local" ? this.upstream : this.local;
+    try {
+      other?.end();
+      other?.socket?.destroy();
+    } catch {
+      // Already closed.
+    }
+    this.options.onEnd();
+  }
+
+  private scheduleShutdown(delayMs: number): void {
+    if (this.ended) return;
+    this.finishing = true;
+    if (this.shutdownTimer) return;
+    this.shutdownTimer = setTimeout(() => this.close(), delayMs);
+  }
+
+  private reportError(error: AppError): void {
+    this.options.onError(error);
+  }
+
+  private onLocalError(error: Error): void {
+    if (this.ended || this.finishing) return;
+    if (isSocketTeardownError(error)) {
+      // Clients commonly reset the socket when quitting; that is not a bug.
+      this.scheduleShutdown(10);
+      return;
+    }
+    this.reportError(localConnectionError(error));
+    this.scheduleShutdown(20);
+  }
+
+  private onUpstreamError(error: Error): void {
+    if (this.ended || this.finishing) return;
+
+    if (this.transfer.inFlight) {
+      return;
+    }
+
+    if (this.upstreamLink.isReady() && isSocketTeardownError(error)) {
+      // The backend closed or reset its socket. Its kick/disconnect packet (if
+      // any) has already been forwarded; a normal reset should not pop an error.
+      this.scheduleShutdown(10);
+      return;
+    }
+
+    if (!this.upstreamLink.isReady()) {
+      this.reportError(
+        upstreamConnectError(this.options.targetHost, this.options.targetPort, error),
+      );
+      this.kickLocal("Unable to reach the target server.");
+      return;
+    }
+
+    this.reportError(upstreamConnectionError(error));
+    this.kickLocal("The connection to the target server was interrupted.");
+  }
+
+  private kickLocal(message: string): void {
+    if (this.ended) return;
+    this.finishing = true;
+    const packet = disconnectPacketForLocalState(this.localState, this.options.version, message);
+    if (packet) {
+      try {
+        this.local.write(packet.name, packet.params);
+      } catch {
+        // If the disconnect itself cannot be encoded, closing the socket still ends the session.
+      }
+    }
+    this.scheduleShutdown(180);
+  }
+
+  // ---------------------------------------------------------------------------
+  // Local side (Minecraft client -> Cheese)
+
+  private onLocalPacket(data: unknown, meta: PacketMetaLike, raw: Buffer): void {
+    if (this.ended || this.finishing || this.transfer.forwarded) return;
+    const state = toProtocolState(meta.state);
+    if (this.transfer.inFlight && state !== "login") return;
+
+    switch (state) {
+      case "handshaking":
+        this.onLocalHandshake(meta.name, data as HandshakePacket);
+        break;
+      case "status":
+        this.routeLocalWhileConnecting(meta.name, state, data, raw);
+        break;
+      case "login":
+        this.onLocalLoginPacket(meta.name, data, raw);
+        break;
+      case "configuration":
+        this.onLocalConfigurationPacket(meta.name, data, raw);
+        break;
+      case "play":
+        this.onLocalPlayPacket(meta.name, data, raw);
+        break;
+    }
+  }
+
+  private onLocalHandshake(name: string, handshake: HandshakePacket): void {
+    if (name !== "set_protocol") {
+      this.kickLocal("Unexpected handshake packet.");
+      return;
+    }
+
+    const outcome = classifyLocalHandshake(handshake, this.options.version);
+    if (outcome.kind === "reject") {
+      if (outcome.setLoginState) this.setLocalState("login");
+      this.kickLocal(outcome.message);
+      return;
+    }
+
+    const resolvedHandshake: HandshakePacket = {
+      ...handshake,
+      protocolVersion: outcome.protocolVersion,
+      nextState: outcome.nextState,
+    };
+    if (outcome.kind === "status") {
+      this.statusMode = true;
+      this.setLocalState("status");
+      this.upstreamLink.start(1, resolvedHandshake);
+      this.statusTimer = setTimeout(() => this.scheduleShutdown(10), 15_000);
+      return;
+    }
+
+    this.setLocalState("login");
+    this.upstreamLink.start(outcome.nextState, resolvedHandshake);
+  }
+
+  private setLocalState(state: ProtocolState): void {
+    this.localState = state;
+    setCodecState(this.local, state, this.options.version, "outgoing");
+  }
+
+  private setUpstreamState(state: ProtocolState): void {
+    this.upstreamState = state;
+    if (this.upstream) {
+      setCodecState(this.upstream, state, this.options.version, "incoming");
+    }
+  }
+
+  private routeLocalWhileConnecting(
+    name: string,
+    state: ProtocolState,
+    data: unknown,
+    raw: Buffer,
+  ): void {
+    if (!this.upstreamLink.isReady()) {
+      this.upstreamLink.queueForUpstream({ name, state, data, raw: Buffer.from(raw) });
+      return;
+    }
+    this.relay.forwardToUpstream(raw, state, name, data);
+  }
+
+  private onLocalLoginPacket(name: string, data: unknown, raw: Buffer): void {
+    if (this.transfer.inFlight && name !== "login_acknowledged") return;
+
+    if (name === "login_start") {
+      this.gotLocalLoginStart = true;
+      if (this.upstreamLink.isReady()) this.upstreamLink.sendLoginStart();
+      return;
+    }
+
+    if (name === "login_acknowledged") {
+      if (!this.awaitingLocalConfigAck) return;
+      this.awaitingLocalConfigAck = false;
+      this.setLocalState("configuration");
+      this.flushBufferedConfiguration();
+      this.transfer.deliverPending();
+      return;
+    }
+
+    if (!this.upstreamLink.isReady()) {
+      this.upstreamLink.queueForUpstream({
+        name,
+        state: "login",
+        data,
+        raw: Buffer.from(raw),
+      });
+      return;
+    }
+
+    if (this.upstreamState === "login") {
+      this.relay.forwardToUpstream(raw, "login", name, data);
+    }
+  }
+
+  private onLocalConfigurationPacket(name: string, _data: unknown, raw: Buffer): void {
+    if (this.transfer.blocking) return;
+    if (!this.upstream || this.upstreamState !== "configuration") return;
+
+    if (name === "finish_configuration") {
+      this.relay.forwardToUpstream(raw, "configuration", name, _data);
+      this.setUpstreamState("play");
+      this.setLocalState("play");
+      this.chat.sendSessionUpdateIfNeeded();
+      return;
+    }
+
+    this.relay.forwardToUpstream(raw, "configuration", name, _data);
+  }
+
+  private onLocalPlayPacket(name: string, data: unknown, raw: Buffer): void {
+    if (this.transfer.blocking) return;
+    if (!this.upstream || this.upstreamState !== "play") return;
+    this.chat.sendSessionUpdateIfNeeded();
+
+    if (name === "configuration_acknowledged" && this.pendingConfigReentry) {
+      this.relay.forwardToUpstream(raw, "play", name, data);
+      this.pendingConfigReentry = false;
+      this.setUpstreamState("configuration");
+      this.setLocalState("configuration");
+      return;
+    }
+
+    const decision = this.chat.handleLocalPacket(name, data);
+    if (decision.kind === "drop") return;
+    if (decision.kind === "replace") {
+      this.relay.forwardToUpstream(
+        decision.raw,
+        "play",
+        decision.name,
+        decision.params,
+        proxyRewritten("chat_signing"),
+      );
+      return;
+    }
+
+    this.relay.forwardToUpstream(raw, "play", name, data);
+  }
+
+  // ---------------------------------------------------------------------------
+  // Upstream side (Cheese -> target server)
+
+  private onUpstreamPacket(data: unknown, meta: PacketMetaLike, raw: Buffer): void {
+    if (this.ended || this.finishing) return;
+    const state = toProtocolState(meta.state);
+
+    switch (state) {
+      case "status":
+        this.onUpstreamStatusPacket(meta.name, data, raw);
+        break;
+      case "login":
+        this.login.handlePacket(meta.name, data, raw);
+        break;
+      case "configuration":
+        this.onUpstreamConfigurationPacket(meta.name, data, raw);
+        break;
+      case "play":
+        this.onUpstreamPlayPacket(meta.name, data, raw);
+        break;
+    }
+  }
+
+  private onUpstreamStatusPacket(name: string, data: unknown, raw: Buffer): void {
+    this.relay.forwardToLocal(raw, "status", name, data);
+    if (name === "ping") {
+      // Pong delivered; give the client a moment to close its side cleanly.
+      if (this.statusTimer) clearTimeout(this.statusTimer);
+      this.scheduleShutdown(200);
+    }
+  }
+
+  private onUpstreamConfigurationPacket(name: string, data: unknown, raw: Buffer): void {
+    if (name === "transfer") {
+      this.transfer.begin("configuration", data, raw);
+      return;
+    }
+    if (this.transfer.blocking) return;
+
+    if (name === "disconnect") {
+      if (this.localState === "configuration") {
+        this.relay.forwardToLocal(raw, "configuration", name, data);
+        this.scheduleShutdown(180);
+      } else {
+        this.kickLocal("The server closed the connection during configuration.");
+      }
+      return;
+    }
+
+    if (this.localState !== "configuration") {
+      this.bufferedConfigPackets.push({
+        name,
+        state: "configuration",
+        data,
+        raw: Buffer.from(raw),
+      });
+      return;
+    }
+
+    this.relay.forwardToLocal(raw, "configuration", name, data);
+  }
+
+  private flushBufferedConfiguration(): void {
+    const buffered = this.bufferedConfigPackets;
+    this.bufferedConfigPackets = [];
+    for (const packet of buffered) {
+      this.relay.forwardToLocal(packet.raw, "configuration", packet.name, packet.data);
+    }
+  }
+
+  private onUpstreamPlayPacket(name: string, data: unknown, raw: Buffer): void {
+    if (name === "transfer") {
+      this.transfer.begin("play", data, raw);
+      return;
+    }
+    if (this.transfer.blocking) return;
+
+    if (name === "start_configuration") {
+      this.relay.forwardToLocal(raw, "play", name, data);
+      this.pendingConfigReentry = true;
+      return;
+    }
+
+    if (name === "kick_disconnect" || name === "disconnect") {
+      this.relay.forwardToLocal(raw, "play", name, data);
+      this.scheduleShutdown(180);
+      return;
+    }
+
+    this.relay.forwardToLocal(raw, "play", name, data);
+    this.chat.handleUpstreamPacket(name, data);
+  }
+}
+
+export function resolveOfflineIdentity(username: string): SessionIdentity {
+  return {
+    mode: "offline",
+    username,
+    uuid: offlineUuid(username),
+  };
+}

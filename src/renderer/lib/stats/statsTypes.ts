@@ -1,0 +1,144 @@
+import type { PacketDirection, PacketSummary, ProtocolState } from "@shared/contracts/models";
+
+export interface PacketGroupStat {
+  /** Aggregation key (`state` + `name`). */
+  key: string;
+  name: string;
+  direction: PacketDirection;
+  state: ProtocolState;
+  /** Packet id of the first packet seen in this group. */
+  packetId: number;
+  count: number;
+  bytes: number;
+  /** Share of this direction's packets (0–1). */
+  packetsShare: number;
+  /** Share of this direction's bytes (0–1). */
+  bytesShare: number;
+  avgBytes: number;
+  maxBytes: number;
+  /** Average packets per second for this group over the capture's rate window. */
+  avgPacketsPerSecond: number;
+  /** Average payload bytes per second for this group over the capture's rate window. */
+  avgBytesPerSecond: number;
+}
+
+export type PacketGroupSortKey = "name" | "count" | "bytes";
+export type SortDirection = "asc" | "desc";
+
+export interface PacketGroupSort {
+  key: PacketGroupSortKey;
+  direction: SortDirection;
+}
+
+export const DEFAULT_PACKET_GROUP_SORT: PacketGroupSort = { key: "count", direction: "desc" };
+
+export interface DirectionStats {
+  direction: PacketDirection;
+  packets: number;
+  bytes: number;
+  /** Share of the capture's packets (0–1). */
+  packetsShare: number;
+  /** Share of the capture's bytes (0–1). */
+  bytesShare: number;
+  avgBytes: number;
+  avgPacketsPerSecond: number;
+  avgBytesPerSecond: number;
+  /** Packet groups sorted by count (desc), then bytes (desc), then name. */
+  groups: PacketGroupStat[];
+}
+
+export interface StateStat {
+  state: ProtocolState;
+  label: string;
+  packets: number;
+  bytes: number;
+  incomingPackets: number;
+  outgoingPackets: number;
+  incomingBytes: number;
+  outgoingBytes: number;
+  packetsShare: number;
+  bytesShare: number;
+}
+
+export interface SizeBucketStat {
+  id: string;
+  /** Full bucket label, e.g. `64–127 B`. */
+  label: string;
+  /** Compact axis label, e.g. `64–127`. */
+  shortLabel: string;
+  minBytes: number;
+  /** Exclusive upper bound; `Infinity` for the last bucket. */
+  maxBytes: number;
+  packets: number;
+  incomingPackets: number;
+  outgoingPackets: number;
+  bytes: number;
+  incomingBytes: number;
+  outgoingBytes: number;
+  packetsShare: number;
+  bytesShare: number;
+}
+
+export interface SessionTopPacket {
+  name: string;
+  direction: PacketDirection;
+  state: ProtocolState;
+  packetId: number;
+  count: number;
+  bytes: number;
+}
+
+export interface SessionStat {
+  sessionId: number;
+  version: string;
+  packets: number;
+  incomingPackets: number;
+  outgoingPackets: number;
+  bytes: number;
+  incomingBytes: number;
+  outgoingBytes: number;
+  packetsShare: number;
+  bytesShare: number;
+  firstTimestamp: number;
+  lastTimestamp: number;
+  durationMs: number;
+  /** Most frequent packet in the session (ties: bytes desc, name asc). */
+  topPacket: SessionTopPacket | null;
+}
+
+export interface SizePercentiles {
+  p50: number;
+  p90: number;
+  p99: number;
+}
+
+export interface CaptureStats {
+  totalPackets: number;
+  totalBytes: number;
+  incoming: DirectionStats;
+  outgoing: DirectionStats;
+  firstTimestamp: number | null;
+  lastTimestamp: number | null;
+  /** Raw span from the first to the last packet (0 for a single instant). */
+  durationMs: number;
+  /** Minimum window used for rate averages (at least one second). */
+  rateWindowMs: number;
+  avgPacketsPerSecond: number;
+  avgBytesPerSecond: number;
+  avgPacketBytes: number;
+  largestPacket: PacketSummary | null;
+  /** Largest packets by payload length (ties: newest first, then id). */
+  largestPackets: PacketSummary[];
+  sizePercentiles: SizePercentiles;
+  /** Only states with at least one packet, in protocol order. */
+  states: StateStat[];
+  /** Always every size bucket, including empty ones. */
+  sizeBuckets: SizeBucketStat[];
+  /** Sessions sorted by id ascending. */
+  sessions: SessionStat[];
+}
+
+export interface ComputeStatsOptions {
+  /** How many entries `largestPackets` keeps. Defaults to 5. */
+  largestLimit?: number;
+}

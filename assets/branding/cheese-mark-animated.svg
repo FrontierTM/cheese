@@ -1,0 +1,75 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="128" height="128" role="img" aria-labelledby="cheese-animated-title cheese-animated-desc">
+  <title id="cheese-animated-title">Cheese — animated mark</title>
+  <desc id="cheese-animated-desc">The Cheese wedge mark in a 4.6 second loop: circuit traces draw from the square input pad through the three holes, each node pulses as the signal arrives, a scan beam sweeps across the wedge, and the mark rests. Animation stops when reduced motion is requested.</desc>
+  <style>
+    .cheese-trace { stroke-dasharray: 51.1; stroke-dashoffset: 0; animation: cheese-trace 4.6s linear infinite; }
+    .cheese-pad, .cheese-node { transform-box: fill-box; transform-origin: center; }
+    .cheese-pad { animation: cheese-pad 4.6s linear infinite; }
+    .cheese-node-a { animation: cheese-node-a 4.6s linear infinite; }
+    .cheese-node-b { animation: cheese-node-b 4.6s linear infinite; }
+    .cheese-node-c { animation: cheese-node-c 4.6s linear infinite; }
+    .cheese-scan { opacity: 0; transform: translateX(82px); animation: cheese-scan 4.6s linear infinite; }
+
+    @keyframes cheese-trace {
+      0%, 2% { stroke-dashoffset: 0; }
+      8%, 11% { stroke-dashoffset: 51.1; }
+      22.8%, 100% { stroke-dashoffset: 0; }
+    }
+    @keyframes cheese-pad {
+      0%, 2% { opacity: 1; transform: scale(1); }
+      8%, 10.6% { opacity: 0.42; transform: scale(0.94); }
+      11.9% { opacity: 1; transform: scale(1.18); }
+      13.6%, 100% { opacity: 1; transform: scale(1); }
+    }
+    @keyframes cheese-node-a {
+      0%, 2% { opacity: 1; transform: scale(1); }
+      8%, 14% { opacity: 0.38; transform: scale(0.92); }
+      16.2% { opacity: 1; transform: scale(1.16); }
+      18.6%, 100% { opacity: 1; transform: scale(1); }
+    }
+    @keyframes cheese-node-b {
+      0%, 2% { opacity: 1; transform: scale(1); }
+      8%, 19.1% { opacity: 0.38; transform: scale(0.92); }
+      21% { opacity: 1; transform: scale(1.16); }
+      23.2%, 100% { opacity: 1; transform: scale(1); }
+    }
+    @keyframes cheese-node-c {
+      0%, 2% { opacity: 1; transform: scale(1); }
+      8%, 21.9% { opacity: 0.38; transform: scale(0.9); }
+      23.6% { opacity: 1; transform: scale(1.22); }
+      26%, 100% { opacity: 1; transform: scale(1); }
+    }
+    @keyframes cheese-scan {
+      0%, 27% { opacity: 0; transform: translateX(-26px); }
+      27.6% { opacity: 1; }
+      37.4% { opacity: 1; }
+      38%, 100% { opacity: 0; transform: translateX(82px); }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      .cheese-trace, .cheese-pad, .cheese-node-a, .cheese-node-b, .cheese-node-c, .cheese-scan { animation: none; }
+      .cheese-trace { stroke-dashoffset: 0; }
+      .cheese-pad, .cheese-node-a, .cheese-node-b, .cheese-node-c { opacity: 1; transform: none; }
+      .cheese-scan { opacity: 0; transform: translateX(82px); }
+    }
+  </style>
+  <defs>
+    <clipPath id="cheese-animated-wedge-clip">
+      <path d="M19.66 17.66A8 8 0 0 0 6 23.31V52A8 8 0 0 0 14 60H54.76A3 3 0 0 0 56.88 54.88Z"/>
+    </clipPath>
+  </defs>
+  <path fill="#FF8A1F" d="M19.66 17.66A8 8 0 0 0 6 23.31V52A8 8 0 0 0 14 60H54.76A3 3 0 0 0 56.88 54.88Z"/>
+  <g clip-path="url(#cheese-animated-wedge-clip)">
+    <g class="cheese-scan">
+      <g transform="skewX(16)">
+        <rect x="-20" y="-4" width="20" height="72" fill="#FFF4E6" opacity="0.24"/>
+        <rect x="0" y="-4" width="2.4" height="72" fill="#FFF4E6" opacity="0.95"/>
+      </g>
+    </g>
+  </g>
+  <path class="cheese-trace" d="M13.5 22V30L22 38.5L30 46.5H35.5L37.5 48.5L43 54H46.6" fill="none" stroke="#FFF4E6" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round"/>
+  <rect class="cheese-pad" x="10.5" y="19" width="6" height="6" rx="1.5" fill="#FFF4E6"/>
+  <circle class="cheese-node cheese-node-a" cx="22" cy="38.5" r="8" fill="#FFF4E6"/>
+  <circle class="cheese-node cheese-node-b" cx="37.5" cy="48.5" r="5" fill="#FFF4E6"/>
+  <circle class="cheese-node cheese-node-c" cx="46.6" cy="54" r="2.7" fill="#FFF4E6"/>
+</svg>

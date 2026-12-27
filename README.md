@@ -14,6 +14,20 @@ Cheese is a desktop Minecraft: Java Edition proxy and packet workbench. Your Min
 - Export and import captures as `.cheese` files, or export a session as a ReplayMod `.mcpr` replay.
 - Optional settings for transfer redirects, chat signing, interface scale, and file logging.
 
+## Screenshots
+
+The packet page with a captured `map_chunk` packet open in Hex:
+
+![Packet monitor with Hex view](assets/screenshots/monitor-hex.png)
+
+Hex and JSON side by side, with fields linked to their bytes:
+
+![Linked Hex and JSON split view](assets/screenshots/monitor-linked-split.png)
+
+JSON view of a `player_chat` packet:
+
+![Packet monitor with JSON view](assets/screenshots/monitor-json.png)
+
 ## Running it
 
 Download the latest build from the [Releases](https://github.com/FrontierTM/cheese/releases) page and open it. Windows is the main target right now; macOS and Linux builds are configured too.

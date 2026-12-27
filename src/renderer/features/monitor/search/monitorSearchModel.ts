@@ -7,7 +7,6 @@ export interface CaptureFacets {
   packetNames: string[];
   packetIds: string[];
   states: string[];
-  sessions: number[];
   versions: string[];
   channels: string[];
 }
@@ -21,7 +20,6 @@ export function captureFacets(packets: readonly PacketSummary[]): CaptureFacets 
   const channelCounts = new Map<string, number>();
   const ids = new Set<number>();
   const states = new Set<string>();
-  const sessions = new Set<number>();
   const versions = new Set<string>();
   for (const packet of packets) {
     nameCounts.set(packet.name, (nameCounts.get(packet.name) ?? 0) + 1);
@@ -30,7 +28,6 @@ export function captureFacets(packets: readonly PacketSummary[]): CaptureFacets 
     }
     ids.add(packet.packetId);
     states.add(packet.state);
-    sessions.add(packet.sessionId);
     versions.add(packet.version);
   }
   const facets: CaptureFacets = {
@@ -39,7 +36,6 @@ export function captureFacets(packets: readonly PacketSummary[]): CaptureFacets 
       .map(([name]) => name),
     packetIds: [...ids].sort((left, right) => left - right).map(formatPacketId),
     states: Object.keys(STATE_META).filter((state) => states.has(state)),
-    sessions: [...sessions].sort((left, right) => left - right),
     versions: [...versions].sort(),
     channels: [...channelCounts.entries()]
       .sort((left, right) => right[1] - left[1] || left[0].localeCompare(right[0]))

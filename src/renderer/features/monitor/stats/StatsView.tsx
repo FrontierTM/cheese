@@ -4,33 +4,22 @@ import { Check, CircleAlert, Copy, Download, X } from "lucide-react";
 import { useDeferredValue, useMemo, useRef, useState } from "react";
 import { Button } from "@/renderer/components/ui/actions/Button";
 import { SearchInput } from "@/renderer/components/ui/forms/Input";
-import { Select } from "@/renderer/components/ui/forms/select/Select";
 import { PageHeader } from "@/renderer/components/ui/layout/PageHeader";
 import { ExportLocationDialog } from "@/renderer/features/transfer/ExportLocationDialog";
 import { useCopyFeedback } from "@/renderer/lib/hooks/useCopyFeedback";
 import { useSearchShortcut } from "@/renderer/lib/hooks/useSearchShortcut";
 import { useTextExport } from "@/renderer/lib/hooks/useTextExport";
+import { buildStatsReport, computeCaptureStats, type PacketGroupStat } from "@/renderer/lib/stats";
 import {
-  buildStatsReport,
-  computeCaptureStats,
-  type PacketGroupStat,
-  type SessionStat,
-} from "@/renderer/lib/stats";
-import {
-  buildStatsScopeOptions,
   buildStatsScopeSummary,
   buildStatsTableSummary,
   packetQueryTerm,
-  resolveStatsScope,
-  type StatsScopeSelection,
 } from "@/renderer/lib/stats/statsViewModel";
 import { formatBytes, formatCount } from "@/renderer/lib/text/format";
-import { cn } from "@/renderer/lib/ui/cn";
 import { useAppStore } from "@/renderer/store/appStore";
 import { KpiCards } from "./KpiCards";
 import { LargestPacketsCard } from "./LargestPacketsCard";
 import { PacketBreakdown } from "./PacketBreakdown";
-import { SessionsCard } from "./SessionsCard";
 import { SizeHistogram } from "./SizeHistogram";
 import { StateBreakdown } from "./StateBreakdown";
 import { StatsEmptyState } from "./StatsEmptyState";
@@ -50,29 +39,12 @@ export function StatsView() {
   const setMonitorView = useAppStore((state) => state.setMonitorView);
   const { exportTarget, setExportTarget, handleExportConfirm } = useTextExport();
 
-  const [scope, setScope] = useState<StatsScopeSelection>("all");
   const [query, setQuery] = useState("");
   const { copyState, copy } = useCopyFeedback(1800);
   const searchRef = useRef<HTMLInputElement | null>(null);
   const deferredQuery = useDeferredValue(query);
 
-  const allStats = useMemo(() => computeCaptureStats(packets), [packets]);
-
-  // A scope whose session disappeared (capture cleared or packets deleted)
-  // falls back to all sessions.
-  const activeScope = resolveStatsScope(scope, allStats);
-
-  const scopedPackets = useMemo(
-    () =>
-      activeScope === "all"
-        ? packets
-        : packets.filter((packet) => packet.sessionId === activeScope),
-    [packets, activeScope],
-  );
-  const stats = useMemo(
-    () => (activeScope === "all" ? allStats : computeCaptureStats(scopedPackets)),
-    [activeScope, allStats, scopedPackets],
-  );
+  const stats = useMemo(() => computeCaptureStats(packets), [packets]);
 
   // "/" focuses the stats packet filter from anywhere outside a field or dialog,
   // matching the Monitor packet search shortcut.
@@ -86,16 +58,14 @@ export function StatsView() {
 
   const handleInspectGroup = (group: PacketGroupStat) => {
     // Store packets are newest-first, so the first match is the newest packet.
-    const target = scopedPackets.find(
+    const target = packets.find(
       (packet) =>
         packet.direction === group.direction &&
         packet.name === group.name &&
         packet.state === group.state,
     );
-    const packetTerm = packetQueryTerm(group.name);
-    const query = activeScope === "all" ? packetTerm : `session:${activeScope} ${packetTerm}`;
     openInMonitor({
-      filters: { direction: group.direction, query },
+      filters: { direction: group.direction, query: packetQueryTerm(group.name) },
       packetId: target?.id ?? null,
     });
   };
@@ -108,23 +78,12 @@ export function StatsView() {
     openInMonitor({ filters: { direction: "all", query: "" }, packetId });
   };
 
-  const handleOpenSession = (session: SessionStat) => {
-    const target = packets.find((packet) => packet.sessionId === session.sessionId);
-    openInMonitor({
-      filters: { direction: "all", query: `session:${session.sessionId}` },
-      packetId: target?.id ?? null,
-    });
-  };
-
-  if (allStats.totalPackets === 0) {
+  if (stats.totalPackets === 0) {
     return <StatsEmptyState onBackToMonitor={() => setMonitorView("packets")} />;
   }
 
   const listening = proxy.status === "listening";
-  const { scopeLabel, summaryLine } = buildStatsScopeSummary(stats, activeScope);
-
-  const showSessionsCard = allStats.sessions.length > 1;
-  const scopeOptions = buildStatsScopeOptions(allStats);
+  const { scopeLabel, summaryLine } = buildStatsScopeSummary(stats);
 
   const handleCopyReport = async () => {
     const report = buildStatsReport(stats, { scopeLabel, generatedAt: Date.now() });
@@ -170,21 +129,6 @@ export function StatsView() {
           meta={<span title={summaryLine}>{summaryLine}</span>}
           actions={
             <>
-              {showSessionsCard ? (
-                <Select
-                  aria-label="Stats scope"
-                  title="Limit stats to a single session"
-                  value={activeScope === "all" ? "all" : String(activeScope)}
-                  options={scopeOptions}
-                  onChange={(next) => setScope(next === "all" ? "all" : Number(next))}
-                  searchLabel="Search sessions"
-                  searchPlaceholder="Search sessions…"
-                  emptyMessage="No sessions available"
-                  wrapperClassName="max-w-[230px]"
-                  className="h-8 rounded-md border-line bg-surface-2 pl-2.5 pr-2 text-label"
-                />
-              ) : null}
-
               <SearchInput
                 ref={searchRef}
                 id="stats-packet-filter"
@@ -287,7 +231,7 @@ export function StatsView() {
         </section>
 
         <div className="grid min-w-0 gap-3 lg:grid-cols-[minmax(0,1fr)_330px] xl:grid-cols-[minmax(0,1fr)_360px]">
-          <TrafficTimeline packets={scopedPackets} />
+          <TrafficTimeline packets={packets} />
           <StateBreakdown
             states={stats.states}
             totalPackets={stats.totalPackets}
@@ -295,9 +239,7 @@ export function StatsView() {
           />
         </div>
 
-        <div
-          className={cn("grid min-w-0 gap-3 md:grid-cols-2", showSessionsCard && "xl:grid-cols-3")}
-        >
+        <div className="grid min-w-0 gap-3 md:grid-cols-2">
           <SizeHistogram
             buckets={stats.sizeBuckets}
             percentiles={stats.sizePercentiles}
@@ -305,19 +247,12 @@ export function StatsView() {
             totalBytes={stats.totalBytes}
           />
           <LargestPacketsCard packets={stats.largestPackets} onOpen={handleOpenPacket} />
-          {showSessionsCard ? (
-            <SessionsCard
-              sessions={stats.sessions}
-              totalBytes={stats.totalBytes}
-              onOpen={handleOpenSession}
-            />
-          ) : null}
         </div>
 
         <p className="px-1 pb-1 text-center font-minecraft text-label leading-relaxed text-cream-faint">
-          Computed live from the full in-memory capture ({formatCount(allStats.totalPackets)}{" "}
-          packets, {formatBytes(allStats.totalBytes)}) · every packet stays available until you
-          clear the capture or close Cheese.
+          Computed live from the full in-memory capture ({formatCount(stats.totalPackets)} packets,{" "}
+          {formatBytes(stats.totalBytes)}) · every packet stays available until you clear the
+          capture or close Cheese.
         </p>
       </div>
 

@@ -23,12 +23,11 @@ function directionLabel(direction: PacketDirection): string {
   return direction === "incoming" ? "Server → Client" : "Client → Server";
 }
 
-/** Markdown report for the clipboard: overview, states, both packet tables, sessions. */
+/** Markdown report for the clipboard: overview, entities, states, and packet tables. */
 export function buildStatsReport(stats: CaptureStats, options: StatsReportOptions = {}): string {
-  const scope = options.scopeLabel ?? "All sessions";
+  const scope = options.scopeLabel ?? "Capture";
   const generatedAt = new Date(options.generatedAt ?? Date.now()).toISOString();
-  const versions = [...new Set(stats.sessions.map((session) => session.version))];
-  const versionText = versions.length === 0 ? "" : ` · Java ${versions.join(", ")}`;
+  const versionText = stats.versions.length === 0 ? "" : ` · Java ${stats.versions.join(", ")}`;
   const lines: string[] = [];
 
   lines.push("# Cheese traffic stats", "");
@@ -125,21 +124,6 @@ export function buildStatsReport(stats: CaptureStats, options: StatsReportOption
     for (const group of direction.groups) {
       lines.push(
         `| ${escapeTableCell(group.name)} | ${formatPacketId(group.packetId)} | ${formatCount(group.count)} | ${formatPacketRate(group.avgPacketsPerSecond)} | ${formatPercent(group.count, direction.packets)} | ${formatBytes(group.bytes)} | ${formatRate(group.avgBytesPerSecond)} | ${formatPercent(group.bytes, direction.bytes)} | ${formatBytes(Math.round(group.avgBytes))} |`,
-      );
-    }
-    lines.push("");
-  }
-
-  if (stats.sessions.length > 0) {
-    lines.push("## Sessions", "");
-    lines.push("| Session | Version | Packets | Bandwidth | Share | Duration | Top packet |");
-    lines.push("|--:|:--|--:|--:|--:|--:|:--|");
-    for (const session of stats.sessions) {
-      const top = session.topPacket
-        ? `${escapeTableCell(session.topPacket.name)} ×${formatCount(session.topPacket.count)} (${directionLabel(session.topPacket.direction)})`
-        : "—";
-      lines.push(
-        `| ${session.sessionId} | ${escapeTableCell(session.version)} | ${formatCount(session.packets)} | ${formatBytes(session.bytes)} | ${formatPercent(session.bytes, stats.totalBytes)} | ${formatDuration(session.durationMs)} | ${top} |`,
       );
     }
     lines.push("");

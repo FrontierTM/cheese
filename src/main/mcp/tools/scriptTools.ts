@@ -112,7 +112,7 @@ export function registerScriptTools(server: McpServer, backend: AppService): voi
     {
       title: "Create or update a script",
       description:
-        "Validate, compile-check, and save a JavaScript event script. Scripts run with Node.js access (require, process, fs, network) and can drop, rewrite, or send live packets. Without originalId a new script is created (enabled defaults to false); with originalId the existing script is replaced (omitted description/enabled keep their current values). Saving reloads the script when enabled. Enable it with set_script_enabled or include enabled: true only when the user wants it running against live sessions.",
+        "Validate, compile-check, and save a JavaScript event script. Scripts run with Node.js access (require, process, fs, network) and can drop, rewrite, or send live packets. Without originalId a new script is created (enabled defaults to false); with originalId the existing script is replaced (omitted description/enabled keep their current values). Saving reloads the script when enabled. Enable it with set_script_enabled or include enabled: true only when the user wants it running against the live session.",
       inputSchema: z.object({
         script: z.object({
           name: z.string().describe("Unique script name (up to 64 characters)."),

@@ -78,8 +78,6 @@ export function PacketDetailHeader({
               <span title={formatDateTime(summary.timestamp)}>
                 {formatClock(summary.timestamp)}
               </span>
-              <span>·</span>
-              <span title={`Session ${summary.sessionId}`}>Session {summary.sessionId}</span>
             </span>
             {metadataOnly ? (
               <span

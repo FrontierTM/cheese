@@ -103,8 +103,8 @@ export class AppLoggingService {
     });
   }
 
-  logSessionEnded(sessionId: number, endedAt: number): void {
-    this.logger.emit({ kind: "session_end", timestamp: endedAt, sessionId });
+  logSessionEnded(endedAt: number): void {
+    this.logger.emit({ kind: "session_end", timestamp: endedAt });
   }
 
   logCapturedPacket(
@@ -119,7 +119,6 @@ export class AppLoggingService {
       kind: "packet",
       timestamp: record.timestamp,
       id: summary.id,
-      sessionId: record.sessionId,
       direction: record.direction,
       state: record.state,
       version: record.version,

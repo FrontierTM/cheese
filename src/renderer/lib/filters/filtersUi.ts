@@ -228,11 +228,6 @@ export const QUERY_SNIPPETS: readonly QuerySnippet[] = [
     description: "A leading - (or NOT) excludes matching packets.",
   },
   {
-    title: "One session",
-    query: "session:3",
-    description: "Exact session id; ranges like session:1..4 also work.",
-  },
-  {
     title: "Size range",
     query: "size:1kb..16kb",
     description: "Comparators >, >=, <, <= and ranges a..b with b/kb/mb units.",

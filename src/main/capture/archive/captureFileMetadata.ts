@@ -107,7 +107,6 @@ function readCodec(value: unknown): PacketCodecSummary | undefined {
 
 function readSession(value: unknown): CaptureFileSession {
   if (!isRecord(value)) throw new CaptureFileError("Capture session metadata is invalid.");
-  if (!isNonNegativeInteger(value.id)) throw new CaptureFileError("Capture session id is invalid.");
   const version = readBoundedString(value.version, 64, "Capture version");
   const targetHost = readBoundedString(value.targetHost, 512, "Capture target host", true);
   if (!isNonNegativeInteger(value.targetPort) || value.targetPort > 65535) {
@@ -120,7 +119,6 @@ function readSession(value: unknown): CaptureFileSession {
     throw new CaptureFileError("Capture session end time is invalid.");
   }
   return {
-    id: value.id,
     version,
     targetHost,
     targetPort: value.targetPort,
@@ -140,21 +138,17 @@ export function readHeader(value: unknown): CaptureFileHeader {
     throw new CaptureFileError("Capture packet count is invalid.");
   if (!isNonNegativeInteger(value.chunkCount))
     throw new CaptureFileError("Capture chunk count is invalid.");
-  if (!Array.isArray(value.sessions)) {
-    throw new CaptureFileError("Capture session list is invalid.");
-  }
   return {
     format: CAPTURE_ARCHIVE_FORMAT,
     exportedAt,
     generator,
     packetCount: value.packetCount,
     chunkCount: value.chunkCount,
-    sessions: value.sessions.map(readSession),
+    session: readSession(value.session),
   };
 }
 
 export interface PacketMeta {
-  sessionId: number;
   direction: PacketDirection;
   state: ProtocolState;
   version: string;
@@ -173,8 +167,6 @@ export interface PacketMeta {
 
 export function readPacketMeta(value: unknown): PacketMeta {
   if (!isRecord(value)) throw new CaptureFileError("Capture packet metadata is invalid.");
-  if (!isNonNegativeInteger(value.sessionId))
-    throw new CaptureFileError("Packet session id is invalid.");
   if (value.direction !== "incoming" && value.direction !== "outgoing") {
     throw new CaptureFileError("Packet direction is invalid.");
   }
@@ -203,7 +195,6 @@ export function readPacketMeta(value: unknown): PacketMeta {
   }
   if (!Object.hasOwn(value, "data")) throw new CaptureFileError("Packet decoded data is missing.");
   return {
-    sessionId: value.sessionId,
     direction: value.direction,
     state: value.state as ProtocolState,
     version,

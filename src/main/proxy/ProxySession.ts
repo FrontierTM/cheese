@@ -98,7 +98,6 @@ export class ProxySession {
     const local = new protocol.Client(true, this.codecVersion);
     this.local = local;
     this.relay = new ProxySessionRelay({
-      sessionId: options.sessionId,
       version: options.version,
       decodeCustomPayload: options.decodeCustomPayload,
       capture: options.capture,
@@ -146,7 +145,6 @@ export class ProxySession {
     local.setSocket(socket);
     this.transfer = new ProxyTransferController({
       version: options.version,
-      sessionId: options.sessionId,
       targetHost: options.targetHost,
       targetPort: options.targetPort,
       localAddress: this.localAddress,
@@ -219,10 +217,6 @@ export class ProxySession {
     });
   }
 
-  get id(): number {
-    return this.options.sessionId;
-  }
-
   get isAlive(): boolean {
     return !this.ended;
   }
@@ -279,7 +273,7 @@ export class ProxySession {
     if (resolvedState !== targetState) {
       return {
         ok: false,
-        reason: `Cannot send ${name} in state ${resolvedState}; session ${this.options.sessionId} is in ${targetState}.`,
+        reason: `Cannot send ${name} in state ${resolvedState}; the active session is in ${targetState}.`,
       };
     }
     if (

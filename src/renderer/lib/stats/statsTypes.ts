@@ -84,33 +84,6 @@ export interface SizeBucketStat {
   bytesShare: number;
 }
 
-export interface SessionTopPacket {
-  name: string;
-  direction: PacketDirection;
-  state: ProtocolState;
-  packetId: number;
-  count: number;
-  bytes: number;
-}
-
-export interface SessionStat {
-  sessionId: number;
-  version: string;
-  packets: number;
-  incomingPackets: number;
-  outgoingPackets: number;
-  bytes: number;
-  incomingBytes: number;
-  outgoingBytes: number;
-  packetsShare: number;
-  bytesShare: number;
-  firstTimestamp: number;
-  lastTimestamp: number;
-  durationMs: number;
-  /** Most frequent packet in the session (ties: bytes desc, name asc). */
-  topPacket: SessionTopPacket | null;
-}
-
 export interface SizePercentiles {
   p50: number;
   p90: number;
@@ -136,15 +109,11 @@ export interface EntityTypeStat {
   spawnShare: number;
   /** Share of spawns still alive at the end of the capture (0–1). */
   survivalRate: number;
-  /** Number of sessions where this type spawned. */
-  sessions: number;
   firstTimestamp: number;
   lastTimestamp: number;
 }
 
 export interface PlayerSkinStat extends PacketPlayerSkin {
-  /** Session IDs where this player profile was captured. */
-  sessions: number[];
   /** Java versions whose player-info packets carried this profile. */
   versions: string[];
   /** Number of profile packets seen for this player. */
@@ -157,9 +126,9 @@ export interface EntityStats {
   /** Types sorted by spawn count, then alive, then label. */
   types: EntityTypeStat[];
   totalSpawns: number;
-  /** Live entities at the end of the capture across all sessions. */
+  /** Live entities at the end of the capture. */
   alive: number;
-  /** Highest number of simultaneously live entities across sessions. */
+  /** Highest number of simultaneously live entities in the capture. */
   peakAlive: number;
   /** Removal events that matched a previously spawned entity. */
   destroyed: number;
@@ -167,8 +136,6 @@ export interface EntityStats {
   unknownRemovals: number;
   /** Entity lifecycle packets skipped because only metadata was kept. */
   metadataOnlySkipped: number;
-  /** Sessions with at least one entity spawn. */
-  trackedSessions: number;
   /** Player profile skins captured from player-info / 1.7 spawn packets. */
   playerSkins: PlayerSkinStat[];
 }
@@ -195,8 +162,8 @@ export interface CaptureStats {
   states: StateStat[];
   /** Always every size bucket, including empty ones. */
   sizeBuckets: SizeBucketStat[];
-  /** Sessions sorted by id ascending. */
-  sessions: SessionStat[];
+  /** Distinct Java versions present in the capture, sorted. */
+  versions: string[];
   /** Entity spawn/removal statistics from play-state capture packets. */
   entities: EntityStats;
 }

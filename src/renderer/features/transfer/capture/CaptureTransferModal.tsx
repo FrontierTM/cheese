@@ -2,7 +2,7 @@ import {
   type CaptureExportFormat,
   type CaptureImportMode,
   type CaptureImportResult,
-  summarizeMcprSessions,
+  summarizeMcprReplay,
 } from "@shared/contracts/captureFiles";
 import { captureExportBaseName, replayExportBaseName } from "@shared/contracts/exports";
 import { Download, Upload } from "lucide-react";
@@ -18,6 +18,9 @@ import { CaptureExportPanel } from "./CaptureExportPanel";
 import { CaptureImportPanel } from "./CaptureImportPanel";
 
 type TransferTab = "export" | "import";
+
+const NO_REPLAY_PACKETS_MESSAGE =
+  "This capture has no clientbound login, configuration, or play packets with retained payloads yet.";
 
 /**
  * Export/import dialog host. Mounted once at App level so an import can switch
@@ -39,7 +42,6 @@ function CaptureTransferModal({ initialTab }: { initialTab: TransferTab }) {
 
   const [tab, setTab] = useState<TransferTab>(initialTab);
   const [format, setFormat] = useState<CaptureExportFormat>("cheese");
-  const [selectedSessionId, setSelectedSessionId] = useState<number | null>(null);
   const [exporting, setExporting] = useState(false);
   const [exportError, setExportError] = useState<string | null>(null);
   const [locationOpen, setLocationOpen] = useState(false);
@@ -52,15 +54,8 @@ function CaptureTransferModal({ initialTab }: { initialTab: TransferTab }) {
   const [importResult, setImportResult] = useState<CaptureImportResult | null>(null);
 
   const busy = exporting || importing || picking;
-  const sessions = useMemo(() => summarizeMcprSessions(packets), [packets]);
-  const bestSession = useMemo(
-    () => sessions.find((session) => session.recordablePackets > 0) ?? null,
-    [sessions],
-  );
-  const selectedSession =
-    sessions.find(
-      (session) => session.sessionId === selectedSessionId && session.recordablePackets > 0,
-    ) ?? bestSession;
+  const replay = useMemo(() => summarizeMcprReplay(packets), [packets]);
+  const replayReady = replay !== null && replay.recordablePackets > 0;
   const metadataOnlyCount = useMemo(
     () => packets.filter((packet) => packet.metadataOnly === true).length,
     [packets],
@@ -82,10 +77,8 @@ function CaptureTransferModal({ initialTab }: { initialTab: TransferTab }) {
 
   const openExportLocation = () => {
     if (exporting) return;
-    if (format === "mcpr" && !selectedSession) {
-      const message =
-        "No session has clientbound login, configuration, or play packets with retained payloads yet.";
-      setExportError(message);
+    if (format === "mcpr" && !replayReady) {
+      setExportError(NO_REPLAY_PACKETS_MESSAGE);
       return;
     }
     setExportError(null);
@@ -94,14 +87,13 @@ function CaptureTransferModal({ initialTab }: { initialTab: TransferTab }) {
 
   const handleExport = async (directory: string | undefined): Promise<string | null> => {
     if (exporting) return "Another export is already running.";
-    if (format === "mcpr" && !selectedSession) {
-      return "No session has clientbound login, configuration, or play packets with retained payloads yet.";
+    if (format === "mcpr" && !replayReady) {
+      return NO_REPLAY_PACKETS_MESSAGE;
     }
     setExportError(null);
     setExporting(true);
     const result = await exportCapture({
       format,
-      ...(format === "mcpr" && selectedSession ? { sessionId: selectedSession.sessionId } : {}),
       ...(directory ? { directory } : {}),
     });
     setExporting(false);
@@ -116,11 +108,11 @@ function CaptureTransferModal({ initialTab }: { initialTab: TransferTab }) {
   const exportLocationDescription =
     format === "cheese"
       ? `Export all ${formatCount(packets.length)} captured ${packets.length === 1 ? "packet" : "packets"} as a lossless Cheese archive.`
-      : `Export session ${selectedSession?.sessionId ?? "?"} (Java ${selectedSession?.version ?? "?"}) as a clientbound ReplayMod replay.`;
+      : `Export the capture (Java ${replay?.version ?? "?"}) as a clientbound ReplayMod replay.`;
   const exportLocationFilename =
     format === "cheese"
       ? `${captureExportBaseName()}.cheese`
-      : `${replayExportBaseName(selectedSession?.version ?? "java")}.mcpr`;
+      : `${replayExportBaseName(replay?.version ?? "java")}.mcpr`;
 
   const handlePickFile = async () => {
     if (picking) return;
@@ -158,7 +150,6 @@ function CaptureTransferModal({ initialTab }: { initialTab: TransferTab }) {
       title: `Imported ${formatCount(data.importedPackets)} ${data.importedPackets === 1 ? "packet" : "packets"}`,
       description: [
         formatLabel,
-        `${data.sessionCount} ${data.sessionCount === 1 ? "session" : "sessions"}`,
         data.scope === "clientbound" ? "clientbound only" : null,
         data.replacedPackets > 0 ? `replaced ${formatCount(data.replacedPackets)}` : null,
         data.warnings.length > 0
@@ -170,12 +161,11 @@ function CaptureTransferModal({ initialTab }: { initialTab: TransferTab }) {
     });
   };
 
-  const canExport =
-    packets.length > 0 && (format === "cheese" || selectedSession !== null) && !exporting;
+  const canExport = packets.length > 0 && (format === "cheese" || replayReady) && !exporting;
   const exportDisabledReason =
     packets.length === 0
       ? "Capture a few packets first."
-      : format === "mcpr" && !selectedSession
+      : format === "mcpr" && !replayReady
         ? "No ReplayMod-compatible packets in this capture."
         : undefined;
 
@@ -294,17 +284,12 @@ function CaptureTransferModal({ initialTab }: { initialTab: TransferTab }) {
             {tab === "export" ? (
               <CaptureExportPanel
                 format={format}
-                sessions={sessions}
-                selectedSession={selectedSession}
+                replay={replay}
                 packetCount={packets.length}
                 metadataOnlyCount={metadataOnlyCount}
                 exportError={exportError}
                 onFormatChange={(next) => {
                   setFormat(next);
-                  setExportError(null);
-                }}
-                onSessionChange={(next) => {
-                  setSelectedSessionId(next);
                   setExportError(null);
                 }}
                 onClearError={() => setExportError(null)}

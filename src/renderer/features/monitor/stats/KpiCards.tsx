@@ -43,9 +43,7 @@ export function KpiCards({ stats, onOpenPacketId }: KpiCardsProps) {
           />
         </div>
         <KpiNote>
-          {formatCount(groupCount)} packet {groupCount === 1 ? "type" : "types"} ·{" "}
-          {formatCount(stats.sessions.length)}{" "}
-          {stats.sessions.length === 1 ? "session" : "sessions"}
+          {formatCount(groupCount)} packet {groupCount === 1 ? "type" : "types"}
         </KpiNote>
       </KpiCard>
 

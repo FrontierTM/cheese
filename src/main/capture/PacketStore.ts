@@ -72,8 +72,8 @@ function toSummary(packet: StoredPacket): PacketSummary {
  * kept until it is deleted, the capture is cleared, or the app exits. Optional
  * `maxPackets`/`maxBytes` limits remain available for explicit bounded stores.
  * Packet bytes never touch disk unless the user explicitly saves one.
- * Notifications are batched so busy play sessions do not flood the webview with
- * one RPC message per packet.
+ * Notifications are batched so busy play traffic does not flood the webview
+ * with one RPC message per packet.
  */
 export class PacketStore {
   private readonly maxPackets: number;
@@ -125,7 +125,6 @@ export class PacketStore {
         });
     const packet: StoredPacket = {
       id,
-      sessionId: input.sessionId,
       direction: input.direction,
       state: input.state,
       version: input.version,

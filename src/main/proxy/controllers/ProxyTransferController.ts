@@ -21,7 +21,6 @@ interface PendingTransferDelivery {
 
 export interface ProxyTransferHost {
   version: string;
-  sessionId: number;
   targetHost: string;
   targetPort: number;
   localAddress?: string;
@@ -93,7 +92,6 @@ export class ProxyTransferController {
       try {
         verdict = await this.host.authorizeTransfer(
           buildTransferAuthorizationDetails({
-            sessionId: this.host.sessionId,
             version: this.host.version,
             state,
             host,

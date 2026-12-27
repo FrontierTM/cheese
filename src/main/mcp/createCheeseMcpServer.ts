@@ -18,7 +18,7 @@ export const MCP_INSTRUCTIONS = [
   "Start with get_overview, then use get_search_syntax and search_packets (or list_packets) to find packets.",
   "Inspect packets with get_packet, get_packet_json, get_packet_hex, get_packet_field_map, get_packet_wiki, and get_packet_matches.",
   "Automate live traffic with event scripts: read get_script_api_reference, then list_scripts, get_script, save_script, set_script_enabled, get_script_logs, and delete_script. Scripts have Node.js access (require, process, fs, fetch) and can drop, rewrite, or send live packets.",
-  "Analyze traffic with get_stats and list_sessions. Export single packets with save_packet, packet data with export_packets, captures with export_capture, and a complete backup bundle with export_everything.",
+  "Analyze traffic with get_stats. Export single packets with save_packet, packet data with export_packets, captures with export_capture, and a complete backup bundle with export_everything.",
   "Read tools are safe; write/destructive tools change live app state (settings, capture, filters, proxy, accounts, scripts) and should only be used when the user asks for that change.",
 ].join(" ");
 
@@ -64,7 +64,7 @@ export function createCheeseMcpServer(backend: AppService): McpServer {
         proxy: bootstrap.proxy,
         capture: {
           packets: stats.totalPackets,
-          sessions: stats.sessions.length,
+          versions: stats.versions,
           bytes: stats.totalBytes,
           generation: bootstrap.captureGeneration,
         },
@@ -157,18 +157,14 @@ export function createCheeseMcpServer(backend: AppService): McpServer {
     "analyze_capture",
     {
       title: "Analyze the current capture",
-      description: "Guide an analysis of the captured traffic, optionally scoped to one session.",
+      description: "Guide an analysis of the captured traffic.",
       argsSchema: z.object({
         goal: z.string().optional().describe("What to look for, for example errors or chat."),
-        sessionId: z.string().optional().describe("Optional session id to focus on."),
       }),
     },
-    ({ goal, sessionId }) => {
+    ({ goal }) => {
       const bootstrap = backend.getBootstrap();
       const stats = computeCaptureStats(bootstrap.packets);
-      const scope = sessionId
-        ? `Focus on session ${sessionId}.`
-        : "Cover all sessions in the capture.";
       const target = goal?.trim()
         ? `Goal: ${goal.trim()}.`
         : "Goal: summarize protocol activity and anomalies.";
@@ -180,8 +176,8 @@ export function createCheeseMcpServer(backend: AppService): McpServer {
             content: {
               type: "text",
               text: [
-                `${target} ${scope}`,
-                `Current capture: ${stats.totalPackets} packets across ${stats.sessions.length} sessions (${stats.totalBytes} bytes).`,
+                `${target} Cover the current capture.`,
+                `Current capture: ${stats.totalPackets} packets (${stats.totalBytes} bytes).`,
                 "Workflow: call get_overview, get_search_syntax, get_stats, and search_packets; inspect interesting packets with get_packet / get_packet_json / get_packet_hex; call get_packet_wiki when protocol context helps; offer export_everything or export_packets for deliverables.",
               ].join("\n"),
             },
@@ -200,7 +196,7 @@ export function createCheeseMcpServer(backend: AppService): McpServer {
       argsSchema: z.object({
         goal: z
           .string()
-          .describe("What the script should do, including which packets or sessions."),
+          .describe("What the script should do, including which packets or session events."),
         name: z.string().optional().describe("Optional script name."),
       }),
     },

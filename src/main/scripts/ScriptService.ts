@@ -223,8 +223,8 @@ export class ScriptService {
     this.engine.sessionStarted(event);
   }
 
-  sessionEnded(sessionId: number): void {
-    this.engine.sessionEnded(sessionId);
+  sessionEnded(): void {
+    this.engine.sessionEnded();
   }
 
   dispose(): void {

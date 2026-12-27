@@ -7,7 +7,7 @@ import {
   mcprOmissionReason,
   readCaptureExportInput,
   readCaptureImportInput,
-  summarizeMcprSessions,
+  summarizeMcprReplay,
 } from "@shared/contracts/captureFiles";
 import {
   captureExportBaseName,
@@ -104,7 +104,6 @@ function makePacket(
 }
 
 interface TestPacketOverrides {
-  sessionId?: number;
   direction?: "incoming" | "outgoing";
   state?: ProtocolState;
   version?: string;
@@ -124,7 +123,6 @@ interface TestPacketOverrides {
 function testPacket(overrides: TestPacketOverrides = {}): CaptureArchivePacket {
   const raw = overrides.raw ?? Buffer.from([0x00, 0x01, 0x02]);
   return {
-    sessionId: overrides.sessionId ?? 1,
     direction: overrides.direction ?? "incoming",
     state: overrides.state ?? "play",
     version: overrides.version ?? "1.20.4",
@@ -144,7 +142,7 @@ function testPacket(overrides: TestPacketOverrides = {}): CaptureArchivePacket {
 }
 
 function summaryOf(
-  overrides: Partial<PacketSummary> & Pick<PacketSummary, "id" | "sessionId" | "name">,
+  overrides: Partial<PacketSummary> & Pick<PacketSummary, "id" | "name">,
 ): PacketSummary {
   return {
     direction: "incoming",
@@ -177,26 +175,24 @@ function setupApp(
 }
 
 describe("capture transfer classification and validation", () => {
-  test("classifies ReplayMod-exportable packets and summarizes sessions", () => {
-    const incomingLogin = summaryOf({ id: 1, sessionId: 3, name: "success", state: "login" });
+  test("classifies ReplayMod-exportable packets and summarizes the capture", () => {
+    const incomingLogin = summaryOf({ id: 1, name: "success", state: "login" });
     const encryption = summaryOf({
       id: 2,
-      sessionId: 3,
       name: "encryption_begin",
       state: "login",
     });
     const outgoing = {
-      ...summaryOf({ id: 3, sessionId: 3, name: "keep_alive" }),
+      ...summaryOf({ id: 3, name: "keep_alive" }),
       direction: "outgoing" as const,
     };
     const metadata = summaryOf({
       id: 4,
-      sessionId: 3,
       name: "keep_alive",
       metadataOnly: true,
     });
-    const status = summaryOf({ id: 5, sessionId: 3, name: "response", state: "status" });
-    const play = summaryOf({ id: 6, sessionId: 4, name: "keep_alive", version: "1.21.4" });
+    const status = summaryOf({ id: 5, name: "response", state: "status" });
+    const play = summaryOf({ id: 6, name: "keep_alive", version: "1.21.4" });
 
     expect(mcprOmissionReason(incomingLogin)).toBeNull();
     expect(mcprOmissionReason(encryption)).toBe("login_handshake");
@@ -205,7 +201,7 @@ describe("capture transfer classification and validation", () => {
     expect(mcprOmissionReason(status)).toBe("state");
     expect(isMcprRecordablePacket(play)).toBe(true);
 
-    const sessions = summarizeMcprSessions([
+    const summary = summarizeMcprReplay([
       incomingLogin,
       encryption,
       outgoing,
@@ -213,18 +209,17 @@ describe("capture transfer classification and validation", () => {
       status,
       play,
     ]);
-    expect(sessions.map((session) => session.sessionId)).toEqual([4, 3]);
-    const session3 = sessions.find((session) => session.sessionId === 3);
-    expect(session3).toMatchObject({
+    expect(summary).toMatchObject({
       version: "1.20.4",
-      totalPackets: 5,
-      recordablePackets: 1,
+      totalPackets: 6,
+      recordablePackets: 2,
       omittedPackets: 4,
       omittedOutgoing: 1,
       omittedMetadataOnly: 1,
       omittedOtherState: 1,
       omittedLoginHandshake: 1,
     });
+    expect(summarizeMcprReplay([])).toBeNull();
     expect(countMcprOmissions([incomingLogin, encryption, outgoing, metadata, status])).toEqual({
       outgoing: 1,
       metadataOnly: 1,
@@ -244,15 +239,13 @@ describe("capture transfer classification and validation", () => {
       ok: true,
       input: { format: "cheese", directory: "C:\\Exports\\Cheese" },
     });
-    expect(
-      readCaptureExportInput({ format: "mcpr", sessionId: 2, directory: "/home/tester/exports" }),
-    ).toEqual({
+    expect(readCaptureExportInput({ format: "mcpr", directory: "/home/tester/exports" })).toEqual({
       ok: true,
-      input: { format: "mcpr", sessionId: 2, directory: "/home/tester/exports" },
+      input: { format: "mcpr", directory: "/home/tester/exports" },
     });
-    expect(readCaptureExportInput({ format: "mcpr", sessionId: 2 })).toEqual({
+    expect(readCaptureExportInput({ format: "mcpr" })).toEqual({
       ok: true,
-      input: { format: "mcpr", sessionId: 2 },
+      input: { format: "mcpr" },
     });
     expect(readCaptureExportInput({ format: "cheese", directory: "relative/folder" })).toEqual({
       ok: false,
@@ -262,10 +255,6 @@ describe("capture transfer classification and validation", () => {
     const invalidDirectory = readCaptureExportInput({ format: "cheese", directory: 42 });
     expect(invalidDirectory.ok).toBe(false);
     if (!invalidDirectory.ok) expect(invalidDirectory.message).toContain("folder path");
-    expect(readCaptureExportInput({ format: "mcpr" })).toEqual({
-      ok: false,
-      message: "Choose a session to export as a ReplayMod replay.",
-    });
     expect(readCaptureExportInput({ format: "zip" })).toEqual({
       ok: false,
       message: "Choose Cheese capture or ReplayMod replay as the export format.",
@@ -427,11 +416,10 @@ describe("structured capture data codec", () => {
 });
 
 describe("Cheese capture container", () => {
-  test("round-trips all packet fields, sessions, metadata-only rows and typed data", async () => {
+  test("round-trips all packet fields, session metadata, metadata-only rows and typed data", async () => {
     const binary = makePacket("1.20.4", "play", "keep_alive", { keepAliveId: 77n });
     const packets: CaptureArchivePacket[] = [
       testPacket({
-        sessionId: 1,
         name: "keep_alive",
         raw: binary.raw,
         length: binary.raw.length,
@@ -439,7 +427,6 @@ describe("Cheese capture container", () => {
         timestamp: 1_700_000_000_100,
       }),
       testPacket({
-        sessionId: 1,
         state: "play",
         name: "metadata_only_packet",
         metadataOnly: true,
@@ -447,8 +434,6 @@ describe("Cheese capture container", () => {
         timestamp: 1_700_000_000_200,
       }),
       testPacket({
-        sessionId: 2,
-        version: "1.21.4",
         direction: "outgoing",
         state: "login",
         name: "login_start",
@@ -459,8 +444,6 @@ describe("Cheese capture container", () => {
         timestamp: 1_700_000_001_000,
       }),
       testPacket({
-        sessionId: 2,
-        version: "1.21.4",
         name: "custom_payload|test:channel",
         channel: "test:channel",
         codec: { id: "custom:test", label: "Test", source: "custom", status: "ok" },
@@ -469,26 +452,16 @@ describe("Cheese capture container", () => {
         timestamp: 1_700_000_001_100,
       }),
     ];
-    const sessions: CaptureFileSession[] = [
-      {
-        id: 1,
-        version: "1.20.4",
-        targetHost: "play.example.com",
-        targetPort: 25565,
-        startedAt: 1_700_000_000_000,
-        endedAt: 1_700_000_000_900,
-      },
-      {
-        id: 2,
-        version: "1.21.4",
-        targetHost: "localhost",
-        targetPort: 25566,
-        startedAt: 1_700_000_000_500,
-      },
-    ];
+    const session: CaptureFileSession = {
+      version: "1.20.4",
+      targetHost: "play.example.com",
+      targetPort: 25565,
+      startedAt: 1_700_000_000_000,
+      endedAt: 1_700_000_000_900,
+    };
     const buffer = await buildCaptureFile({
       packets,
-      sessions,
+      session,
       exportedAt: "2026-12-25T00:00:00.000Z",
     });
     expect(buffer.subarray(0, 8).toString("ascii")).toBe("CHSCAP01");
@@ -496,7 +469,7 @@ describe("Cheese capture container", () => {
     expect(parsed.complete).toBe(true);
     expect(parsed.warnings).toEqual([]);
     expect(parsed.exportedAt).toBe("2026-12-25T00:00:00.000Z");
-    expect(parsed.sessions).toEqual(sessions);
+    expect(parsed.session).toEqual(session);
     expect(parsed.packets).toHaveLength(4);
 
     const first = parsed.packets[0]!;
@@ -542,15 +515,12 @@ describe("Cheese capture container", () => {
     }
     const buffer = await buildCaptureFile({
       packets,
-      sessions: [
-        {
-          id: 1,
-          version: "1.20.4",
-          targetHost: "host",
-          targetPort: 25565,
-          startedAt: 1_700_000_000_000,
-        },
-      ],
+      session: {
+        version: "1.20.4",
+        targetHost: "host",
+        targetPort: 25565,
+        startedAt: 1_700_000_000_000,
+      },
       exportedAt: "2026-12-25T00:00:00.000Z",
     });
 
@@ -607,7 +577,6 @@ describe("ReplayMod .mcpr export and import", () => {
 
     const packets: CaptureArchivePacket[] = [
       testPacket({
-        sessionId: 7,
         state: "login",
         name: "encryption_begin",
         raw: Buffer.from([0x01]),
@@ -615,7 +584,6 @@ describe("ReplayMod .mcpr export and import", () => {
         timestamp: 1_000,
       }),
       testPacket({
-        sessionId: 7,
         state: "login",
         name: "success",
         packetId: 0x02,
@@ -625,7 +593,6 @@ describe("ReplayMod .mcpr export and import", () => {
         timestamp: 1_100,
       }),
       testPacket({
-        sessionId: 7,
         state: "configuration",
         name: "finish_configuration",
         packetId: 0x02,
@@ -635,7 +602,6 @@ describe("ReplayMod .mcpr export and import", () => {
         timestamp: 1_200,
       }),
       testPacket({
-        sessionId: 7,
         state: "configuration",
         direction: "outgoing",
         name: "finish_configuration",
@@ -646,7 +612,6 @@ describe("ReplayMod .mcpr export and import", () => {
         timestamp: 1_250,
       }),
       testPacket({
-        sessionId: 7,
         state: "play",
         name: "keep_alive",
         raw: keepAlive.raw,
@@ -655,7 +620,6 @@ describe("ReplayMod .mcpr export and import", () => {
         timestamp: 1_900,
       }),
       testPacket({
-        sessionId: 7,
         state: "play",
         name: "keep_alive",
         metadataOnly: true,
@@ -663,7 +627,6 @@ describe("ReplayMod .mcpr export and import", () => {
         timestamp: 2_000,
       }),
       testPacket({
-        sessionId: 7,
         state: "status",
         name: "response",
         raw: Buffer.from([0x00]),
@@ -672,7 +635,6 @@ describe("ReplayMod .mcpr export and import", () => {
       }),
     ];
     const session: CaptureFileSession = {
-      id: 7,
       version,
       targetHost: "mc.example.org",
       targetPort: 25565,
@@ -742,12 +704,11 @@ describe("ReplayMod .mcpr export and import", () => {
     expect(parsed.packets[2]?.data).toEqual(keepAlive.data);
   });
 
-  test("synthesizes login/configuration handshake packets for play-only sessions", async () => {
+  test("synthesizes login/configuration handshake packets for play-only captures", async () => {
     const keepAlive = makePacket("1.20.4", "play", "keep_alive", { keepAliveId: 77n });
     const built = await buildMcprReplay({
       packets: [
         testPacket({
-          sessionId: 3,
           state: "play",
           name: "keep_alive",
           raw: keepAlive.raw,
@@ -757,7 +718,6 @@ describe("ReplayMod .mcpr export and import", () => {
         }),
       ],
       session: {
-        id: 3,
         version: "1.20.4",
         targetHost: "host",
         targetPort: 25565,
@@ -779,7 +739,6 @@ describe("ReplayMod .mcpr export and import", () => {
     const oldBuilt = await buildMcprReplay({
       packets: [
         testPacket({
-          sessionId: 4,
           version: "1.16.5",
           state: "play",
           name: "keep_alive",
@@ -790,7 +749,6 @@ describe("ReplayMod .mcpr export and import", () => {
         }),
       ],
       session: {
-        id: 4,
         version: "1.16.5",
         targetHost: "host",
         targetPort: 25565,
@@ -805,9 +763,8 @@ describe("ReplayMod .mcpr export and import", () => {
     ]);
   });
 
-  test("reports empty and mixed-version sessions clearly", async () => {
+  test("reports empty and mixed-version captures clearly", async () => {
     const session: CaptureFileSession = {
-      id: 1,
       version: "1.20.4",
       targetHost: "host",
       targetPort: 25565,
@@ -835,7 +792,6 @@ describe("ReplayMod .mcpr export and import", () => {
     const built = await buildMcprReplay({
       packets: [
         testPacket({
-          sessionId: 2,
           state: "play",
           name: "keep_alive",
           raw: keepAlive.raw,
@@ -845,7 +801,6 @@ describe("ReplayMod .mcpr export and import", () => {
         }),
       ],
       session: {
-        id: 2,
         version: "1.20.4",
         targetHost: "host",
         targetPort: 25565,
@@ -908,7 +863,7 @@ describe("ReplayMod .mcpr export and import", () => {
 
 describe("AppService capture export/import", () => {
   async function makeNativeArchive(path: string): Promise<{
-    sessions: CaptureFileSession[];
+    session: CaptureFileSession;
     packetCount: number;
   }> {
     const version = "1.20.4";
@@ -919,10 +874,8 @@ describe("AppService capture export/import", () => {
     });
     const configFinish = makePacket(version, "configuration", "finish_configuration", {});
     const keepAlive = makePacket(version, "play", "keep_alive", { keepAliveId: 987654321n });
-    const keepAliveOther = makePacket("1.21.4", "play", "keep_alive", { keepAliveId: 55n });
     const packets: CaptureArchivePacket[] = [
       testPacket({
-        sessionId: 10,
         state: "login",
         name: "encryption_begin",
         packetId: 0x01,
@@ -931,7 +884,6 @@ describe("AppService capture export/import", () => {
         timestamp: 1_700_000_000_100,
       }),
       testPacket({
-        sessionId: 10,
         state: "login",
         name: "success",
         packetId: 0x02,
@@ -941,7 +893,6 @@ describe("AppService capture export/import", () => {
         timestamp: 1_700_000_000_200,
       }),
       testPacket({
-        sessionId: 10,
         state: "configuration",
         name: "finish_configuration",
         packetId: 0x02,
@@ -951,7 +902,6 @@ describe("AppService capture export/import", () => {
         timestamp: 1_700_000_000_300,
       }),
       testPacket({
-        sessionId: 10,
         state: "play",
         direction: "outgoing",
         name: "keep_alive",
@@ -961,7 +911,6 @@ describe("AppService capture export/import", () => {
         timestamp: 1_700_000_000_400,
       }),
       testPacket({
-        sessionId: 10,
         state: "play",
         name: "keep_alive",
         packetId: 0x24,
@@ -971,7 +920,6 @@ describe("AppService capture export/import", () => {
         timestamp: 1_700_000_000_500,
       }),
       testPacket({
-        sessionId: 10,
         state: "play",
         name: "keep_alive",
         packetId: 0x24,
@@ -980,20 +928,7 @@ describe("AppService capture export/import", () => {
         timestamp: 1_700_000_000_600,
       }),
       testPacket({
-        sessionId: 11,
-        version: "1.21.4",
-        state: "play",
-        name: "keep_alive",
-        packetId: 0x26,
-        raw: keepAliveOther.raw,
-        length: keepAliveOther.raw.length,
-        data: keepAliveOther.data,
-        timestamp: 1_700_000_000_700,
-      }),
-      testPacket({
-        sessionId: 11,
-        version: "1.21.4",
-        state: "play",
+        state: "status",
         name: "broken",
         raw: Buffer.from([0xfe, 0x01]),
         data: { invalid: true },
@@ -1002,32 +937,22 @@ describe("AppService capture export/import", () => {
         timestamp: 1_700_000_000_800,
       }),
     ];
-    const sessions: CaptureFileSession[] = [
-      {
-        id: 10,
-        version,
-        targetHost: "mc.example.org",
-        targetPort: 25565,
-        startedAt: 1_700_000_000_000,
-        endedAt: 1_700_000_000_900,
-      },
-      {
-        id: 11,
-        version: "1.21.4",
-        targetHost: "other.example.org",
-        targetPort: 25566,
-        startedAt: 1_700_000_000_050,
-      },
-    ];
+    const session: CaptureFileSession = {
+      version,
+      targetHost: "mc.example.org",
+      targetPort: 25565,
+      startedAt: 1_700_000_000_000,
+      endedAt: 1_700_000_000_900,
+    };
     writeFileSync(
       path,
       await buildCaptureFile({
         packets,
-        sessions,
+        session,
         exportedAt: "2026-12-25T00:00:00.000Z",
       }),
     );
-    return { sessions, packetCount: packets.length };
+    return { session, packetCount: packets.length };
   }
 
   test("imports a capture, exports both formats, and appends an imported ReplayMod replay", async () => {
@@ -1038,7 +963,7 @@ describe("AppService capture export/import", () => {
       outbound,
     );
     const sourcePath = join(root, "source.cheese");
-    const { packetCount } = await makeNativeArchive(sourcePath);
+    const { session: sourceSession, packetCount } = await makeNativeArchive(sourcePath);
 
     const imported = await service.importCapture({ path: sourcePath, mode: "replace" });
     // Import returns a full snapshot and must not race the renderer with clear/add events.
@@ -1054,7 +979,6 @@ describe("AppService capture export/import", () => {
       mode: "replace",
       importedPackets: packetCount,
       replacedPackets: 0,
-      sessionCount: 2,
       scope: "full",
       warnings: [],
       captureGeneration: 0,
@@ -1073,15 +997,13 @@ describe("AppService capture export/import", () => {
     const invalid = imported.data.packets.find((packet) => packet.validity === "invalid");
     expect(invalid?.diagnostic).toBe("Unable to decode");
 
-    // Re-importing as append keeps existing packets and assigns fresh packet/session ids.
+    // Re-importing as append keeps existing packets and assigns fresh packet ids.
     const appended = await service.importCapture({ path: sourcePath, mode: "append" });
     expect(appended.ok).toBe(true);
     if (!appended.ok) return;
     expect(appended.data.replacedPackets).toBe(0);
     expect(appended.data.packets).toHaveLength(packetCount * 2);
     expect(appended.data.captureGeneration).toBe(0);
-    const sessionIds = new Set(appended.data.packets.map((packet) => packet.sessionId));
-    expect(sessionIds.size).toBe(4);
 
     // Replace clears the capture and resets counters before loading the file again.
     const replaced = await service.importCapture({ path: sourcePath, mode: "replace" });
@@ -1090,9 +1012,8 @@ describe("AppService capture export/import", () => {
     expect(replaced.data.replacedPackets).toBe(packetCount * 2);
     expect(replaced.data.packets).toHaveLength(packetCount);
     expect(replaced.data.captureGeneration).toBe(1);
-    const currentPackets = replaced.data.packets;
 
-    // Full capture export preserves sessions, metadata-only lengths and invalid flags.
+    // Full capture export preserves session metadata, metadata-only lengths and invalid flags.
     const exported = await service.exportCapture({ format: "cheese" });
     expect(exported.ok).toBe(true);
     if (!exported.ok) return;
@@ -1100,23 +1021,11 @@ describe("AppService capture export/import", () => {
     expect(exported.data.filename.endsWith(".cheese")).toBe(true);
     expect(exported.data.path.startsWith(join(downloadsDir, "Cheese"))).toBe(true);
     expect(exported.data.packetCount).toBe(packetCount);
-    expect(exported.data.sessionCount).toBe(2);
     expect(exported.data.metadataOnlyCount).toBe(1);
     const exportedArchive = await parseCaptureFile(readFileSync(exported.data.path));
     expect(exportedArchive.complete).toBe(true);
     expect(exportedArchive.packets).toHaveLength(packetCount);
-    const exportedSessions = new Map(
-      exportedArchive.sessions.map((session) => [session.id, session]),
-    );
-    for (const session of exportedArchive.sessions) {
-      const originalVersion = exportedSessions.get(session.id);
-      expect(originalVersion).toBeDefined();
-      expect(session.targetHost).toBe(
-        session.version === "1.20.4" ? "mc.example.org" : "other.example.org",
-      );
-      expect(session.targetPort).toBe(session.version === "1.20.4" ? 25565 : 25566);
-      expect(session.endedAt).toBe(session.version === "1.20.4" ? 1_700_000_000_900 : undefined);
-    }
+    expect(exportedArchive.session).toEqual(sourceSession);
     const exportedMetadataOnly = exportedArchive.packets.find((packet) => packet.metadataOnly);
     expect(exportedMetadataOnly?.length).toBe(12);
     expect(exportedMetadataOnly?.raw.length).toBe(0);
@@ -1132,10 +1041,8 @@ describe("AppService capture export/import", () => {
     const exportedInvalid = exportedArchive.packets.find((packet) => packet.validity === "invalid");
     expect(exportedInvalid?.diagnostic).toBe("Unable to decode");
 
-    // ReplayMod export picks one session, omits outgoing/status/metadata-only packets, and imports back.
-    const replaySession = currentPackets.find((packet) => packet.version === "1.20.4")?.sessionId;
-    expect(replaySession).toBeDefined();
-    const replay = await service.exportCapture({ format: "mcpr", sessionId: replaySession });
+    // ReplayMod export omits outgoing/status/metadata-only packets and imports back.
+    const replay = await service.exportCapture({ format: "mcpr" });
     expect(replay.ok).toBe(true);
     if (!replay.ok) return;
     expect(replay.data).toMatchObject({
@@ -1143,10 +1050,9 @@ describe("AppService capture export/import", () => {
       version: "1.20.4",
       protocol: 765,
       packetCount: 3,
-      omittedPackets: 3,
-      sessionCount: 1,
+      omittedPackets: 4,
       durationMs: 500,
-      omissions: { outgoing: 1, metadataOnly: 1, otherState: 0, loginHandshake: 1 },
+      omissions: { outgoing: 1, metadataOnly: 1, otherState: 1, loginHandshake: 1 },
     });
     expect(replay.data.filename.endsWith(".mcpr")).toBe(true);
     const parsedReplay = await parseMcprReplay(readFileSync(replay.data.path));
@@ -1168,7 +1074,6 @@ describe("AppService capture export/import", () => {
       mode: "append",
       importedPackets: 3,
       replacedPackets: 0,
-      sessionCount: 1,
       scope: "clientbound",
       sourceVersion: "1.20.4",
       warnings: [],
@@ -1322,14 +1227,9 @@ describe("AppService capture export/import", () => {
       expect(cheeseAgain.data.filename).toContain("-2.cheese");
     }
 
-    const replaySession = imported.data.packets.find(
-      (candidate) => candidate.version === "1.20.4",
-    )?.sessionId;
-    expect(replaySession).toBeDefined();
     const replayDir = join(root, "replay-exports");
     const replay = await service.exportCapture({
       format: "mcpr",
-      sessionId: replaySession,
       directory: replayDir,
     });
     expect(replay.ok).toBe(true);
@@ -1359,13 +1259,9 @@ describe("AppService capture export/import", () => {
     expect(noPackets.ok).toBe(false);
     if (!noPackets.ok) expect(noPackets.error.code).toBe("no_packets");
 
-    const badExport = await service.exportCapture({ format: "mcpr" });
-    expect(badExport.ok).toBe(false);
-    if (!badExport.ok) expect(badExport.error.code).toBe("invalid_export");
-
-    const missingSession = await service.exportCapture({ format: "mcpr", sessionId: 9999 });
-    expect(missingSession.ok).toBe(false);
-    if (!missingSession.ok) expect(missingSession.error.code).toBe("session_not_found");
+    const noReplay = await service.exportCapture({ format: "mcpr" });
+    expect(noReplay.ok).toBe(false);
+    if (!noReplay.ok) expect(noReplay.error.code).toBe("no_packets");
 
     const unknownFile = join(root, "unknown.bin");
     writeFileSync(unknownFile, "not a capture");
@@ -1391,21 +1287,17 @@ describe("AppService capture export/import", () => {
       await buildCaptureFile({
         packets: [
           testPacket({
-            sessionId: 1,
             version: "99.99.9",
             raw: Buffer.from([0x00]),
             data: {},
           }),
         ],
-        sessions: [
-          {
-            id: 1,
-            version: "99.99.9",
-            targetHost: "future",
-            targetPort: 25565,
-            startedAt: 1,
-          },
-        ],
+        session: {
+          version: "99.99.9",
+          targetHost: "future",
+          targetPort: 25565,
+          startedAt: 1,
+        },
         exportedAt: "2026-12-25T00:00:00.000Z",
       }),
     );
@@ -1426,15 +1318,12 @@ describe("AppService capture export/import", () => {
     );
     const built = await buildCaptureFile({
       packets,
-      sessions: [
-        {
-          id: 1,
-          version: "1.20.4",
-          targetHost: "play.example.com",
-          targetPort: 25565,
-          startedAt: 1_700_000_000_000,
-        },
-      ],
+      session: {
+        version: "1.20.4",
+        targetHost: "play.example.com",
+        targetPort: 25565,
+        startedAt: 1_700_000_000_000,
+      },
       exportedAt: "2026-12-25T00:00:00.000Z",
     });
     const parsed = await parseCaptureFile(built);
@@ -1443,7 +1332,7 @@ describe("AppService capture export/import", () => {
     expect(parsed.warnings).toEqual([]);
   });
 
-  test("exports live loopback sessions with target metadata and imports the replay back", async () => {
+  test("exports a live loopback session with target metadata and imports the replay back", async () => {
     const { service, downloadsDir } = setupApp("capture-live", () => Date.now());
     expect(service.addOfflineAccount("Tester").ok).toBe(true);
 
@@ -1473,10 +1362,7 @@ describe("AppService capture export/import", () => {
         (packet) => packet.name === "finish_configuration" && packet.direction === "incoming",
       ),
     ).toBe(true);
-    const sessionId = livePackets.find((packet) => packet.name === "keep_alive")?.sessionId;
-    expect(sessionId).toBeDefined();
-
-    const replay = await service.exportCapture({ format: "mcpr", sessionId });
+    const replay = await service.exportCapture({ format: "mcpr" });
     if (!replay.ok)
       throw new Error(
         `${replay.error.code}: ${replay.error.message} | ${replay.error.context ?? ""}`,
@@ -1510,9 +1396,12 @@ describe("AppService capture export/import", () => {
     const parsedArchive = await parseCaptureFile(readFileSync(archive.data.path));
     expect(parsedArchive.complete).toBe(true);
     expect(parsedArchive.packets.some((packet) => packet.direction === "outgoing")).toBe(true);
-    const exportedSession = parsedArchive.sessions.find((session) => session.version === "1.20.4");
-    expect(exportedSession).toMatchObject({ targetHost: "127.0.0.1", targetPort: backendPort });
-    expect(exportedSession?.startedAt).toBeGreaterThan(0);
+    expect(parsedArchive.session).toMatchObject({
+      targetHost: "127.0.0.1",
+      targetPort: backendPort,
+      version: "1.20.4",
+    });
+    expect(parsedArchive.session.startedAt).toBeGreaterThan(0);
 
     // Clear and import the ReplayMod file into the workbench.
     expect(service.clearPackets().ok).toBe(true);

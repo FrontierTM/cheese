@@ -1,16 +1,15 @@
 import { describe, expect, test } from "bun:test";
 import {
-  buildCaptureFileSessions,
   buildSavedPacketDocument,
   packetsToCaptureArchive,
-  remapImportedSessions,
+  resolveCaptureSession,
+  sessionFromPackets,
 } from "@/main/app/capture/captureTransferHelpers";
 import type { CaptureArchivePacket, CaptureFileSession } from "@/main/capture/archive/captureFile";
 import type { StoredPacket } from "@/main/capture/PacketStore";
 
 function stored(overrides: Partial<StoredPacket> & Pick<StoredPacket, "id">): StoredPacket {
   return {
-    sessionId: 1,
     direction: "incoming",
     state: "play",
     version: "1.20.4",
@@ -26,8 +25,7 @@ function stored(overrides: Partial<StoredPacket> & Pick<StoredPacket, "id">): St
 }
 
 function archivePacket(
-  overrides: Partial<CaptureArchivePacket> &
-    Pick<CaptureArchivePacket, "sessionId" | "version" | "timestamp">,
+  overrides: Partial<CaptureArchivePacket> & Pick<CaptureArchivePacket, "version" | "timestamp">,
 ): CaptureArchivePacket {
   return {
     direction: "incoming",
@@ -68,94 +66,49 @@ describe("capture transfer helpers", () => {
     expect(metadataOnly?.length).toBe(2);
   });
 
-  test("merges known sessions with first-seen archive metadata", () => {
+  test("derives session metadata from the first packet and earliest timestamp", () => {
     const packets = [
-      archivePacket({ sessionId: 2, version: "1.21", timestamp: 80 }),
-      archivePacket({ sessionId: 1, version: "1.20.4", timestamp: 200 }),
-      archivePacket({ sessionId: 2, version: "1.20.4", timestamp: 40 }),
-      archivePacket({ sessionId: 1, version: "1.20.4", timestamp: 150 }),
+      archivePacket({ version: "1.21", timestamp: 80 }),
+      archivePacket({ version: "1.20.4", timestamp: 40 }),
     ];
-    const known = new Map<number, CaptureFileSession>([
-      [
-        1,
-        { id: 1, version: "1.20.4", targetHost: "play.example", targetPort: 25565, startedAt: 10 },
-      ],
-    ]);
-
-    expect(buildCaptureFileSessions(packets, known)).toEqual([
-      {
-        id: 1,
-        version: "1.20.4",
-        targetHost: "play.example",
-        targetPort: 25565,
-        startedAt: 10,
-      },
-      {
-        id: 2,
-        version: "1.21",
-        targetHost: "",
-        targetPort: 0,
-        startedAt: 40,
-      },
-    ]);
+    expect(sessionFromPackets(packets)).toEqual({
+      version: "1.21",
+      targetHost: "",
+      targetPort: 0,
+      startedAt: 40,
+    });
+    expect(sessionFromPackets([])).toEqual({
+      version: "",
+      targetHost: "",
+      targetPort: 0,
+      startedAt: 0,
+    });
   });
 
-  test("re-keys imported sessions in first-seen packet order", () => {
-    const sourceSessions: CaptureFileSession[] = [
-      {
-        id: 10,
-        version: "1.20.4",
-        targetHost: "old.example",
-        targetPort: 25565,
-        startedAt: 100,
-        endedAt: 200,
-      },
+  test("prefers known live session metadata and falls back to packets", () => {
+    const packets = [
+      archivePacket({ version: "1.20.4", timestamp: 200 }),
+      archivePacket({ version: "1.20.4", timestamp: 150 }),
     ];
-    const sourcePackets = [
-      archivePacket({ sessionId: 10, version: "1.20.4", timestamp: 150 }),
-      archivePacket({ sessionId: 20, version: "1.21", timestamp: 50 }),
-      archivePacket({ sessionId: 10, version: "1.20.4", timestamp: 120 }),
-    ];
-    let nextId = 100;
-    const { mapping, sessions } = remapImportedSessions(
-      sourceSessions,
-      sourcePackets,
-      () => ++nextId,
-    );
+    const known: CaptureFileSession = {
+      version: "1.20.4",
+      targetHost: "play.example",
+      targetPort: 25565,
+      startedAt: 10,
+    };
 
-    expect([...mapping.entries()]).toEqual([
-      [10, 101],
-      [20, 102],
-    ]);
-    expect([...sessions.entries()]).toEqual([
-      [
-        101,
-        {
-          id: 101,
-          version: "1.20.4",
-          targetHost: "old.example",
-          targetPort: 25565,
-          startedAt: 100,
-          endedAt: 200,
-        },
-      ],
-      [
-        102,
-        {
-          id: 102,
-          version: "1.21",
-          targetHost: "",
-          targetPort: 0,
-          startedAt: 50,
-        },
-      ],
-    ]);
+    expect(resolveCaptureSession(packets, known)).toEqual(known);
+    expect(resolveCaptureSession(packets, null)).toEqual({
+      version: "1.20.4",
+      targetHost: "",
+      targetPort: 0,
+      startedAt: 150,
+    });
   });
 
   test("builds the standalone saved-packet document", () => {
     const packet = stored({
       id: 4,
-      sessionId: 3,
       packetId: 0x0a,
       timestamp: 1_700_000_000_000,
       data: { count: 5n, omitted: undefined },
@@ -167,7 +120,6 @@ describe("capture transfer helpers", () => {
       savedAt: new Date(1_700_000_000_500).toISOString(),
       packet: {
         id: 4,
-        sessionId: 3,
         direction: "incoming",
         state: "play",
         version: "1.20.4",

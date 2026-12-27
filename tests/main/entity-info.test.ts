@@ -47,7 +47,6 @@ function packet(
   overrides: Partial<CaptureRecordInput> = {},
 ): CaptureRecordInput {
   return {
-    sessionId: 1,
     direction: "incoming",
     state: "play",
     version: "1.20.4",

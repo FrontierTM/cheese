@@ -8,7 +8,6 @@ export const SCRIPT_HOST_KEYS = {
   config: "__cheeseRuntimeConfig",
   inbox: "__cheeseInbox",
   timerId: "__cheeseTimerId",
-  timerSession: "__cheeseTimerSession",
   deliver: "__cheeseDeliver",
   runTimer: "__cheeseRunTimer",
 } as const;
@@ -164,7 +163,6 @@ export const SCRIPT_RUNTIME_SOURCE = `
 
   const listeners = [];
   const allowedEvents = config.events;
-  let currentSessionId = null;
 
   function matches(listenerEvent, eventName) {
     if (listenerEvent === eventName) return true;
@@ -231,8 +229,8 @@ export const SCRIPT_RUNTIME_SOURCE = `
     sendToClient: function (name, data, options) {
       return sendPacket("incoming", name, data, options);
     },
-    sessions: function () {
-      return call("sessions", null);
+    session: function () {
+      return call("session", null);
     },
     proxyState: function () {
       return call("proxyState", null);
@@ -247,12 +245,10 @@ export const SCRIPT_RUNTIME_SOURCE = `
       throw new TypeErrorCtor("Packet data must be an object.");
     }
     const opts = options && typeof options === "object" ? options : {};
-    const sessionId = opts.sessionId === undefined ? currentSessionId : opts.sessionId;
     return call("sendPacket", {
       direction: direction,
       name: name,
       data: data === undefined || data === null ? {} : data,
-      sessionId: sessionId === undefined ? null : sessionId,
       state: opts.state === undefined ? null : opts.state,
     });
   }
@@ -283,11 +279,10 @@ export const SCRIPT_RUNTIME_SOURCE = `
     }
   }
 
-  function runTimer(id, sessionValue) {
+  function runTimer(id) {
     const timer = timers.get(id);
     if (!timer) return;
     if (!timer.repeating) timers.delete(id);
-    currentSessionId = typeof sessionValue === "number" ? sessionValue : null;
     try {
       const result = timer.handler.apply(undefined, timer.args);
       if (result && typeof result.then === "function") {
@@ -297,8 +292,6 @@ export const SCRIPT_RUNTIME_SOURCE = `
       }
     } catch (error) {
       reportError(error);
-    } finally {
-      currentSessionId = null;
     }
   }
 
@@ -307,7 +300,6 @@ export const SCRIPT_RUNTIME_SOURCE = `
     const event = {
       type: eventName,
       direction: packet.direction,
-      sessionId: packet.sessionId,
       version: packet.version,
       state: packet.state,
       name: packet.name,
@@ -349,13 +341,7 @@ export const SCRIPT_RUNTIME_SOURCE = `
       const packet = payload.packet;
       const built = createPacketEvent(eventName, packet);
       const packetState = built.packetState;
-      currentSessionId = packet.sessionId;
-      let handled = 0;
-      try {
-        handled = runHandlers(eventName, built.event, packetState);
-      } finally {
-        currentSessionId = null;
-      }
+      const handled = runHandlers(eventName, built.event, packetState);
       const modified = !packetState.dropped && packetState.modified;
       return encode({
         dropped: packetState.dropped,
@@ -366,12 +352,10 @@ export const SCRIPT_RUNTIME_SOURCE = `
     }
 
     const session = payload.session || {};
-    const sessionId = typeof session.sessionId === "number" ? session.sessionId : null;
     const event =
       eventName === "session.start"
         ? freeze({
             type: eventName,
-            sessionId: sessionId,
             version: session.version,
             targetHost: session.targetHost,
             targetPort: session.targetPort,
@@ -379,18 +363,11 @@ export const SCRIPT_RUNTIME_SOURCE = `
           })
         : freeze({
             type: eventName,
-            sessionId: sessionId,
             version: session.version,
             timestamp: session.timestamp,
             durationMs: session.durationMs,
           });
-    currentSessionId = sessionId;
-    let handled = 0;
-    try {
-      handled = runHandlers(eventName, event, null);
-    } finally {
-      currentSessionId = null;
-    }
+    const handled = runHandlers(eventName, event, null);
     return encode({ dropped: false, modified: false, handled: handled, data: null });
   }
 

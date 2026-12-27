@@ -22,11 +22,10 @@ export function registerExportTools(server: McpServer, backend: AppService): voi
     {
       title: "Export packets as JSON, JSONL, or CSV",
       description:
-        "Write captured packets to one file. Scope with an optional search query and/or sessionId. Includes full metadata, optional decoded JSON, and optional raw hex bytes per packet. Writes to Downloads/Cheese unless directory is provided.",
+        "Write captured packets to one file. Scope with an optional search query. Includes full metadata, optional decoded JSON, and optional raw hex bytes per packet. Writes to Downloads/Cheese unless directory is provided.",
       inputSchema: z.object({
         format: z.enum(["json", "jsonl", "csv"]).default("json"),
         query: z.string().optional().describe("Optional Cheese search query limiting packets."),
-        sessionId: z.number().int().nonnegative().optional(),
         includeDecoded: z.boolean().default(true),
         includeRawHex: z.boolean().default(true),
         directory: directoryField,
@@ -38,7 +37,6 @@ export function registerExportTools(server: McpServer, backend: AppService): voi
         await exportPacketsFile(backend, {
           format: args.format,
           ...(args.query !== undefined ? { query: args.query } : {}),
-          ...(args.sessionId !== undefined ? { sessionId: args.sessionId } : {}),
           includeDecoded: args.includeDecoded,
           includeRawHex: args.includeRawHex,
           ...(args.directory !== undefined ? { directory: args.directory } : {}),
@@ -52,10 +50,9 @@ export function registerExportTools(server: McpServer, backend: AppService): voi
     {
       title: "Export capture statistics",
       description:
-        "Write traffic statistics as JSON or a Markdown report, optionally scoped to one session and/or search query. Writes to Downloads/Cheese unless directory is provided.",
+        "Write traffic statistics as JSON or a Markdown report, optionally scoped to a search query. Writes to Downloads/Cheese unless directory is provided.",
       inputSchema: z.object({
         format: z.enum(["json", "md"]).default("md"),
-        sessionId: z.number().int().nonnegative().optional(),
         query: z.string().optional(),
         directory: directoryField,
       }),
@@ -65,7 +62,6 @@ export function registerExportTools(server: McpServer, backend: AppService): voi
       unwrap(
         await exportStatsFile(backend, {
           format: args.format,
-          ...(args.sessionId !== undefined ? { sessionId: args.sessionId } : {}),
           ...(args.query !== undefined ? { query: args.query } : {}),
           ...(args.directory !== undefined ? { directory: args.directory } : {}),
         }),
@@ -136,7 +132,7 @@ export function registerExportTools(server: McpServer, backend: AppService): voi
     {
       title: "Export everything",
       description:
-        "Create a timestamped cheese-everything folder containing: capture.cheese archive, per-session ReplayMod .mcpr replays, full packets.jsonl (decoded + raw hex), stats.json, stats.md, importable filters.json + filter-config.json, importable codecs.json, scripts.json, settings.json, redacted preferences.json + accounts.json, catalog.json, packet-types.json for captured versions, log files (includeLogs=true), and manifest.json. Use this for a complete backup or to hand the capture to another tool.",
+        "Create a timestamped cheese-everything folder containing: capture.cheese archive, ReplayMod .mcpr replay when eligible, full packets.jsonl (decoded + raw hex), stats.json, stats.md, importable filters.json + filter-config.json, importable codecs.json, scripts.json, settings.json, redacted preferences.json + accounts.json, catalog.json, packet-types.json for captured versions, log files (includeLogs=true), and manifest.json. Use this for a complete backup or to hand the capture to another tool.",
       inputSchema: z.object({
         directory: directoryField,
         includeLogs: z

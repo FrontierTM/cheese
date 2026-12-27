@@ -290,7 +290,6 @@ describe("packet round-trip validation", () => {
       const store = new PacketStore({ batchDelayMs: 1000 });
       const raw = keepAlivePacket();
       const summary = store.add({
-        sessionId: 1,
         direction: "incoming",
         state: "play",
         version: "1.20.4",
@@ -307,7 +306,6 @@ describe("packet round-trip validation", () => {
       expect(store.getValidation(summary.id)).toBe(detail?.validation ?? null);
 
       const invalidSummary = store.add({
-        sessionId: 1,
         direction: "incoming",
         state: "play",
         version: "1.20.4",
@@ -469,7 +467,7 @@ describe("live proxy resilience", () => {
         5000,
         "valid keep_alive after invalid packets",
       );
-      expect(service.getProxyState().activeSessions).toBe(1);
+      expect(service.getProxyState().sessionActive).toBe(true);
       expect(
         service.getBootstrap().packets.filter((packet) => packet.validity === "invalid").length,
       ).toBeGreaterThanOrEqual(2);
@@ -522,7 +520,7 @@ describe("live proxy resilience", () => {
         expect(outgoingDetail.data.detail?.validation?.reason).toBe("unknown_packet_id");
         expect(outgoingDetail.data.detail?.preview.rawHex).toBe(outgoingUnknown.toString("hex"));
       }
-      expect(service.getProxyState().activeSessions).toBe(1);
+      expect(service.getProxyState().sessionActive).toBe(true);
     });
 
     client.end();

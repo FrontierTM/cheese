@@ -4,21 +4,14 @@ import { fail, ok } from "@/main/actionResult";
 import type { CaptureFileSession } from "@/main/capture/archive/captureFile";
 import type { PacketStore } from "@/main/capture/PacketStore";
 import { isSupportedVersion } from "@/main/protocol/catalog";
-import { allocateSessionId } from "@/main/proxy/ProxyServer";
 import type { ParsedCaptureImport } from "./captureImportReader";
-import { remapImportedSessions } from "./captureTransferHelpers";
 
 export interface CaptureImportApplyOptions {
   packetStore: PacketStore;
-  captureSessions: Map<number, CaptureFileSession>;
+  getSession: () => CaptureFileSession | null;
+  setSession: (session: CaptureFileSession | null) => void;
   resetCapturePolicyState: () => void;
   setSuppressStoreEvents: (suppressed: boolean) => void;
-}
-
-function pruneEndedSessions(sessions: Map<number, CaptureFileSession>): void {
-  for (const [sessionId, session] of sessions) {
-    if (session.endedAt !== undefined) sessions.delete(sessionId);
-  }
 }
 
 export async function applyImportedCapture(
@@ -28,7 +21,7 @@ export async function applyImportedCapture(
 ): Promise<ActionResult<CaptureImportResult>> {
   const {
     format,
-    sessions: sourceSessions,
+    session: sourceSession,
     packets: sourcePackets,
     warnings,
     sourceVersion,
@@ -52,11 +45,6 @@ export async function applyImportedCapture(
       );
     }
   }
-  const { mapping, sessions: importedSessions } = remapImportedSessions(
-    sourceSessions,
-    sourcePackets,
-    allocateSessionId,
-  );
 
   options.packetStore.flush();
   let replacedPackets = 0;
@@ -64,16 +52,15 @@ export async function applyImportedCapture(
   try {
     if (mode === "replace") {
       replacedPackets = options.packetStore.clear();
-      pruneEndedSessions(options.captureSessions);
+      options.setSession(sourceSession);
       options.resetCapturePolicyState();
+    } else if (options.getSession() === null) {
+      options.setSession(sourceSession);
     }
     for (const packet of sourcePackets) {
-      const mappedSessionId = mapping.get(packet.sessionId);
-      if (mappedSessionId === undefined) continue;
       const metadataOnly = packet.metadataOnly === true;
       options.packetStore.add(
         {
-          sessionId: mappedSessionId,
           direction: packet.direction,
           state: packet.state,
           version: packet.version,
@@ -91,9 +78,6 @@ export async function applyImportedCapture(
         { metadataOnly, length: packet.length },
       );
     }
-    for (const [newId, session] of importedSessions) {
-      options.captureSessions.set(newId, session);
-    }
     options.packetStore.flush();
   } finally {
     options.setSuppressStoreEvents(false);
@@ -103,7 +87,6 @@ export async function applyImportedCapture(
     mode,
     importedPackets: sourcePackets.length,
     replacedPackets,
-    sessionCount: importedSessions.size,
     packets: options.packetStore.getSummaries(),
     captureGeneration: options.packetStore.currentGeneration,
     warnings,

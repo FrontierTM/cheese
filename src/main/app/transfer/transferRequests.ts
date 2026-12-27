@@ -75,14 +75,6 @@ export class TransferRequestBroker {
     }
   }
 
-  cancelSession(sessionId: number): void {
-    for (const [requestId, pending] of [...this.pending]) {
-      if (pending.request.sessionId === sessionId) {
-        this.settle(requestId, "deny", "deny");
-      }
-    }
-  }
-
   cancelAll(): void {
     this.settleAll("deny", "deny");
   }

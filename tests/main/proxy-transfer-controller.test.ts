@@ -15,7 +15,6 @@ function setup(overrides: Partial<ProxyTransferHost> = {}) {
   let active = true;
   const host: ProxyTransferHost = {
     version: "1.21",
-    sessionId: 7,
     targetHost: "old.example",
     targetPort: 25565,
     localAddress: "127.0.0.1",

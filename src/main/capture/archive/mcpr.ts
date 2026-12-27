@@ -20,7 +20,7 @@ const MCPR_RECORDING_ENTRY = "recording.tmcpr";
 const MCPR_METADATA_ENTRY = "metaData.json";
 
 export interface BuildMcprInput {
-  /** Packets for one session; non-recordable packets are counted and skipped. */
+  /** Captured packets; non-recordable packets are counted and skipped. */
   packets: readonly CaptureArchivePacket[];
   session: CaptureFileSession;
   /** Timestamp used for ZIP headers and metadata fallback. */
@@ -47,7 +47,7 @@ export interface ParsedMcprReplay {
   protocol: number;
   date: number;
   serverName: string;
-  /** Parsed clientbound packets; `sessionId` is a placeholder (0) until imported. */
+  /** Parsed clientbound packets. */
   packets: CaptureArchivePacket[];
   warnings: string[];
 }
@@ -93,8 +93,8 @@ function syntheticLoginPackets(
 }
 
 /**
- * Build a ReplayMod `.mcpr` ZIP (format version 14) from one session's
- * captured packets. ReplayMod stores a single clientbound packet stream, so
+ * Build a ReplayMod `.mcpr` ZIP (format version 14) from the captured packets.
+ * ReplayMod stores a single clientbound packet stream, so
  * outgoing, status/handshake, metadata-only, and login encryption/compression
  * packets are omitted and counted.
  */
@@ -107,14 +107,14 @@ export async function buildMcprReplay(input: BuildMcprInput): Promise<BuiltMcprR
   const recordable = input.packets.filter(isMcprRecordablePacket);
   if (recordable.length === 0) {
     throw new CaptureFileError(
-      "This session has no clientbound login, configuration, or play packets with retained payloads to export for ReplayMod.",
+      "This capture has no clientbound login, configuration, or play packets with retained payloads to export for ReplayMod.",
       "invalid_capture_file",
     );
   }
   for (const packet of recordable) {
     if (packet.version !== version) {
       throw new CaptureFileError(
-        `Session ${input.session.id} mixes Java versions (${version} and ${packet.version}); ReplayMod replays require one protocol version.`,
+        `This capture mixes Java versions (${version} and ${packet.version}); ReplayMod replays require one protocol version.`,
         "invalid_capture_file",
       );
     }
@@ -166,7 +166,7 @@ export async function buildMcprReplay(input: BuildMcprInput): Promise<BuiltMcprR
     if (offset < previousOffset) offset = previousOffset;
     if (offset > MAX_INT32) {
       throw new CaptureFileError(
-        "This session is too long to export as a ReplayMod replay (timestamps exceed 32-bit milliseconds).",
+        "This capture is too long to export as a ReplayMod replay (timestamps exceed 32-bit milliseconds).",
         "capture_too_large",
       );
     }
@@ -285,7 +285,6 @@ export async function parseMcprReplay(data: Buffer): Promise<ParsedMcprReplay> {
       throw new CaptureFileError("Replay packet timestamps exceed the supported date range.");
     }
     packets.push({
-      sessionId: 0,
       direction: "incoming",
       state,
       version,

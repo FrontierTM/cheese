@@ -26,11 +26,9 @@ function setupService(
   options: {
     dataDir?: string;
     now?: () => number;
-    sessions?: () => ScriptSessionSummary[];
+    session?: () => ScriptSessionSummary | null;
     proxyState?: () => ProxyState;
-    sendPacket?: (
-      request: ScriptSendPacketRequest,
-    ) => { ok: true; sessionId: number } | { ok: false; reason: string };
+    sendPacket?: (request: ScriptSendPacketRequest) => { ok: true } | { ok: false; reason: string };
     logFlushDelayMs?: number;
   } = {},
 ) {
@@ -42,15 +40,15 @@ function setupService(
   const sent: ScriptSendPacketRequest[] = [];
   const logs: ScriptLogEntry[] = [];
   const changes: ScriptsSnapshot[] = [];
-  const sessions = options.sessions ?? (() => []);
+  const currentSession = options.session ?? (() => null);
   const host: ScriptHost = {
     sendPacket: (request) => {
       sent.push(request);
       if (options.sendPacket) return options.sendPacket(request);
-      return { ok: true, sessionId: request.sessionId ?? 1 };
+      return { ok: true };
     },
-    listSessions: () => sessions(),
-    getProxyState: () => options.proxyState?.() ?? { status: "stopped", activeSessions: 0 },
+    getSession: () => currentSession(),
+    getProxyState: () => options.proxyState?.() ?? { status: "stopped", sessionActive: false },
   };
   const service = new ScriptService({
     dataDir,
@@ -65,7 +63,6 @@ function setupService(
 
 function packetInput(
   overrides: Partial<{
-    sessionId: number;
     version: string;
     state: "login" | "configuration" | "play";
     direction: "incoming" | "outgoing";
@@ -77,7 +74,6 @@ function packetInput(
   }> = {},
 ) {
   return {
-    sessionId: 1,
     version: "1.20.4",
     state: "play" as const,
     direction: "incoming" as const,
@@ -211,14 +207,20 @@ describe("ScriptService CRUD and persistence", () => {
 describe("ScriptEngine event dispatch", () => {
   test("runs session and packet handlers, rewrites data, drops packets, and sends packets", async () => {
     const { service, sent, logs, changes } = setupService({
-      proxyState: () => ({ status: "listening", activeSessions: 1, version: "1.20.4" }),
+      session: () => ({
+        version: "1.20.4",
+        targetHost: "mc.example",
+        targetPort: 25565,
+        startedAt: 1,
+      }),
+      proxyState: () => ({ status: "listening", sessionActive: true, version: "1.20.4" }),
     });
     const created = service.saveScript({
       name: "Worker",
       description: "",
       source: `
-        cheese.on("session.start", (event) => console.log("start", event.sessionId, event.version, event.targetPort));
-        cheese.on("session.end", (event) => console.log("end", event.sessionId, event.durationMs));
+        cheese.on("session.start", (event) => console.log("start", event.version, event.targetPort));
+        cheese.on("session.end", (event) => console.log("end", event.durationMs));
         cheese.on("packet", (event) => console.log("raw", event.rawHex.length > 0));
         cheese.on("packet.incoming", (event) => {
           if (event.name === "keep_alive") {
@@ -227,7 +229,7 @@ describe("ScriptEngine event dispatch", () => {
               id: event.data.keepAliveId,
               bytes: new Uint8Array([1, 2, 3]),
             });
-            console.log("sessions", cheese.sessions().length, cheese.proxyState().status);
+            console.log("session", cheese.session().version, cheese.proxyState().status);
             event.data.keepAliveId = event.data.keepAliveId + 1n;
             event.modify();
           }
@@ -244,14 +246,13 @@ describe("ScriptEngine event dispatch", () => {
     const id = created.data.script.id;
 
     service.sessionStarted({
-      sessionId: 4,
       version: "1.20.4",
       targetHost: "mc.example",
       targetPort: 25565,
       timestamp: Date.now(),
     });
 
-    const replace = service.interceptPacket(packetInput({ sessionId: 4 }));
+    const replace = service.interceptPacket(packetInput());
     expect(replace.action).toBe("replace");
     if (replace.action === "replace") {
       expect(replace.data).toEqual({ keepAliveId: 124n });
@@ -268,7 +269,6 @@ describe("ScriptEngine event dispatch", () => {
 
     expect(sent).toHaveLength(1);
     expect(sent[0]).toEqual({
-      sessionId: 4,
       direction: "outgoing",
       name: "note",
       data: { id: 123n, bytes: Buffer.from([1, 2, 3]) },
@@ -298,15 +298,15 @@ describe("ScriptEngine event dispatch", () => {
     // Emptying chat_command drops required fields, so encoding fails safely and the packet is allowed.
     expect(invalidReplacement.action).toBe("allow");
 
-    service.sessionEnded(4);
+    service.sessionEnded();
 
-    await waitUntil(() => logs.some((entry) => entry.message.startsWith("end 4")), 1000, "logs");
+    await waitUntil(() => logs.some((entry) => entry.message.startsWith("end ")), 1000, "logs");
     const messages = logs.map((entry) => entry.message);
-    expect(messages.some((message) => message.startsWith("start 4 1.20.4 25565"))).toBe(true);
+    expect(messages.some((message) => message.startsWith("start 1.20.4 25565"))).toBe(true);
     expect(messages.some((message) => message.startsWith("raw true"))).toBe(true);
     expect(messages).toContain("ka 123n");
-    expect(messages).toContain("sessions 0 listening");
-    expect(messages.some((message) => message.startsWith("end 4 "))).toBe(true);
+    expect(messages).toContain("session 1.20.4 listening");
+    expect(messages.some((message) => message.startsWith("end "))).toBe(true);
     expect(messages.some((message) => message.includes("Could not re-encode chat_command"))).toBe(
       true,
     );
@@ -459,7 +459,7 @@ describe("ScriptEngine event dispatch", () => {
         fs.writeFileSync(path.join(__dirname, "out.txt"), "written by script");
         cheese.on("packet.incoming", async (event) => {
           await new Promise((resolve) => setTimeout(resolve, 15));
-          console.log("async done", event.sessionId);
+          console.log("async done", event.name);
         });
       `,
       enabled: true,
@@ -480,9 +480,9 @@ describe("ScriptEngine event dispatch", () => {
     expect(readFileSync(join(scriptsDir, "out.txt"), "utf8")).toBe("written by script");
     expect(service.snapshot().statuses[id]?.state).toBe("ready");
 
-    expect(service.interceptPacket(packetInput({ sessionId: 3 })).action).toBe("allow");
+    expect(service.interceptPacket(packetInput()).action).toBe("allow");
     await waitUntil(
-      () => logs.some((entry) => entry.message === "async done 3"),
+      () => logs.some((entry) => entry.message === "async done keep_alive"),
       1000,
       "async handler log",
     );
@@ -499,7 +499,7 @@ describe("ScriptEngine event dispatch", () => {
     });
     expect(rejecting.ok).toBe(true);
     if (!rejecting.ok) return;
-    service.interceptPacket(packetInput({ sessionId: 3 }));
+    service.interceptPacket(packetInput());
     await waitUntil(
       () => logs.some((entry) => entry.message.includes("async boom")),
       1000,
@@ -572,7 +572,7 @@ describe("ScriptEngine event dispatch", () => {
     service.dispose();
   });
 
-  test("supports interval callbacks with the originating session and clears logs", async () => {
+  test("supports interval callbacks and clears logs", async () => {
     const { service, logs, sent } = setupService();
     const created = service.saveScript({
       name: "Ticker",
@@ -593,7 +593,6 @@ describe("ScriptEngine event dispatch", () => {
     expect(created.ok).toBe(true);
     service.interceptPacket(
       packetInput({
-        sessionId: 9,
         direction: "outgoing",
         name: "chat",
         data: {},
@@ -601,10 +600,8 @@ describe("ScriptEngine event dispatch", () => {
       }),
     );
     await waitUntil(() => logs.some((entry) => entry.message === "tick 2"), 1000, "timer ticks");
-    expect(sent.some((request) => request.name === "tick_packet" && request.sessionId === 9)).toBe(
-      true,
-    );
-    expect(sent.some((request) => request.sessionId === 9 && request.data.count === 2)).toBe(true);
+    expect(sent.some((request) => request.name === "tick_packet")).toBe(true);
+    expect(sent.some((request) => request.data.count === 2)).toBe(true);
 
     const cleared = service.clearLogs();
     expect(cleared.ok).toBe(true);
@@ -638,7 +635,7 @@ describe("scripting proxy integration", () => {
         name: "Traffic rules",
         description: "Live integration script",
         source: `
-          cheese.on("session.start", (event) => console.log("started", event.sessionId, event.targetHost));
+          cheese.on("session.start", (event) => console.log("started", event.version, event.targetHost));
           cheese.on("packet.incoming", (event) => {
             if (event.name !== "keep_alive") return;
             console.log("ka", event.data.keepAliveId);
@@ -650,7 +647,7 @@ describe("scripting proxy integration", () => {
               cheese.sendToServer("keep_alive", { keepAliveId: 444n });
             }
           });
-          cheese.on("session.end", (event) => console.log("ended", event.sessionId));
+          cheese.on("session.end", (event) => console.log("ended", event.durationMs));
         `,
         enabled: true,
       });

@@ -9,7 +9,6 @@ import { toJsonSafe } from "@/main/capture/preview/jsonSafe";
 
 export interface SearchablePacket {
   id: number;
-  sessionId: number;
   direction: PacketDirection;
   state: ProtocolState;
   version: string;

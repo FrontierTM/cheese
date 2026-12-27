@@ -20,7 +20,6 @@ import {
 function packet(overrides: Partial<PacketSummary> = {}): PacketSummary {
   return {
     id: 7,
-    sessionId: 1,
     direction: "incoming",
     state: "play",
     version: "1.20.4",
@@ -73,7 +72,6 @@ describe("query parser basics", () => {
     expect(matches("incoming", summary)).toBe(true);
     expect(matches("outgoing", summary)).toBe(false);
     expect(matches("1.20.4", summary)).toBe(true);
-    expect(matches("session 1", summary)).toBe(true);
     expect(matches("2 KB", summary)).toBe(true);
     expect(matches("2 KB 1.20.4", summary)).toBe(true);
     expect(matches("2 KB 1.19", summary)).toBe(false);
@@ -117,9 +115,9 @@ describe("query parser basics", () => {
     expect(hasBlockingDiagnostics(parseSearchQuery("id:/1a/"))).toBe(true);
   });
 
-  test("dir, state, session, version qualifiers", () => {
+  test("dir, state, version qualifiers", () => {
     const incoming = packet();
-    const outgoing = packet({ direction: "outgoing", state: "configuration", sessionId: 4 });
+    const outgoing = packet({ direction: "outgoing", state: "configuration" });
     expect(matches("dir:in", incoming)).toBe(true);
     expect(matches("dir:incoming", incoming)).toBe(true);
     expect(matches("direction:s2c", incoming)).toBe(true);
@@ -139,13 +137,7 @@ describe("query parser basics", () => {
       "Unknown state “bogus”. Use handshake, status, login, configuration, or play.",
     );
 
-    expect(matches("session:4", outgoing)).toBe(true);
-    expect(matches("session:1", incoming)).toBe(true);
-    expect(matches("session:1", packet({ sessionId: 10 }))).toBe(false);
-    expect(matches("session:1..3", packet({ sessionId: 2 }))).toBe(true);
-    expect(matches("session:2,4", outgoing)).toBe(true);
-    expect(matches("session:4..*", outgoing)).toBe(true);
-    expect(errorMessage("session:abc")).toBe("Expected a session number (3) or range (1..4).");
+    expect(errorMessage("session:1")).toContain("Unknown filter “session:”");
 
     expect(matches("version:1.20.4", incoming)).toBe(true);
     expect(matches("version:1.20.*", incoming)).toBe(true);
@@ -419,7 +411,7 @@ describe("diagnostics and recovery", () => {
       "Unknown filter “pakcet:”. Did you mean “packet:”?",
     );
     expect(errorMessage("nonsense:x")).toBe(
-      "Unknown filter “nonsense:”. Try packet:, id:, dir:, state:, session:, version:, size:, in:, strings:, json:, or hex:.",
+      "Unknown filter “nonsense:”. Try packet:, id:, dir:, state:, version:, size:, in:, strings:, json:, or hex:.",
     );
   });
 

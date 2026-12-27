@@ -18,7 +18,7 @@ import { GithubIcon } from "@/renderer/components/ui/feedback/GithubIcon";
 import { Spinner } from "@/renderer/components/ui/feedback/Spinner";
 import { REPO_URL } from "@/renderer/lib/platform/links";
 import { action } from "@/renderer/lib/platform/rpc";
-import { formatEndpoint, formatSessions } from "@/renderer/lib/text/format";
+import { formatEndpoint } from "@/renderer/lib/text/format";
 import { cn } from "@/renderer/lib/ui/cn";
 import { type MonitorView, useAppStore } from "@/renderer/store/appStore";
 
@@ -57,7 +57,7 @@ export function MonitorNavbar() {
       : { host: settings.targetHost, port: settings.targetPort });
   const version = proxy.version ?? settings.version;
   const account = proxy.account;
-  const sessions = proxy.activeSessions ?? 0;
+  const sessionActive = proxy.sessionActive;
 
   const handleDisconnect = async () => {
     if (stopping) return;
@@ -108,8 +108,8 @@ export function MonitorNavbar() {
             <span>·</span>
             <span>Java {version || "—"}</span>
             <span>·</span>
-            <span className={sessions > 0 ? "text-mint" : undefined}>
-              {formatSessions(sessions)}
+            <span className={sessionActive ? "text-mint" : undefined}>
+              {sessionActive ? "Session active" : "No active session"}
             </span>
             {account ? (
               <>

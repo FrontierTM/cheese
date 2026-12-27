@@ -64,7 +64,6 @@ export type TransferDecision = "allow" | "always_allow" | "deny";
 /** One pending server transfer request shown in the renderer prompt. */
 export interface TransferRequest {
   id: string;
-  sessionId: number;
   version: string;
   state: "configuration" | "play";
   /** Destination host and port requested by the upstream server. */
@@ -154,7 +153,7 @@ export interface PacketCodecSummary {
 
 /** One entity spawned by a play-state packet. */
 export interface PacketEntitySpawn {
-  /** Entity key scoped to one session: `e:<numeric entity id>`. */
+  /** Entity key scoped to the active session: `e:<numeric entity id>`. */
   key: string;
   /** Canonical entity type identifier (for example `zombie` or `experience_orb`). */
   type: string;
@@ -193,7 +192,6 @@ export interface PacketEntityInfo {
 
 export interface PacketSummary {
   id: number;
-  sessionId: number;
   direction: PacketDirection;
   state: ProtocolState;
   version: string;
@@ -476,7 +474,7 @@ export interface ProxyState {
     username: string;
     mode: AccountMode;
   };
-  activeSessions: number;
+  sessionActive: boolean;
   startedAt?: number;
 }
 

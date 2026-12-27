@@ -383,7 +383,7 @@ const scenarios = {
     await load("live");
     await waitForText("Follow tail");
     await evaluate(`window.__previewEmit("transferRequested", {
-      id: "transfer-1", sessionId: 1, version: "1.21.4", state: "play",
+      id: "transfer-1", version: "1.21.4", state: "play",
       host: "lobby.example.net", port: 25565, fromHost: "play.example.com", fromPort: 25565,
       timestamp: Date.now()
     })`);

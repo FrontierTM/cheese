@@ -237,7 +237,7 @@ export function FilterActionsSection({
             <CircleAlert className="mt-px size-3.5 shrink-0" aria-hidden="true" />
             <span className="min-w-0">
               This query scans packet content. Capture exclusions need a metadata-only query
-              (packet:, channel:, dir:, state:, origin:, size:, id:, session:, or version:).
+              (packet:, channel:, dir:, state:, origin:, size:, id:, or version:).
             </span>
           </p>
         ) : null}

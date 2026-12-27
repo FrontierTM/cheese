@@ -28,11 +28,6 @@ function formatSeen(player: PlayerSkinStat): string {
   return `${formatDateTime(player.firstSeenTimestamp)} → ${formatDateTime(player.lastSeenTimestamp)}`;
 }
 
-function formatSessions(player: PlayerSkinStat): string {
-  if (player.sessions.length === 0) return "None";
-  return player.sessions.map((id) => `Session ${id}`).join(", ");
-}
-
 export interface PlayerRosterTriggerProps {
   players: readonly PlayerSkinStat[];
   onOpen: () => void;
@@ -282,7 +277,6 @@ function PlayerDetailCard({ player, pinned }: { player: PlayerSkinStat; pinned: 
           value={player.ping !== undefined ? `${formatCount(player.ping)} ms` : "Not captured"}
           mono={player.ping !== undefined}
         />
-        <DetailRow label="Sessions" value={formatSessions(player)} />
         <DetailRow
           label="Java versions"
           value={player.versions.length > 0 ? player.versions.join(", ") : "—"}

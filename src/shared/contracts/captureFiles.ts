@@ -4,7 +4,7 @@ import { readExportDirectoryField } from "./exports";
 import type { PacketSummary } from "./models";
 
 /** Versioned Cheese whole-capture archive format. */
-export const CAPTURE_ARCHIVE_FORMAT = "cheese-capture@1";
+export const CAPTURE_ARCHIVE_FORMAT = "cheese-capture@2";
 /** Generator string written into Cheese capture headers and ReplayMod metadata. */
 export const CAPTURE_GENERATOR = "Cheese 0.1.0";
 /** ReplayMod metadata file format version written by Cheese. */
@@ -22,8 +22,6 @@ export type CaptureImportFormat = "cheese" | "mcpr";
 
 export interface CaptureExportInput {
   format: CaptureExportFormat;
-  /** Required for MCPR exports: one session = one protocol version and one replay stream. */
-  sessionId?: number;
   /** Absolute folder chosen in the export-location popup; omitted means Downloads/Cheese. */
   directory?: string;
 }
@@ -43,18 +41,16 @@ export interface CaptureExportResult {
   directory: string;
   /** Packets written to the exported file. */
   packetCount: number;
-  sessionCount: number;
   sizeBytes: number;
   /** Cheese capture exports only. */
   metadataOnlyCount?: number;
   /** ReplayMod exports only. */
-  sessionId?: number;
   version?: string;
   protocol?: number;
   durationMs?: number;
   omittedPackets?: number;
   omissions?: CaptureExportOmissions;
-  /** Synthetic LoginSuccess/FinishConfiguration packets added for play-only sessions. */
+  /** Synthetic LoginSuccess/FinishConfiguration packets added for play-only captures. */
   syntheticPackets?: number;
 }
 
@@ -69,7 +65,6 @@ export interface CaptureImportResult {
   importedPackets: number;
   /** Packets cleared from the current capture before a replacement import. */
   replacedPackets: number;
-  sessionCount: number;
   packets: PacketSummary[];
   captureGeneration: number;
   warnings: string[];
@@ -96,14 +91,7 @@ export function readCaptureExportInput(value: unknown): CaptureExportInputResult
   if (!directory.ok) return directory;
   const destination = directory.directory ? { directory: directory.directory } : {};
   if (record.format === "cheese") return { ok: true, input: { format: "cheese", ...destination } };
-  if (
-    typeof record.sessionId !== "number" ||
-    !Number.isSafeInteger(record.sessionId) ||
-    record.sessionId < 0
-  ) {
-    return { ok: false, message: "Choose a session to export as a ReplayMod replay." };
-  }
-  return { ok: true, input: { format: "mcpr", sessionId: record.sessionId, ...destination } };
+  return { ok: true, input: { format: "mcpr", ...destination } };
 }
 
 export type CaptureImportInputResult =
@@ -159,8 +147,7 @@ export function isMcprRecordablePacket(packet: McprReplayPacket): boolean {
   return mcprOmissionReason(packet) === null;
 }
 
-export interface McprSessionSummary {
-  sessionId: number;
+export interface McprReplaySummary {
   version: string;
   totalPackets: number;
   recordablePackets: number;
@@ -172,43 +159,36 @@ export interface McprSessionSummary {
   latestTimestamp: number;
 }
 
-/** Group captured summaries into one ReplayMod export candidate per session. */
-export function summarizeMcprSessions(packets: readonly PacketSummary[]): McprSessionSummary[] {
-  const bySession = new Map<number, McprSessionSummary>();
+/** Summarize the captured packets for a ReplayMod replay; null when empty. */
+export function summarizeMcprReplay(packets: readonly PacketSummary[]): McprReplaySummary | null {
+  const first = packets[0];
+  if (!first) return null;
+  const summary: McprReplaySummary = {
+    version: first.version,
+    totalPackets: 0,
+    recordablePackets: 0,
+    omittedPackets: 0,
+    omittedOutgoing: 0,
+    omittedMetadataOnly: 0,
+    omittedOtherState: 0,
+    omittedLoginHandshake: 0,
+    latestTimestamp: first.timestamp,
+  };
   for (const packet of packets) {
-    let session = bySession.get(packet.sessionId);
-    if (!session) {
-      session = {
-        sessionId: packet.sessionId,
-        version: packet.version,
-        totalPackets: 0,
-        recordablePackets: 0,
-        omittedPackets: 0,
-        omittedOutgoing: 0,
-        omittedMetadataOnly: 0,
-        omittedOtherState: 0,
-        omittedLoginHandshake: 0,
-        latestTimestamp: packet.timestamp,
-      };
-      bySession.set(packet.sessionId, session);
-    }
-    session.totalPackets += 1;
-    if (packet.timestamp > session.latestTimestamp) session.latestTimestamp = packet.timestamp;
+    summary.totalPackets += 1;
+    if (packet.timestamp > summary.latestTimestamp) summary.latestTimestamp = packet.timestamp;
     const omission = mcprOmissionReason(packet);
     if (omission === null) {
-      session.recordablePackets += 1;
+      summary.recordablePackets += 1;
       continue;
     }
-    session.omittedPackets += 1;
-    if (omission === "outgoing") session.omittedOutgoing += 1;
-    else if (omission === "metadata_only") session.omittedMetadataOnly += 1;
-    else if (omission === "state") session.omittedOtherState += 1;
-    else session.omittedLoginHandshake += 1;
+    summary.omittedPackets += 1;
+    if (omission === "outgoing") summary.omittedOutgoing += 1;
+    else if (omission === "metadata_only") summary.omittedMetadataOnly += 1;
+    else if (omission === "state") summary.omittedOtherState += 1;
+    else summary.omittedLoginHandshake += 1;
   }
-  return [...bySession.values()].sort(
-    (left, right) =>
-      right.latestTimestamp - left.latestTimestamp || right.sessionId - left.sessionId,
-  );
+  return summary;
 }
 
 export function countMcprOmissions(packets: readonly McprReplayPacket[]): CaptureExportOmissions {

@@ -31,9 +31,9 @@ import type { SessionStartInfo } from "@/main/proxy/ProxyServer";
 import { applyImportedCapture } from "./captureImportApply";
 import { parseCaptureImportData, readCaptureImportFile } from "./captureImportReader";
 import {
-  buildCaptureFileSessions,
   buildSavedPacketDocument,
   packetsToCaptureArchive,
+  resolveCaptureSession,
 } from "./captureTransferHelpers";
 import { resolveExportDirectory, writeUniqueFile } from "./exportFiles";
 
@@ -52,7 +52,7 @@ export interface CaptureTransferServiceOptions {
  * capture/replay import, and the in-memory session metadata used by exports.
  */
 export class CaptureTransferService {
-  private readonly captureSessions = new Map<number, CaptureFileSession>();
+  private captureSession: CaptureFileSession | null = null;
   private readonly packetStore: PacketStore;
   private readonly downloadsDir: string;
   private readonly now: () => number;
@@ -68,24 +68,20 @@ export class CaptureTransferService {
   }
 
   sessionStarted(session: SessionStartInfo, startedAt: number): void {
-    this.captureSessions.set(session.sessionId, {
-      id: session.sessionId,
+    this.captureSession = {
       version: session.version,
       targetHost: session.targetHost,
       targetPort: session.targetPort,
       startedAt,
-    });
+    };
   }
 
-  sessionEnded(sessionId: number, endedAt: number): void {
-    const session = this.captureSessions.get(sessionId);
-    if (session) this.captureSessions.set(sessionId, { ...session, endedAt });
+  sessionEnded(endedAt: number): void {
+    if (this.captureSession) this.captureSession = { ...this.captureSession, endedAt };
   }
 
-  pruneEndedSessions(): void {
-    for (const [sessionId, session] of this.captureSessions) {
-      if (session.endedAt !== undefined) this.captureSessions.delete(sessionId);
-    }
+  pruneEndedSession(): void {
+    if (this.captureSession?.endedAt !== undefined) this.captureSession = null;
   }
 
   async savePacket(
@@ -172,11 +168,10 @@ export class CaptureTransferService {
           "Capture a few packets before exporting a Cheese capture.",
         );
       }
-      const sessions = buildCaptureFileSessions(packets, this.captureSessions);
       try {
         const buffer = await buildCaptureFile({
           packets,
-          sessions,
+          session: resolveCaptureSession(packets, this.captureSession),
           exportedAt: new Date(now).toISOString(),
         });
         const written = await writeUniqueFile(
@@ -199,7 +194,6 @@ export class CaptureTransferService {
           filename: written.filename,
           directory,
           packetCount: packets.length,
-          sessionCount: sessions.length,
           metadataOnlyCount: packets.filter((packet) => packet.metadataOnly === true).length,
           sizeBytes: buffer.length,
         });
@@ -208,39 +202,25 @@ export class CaptureTransferService {
       }
     }
 
-    const sessionId = parsed.input.sessionId as number;
-    const sessionPackets = packets.filter((packet) => packet.sessionId === sessionId);
-    if (sessionPackets.length === 0) {
+    if (packets.length === 0) {
       return fail(
-        "session_not_found",
-        "Session not found",
-        "That session is no longer in the capture, so it can't be exported as a replay.",
+        "no_packets",
+        "Nothing to export",
+        "Capture a few packets before exporting a ReplayMod replay.",
       );
     }
-    if (!sessionPackets.some(isMcprRecordablePacket)) {
+    if (!packets.some(isMcprRecordablePacket)) {
       return fail(
         "no_replay_packets",
         "Nothing to replay",
-        "This session has no clientbound login, configuration, or play packets with retained payloads to export for ReplayMod.",
+        "This capture has no clientbound login, configuration, or play packets with retained payloads to export for ReplayMod.",
         "Cheese captures keep both directions and metadata-only rows; export the full capture as .cheese instead.",
       );
     }
-    const session =
-      this.captureSessions.get(sessionId) ??
-      ({
-        id: sessionId,
-        version: sessionPackets[0]?.version ?? "",
-        targetHost: "",
-        targetPort: 0,
-        startedAt: sessionPackets.reduce(
-          (minimum, packet) => Math.min(minimum, packet.timestamp),
-          sessionPackets[0]?.timestamp ?? 0,
-        ),
-      } satisfies CaptureFileSession);
     try {
       const built = await buildMcprReplay({
-        packets: sessionPackets,
-        session,
+        packets,
+        session: resolveCaptureSession(packets, this.captureSession),
         now,
       });
       const written = await writeUniqueFile(
@@ -263,8 +243,6 @@ export class CaptureTransferService {
         filename: written.filename,
         directory,
         packetCount: built.packetCount,
-        sessionCount: 1,
-        sessionId,
         version: built.version,
         protocol: built.protocol,
         durationMs: built.durationMs,
@@ -287,7 +265,7 @@ export class CaptureTransferService {
         "export_failed",
         "Could not export capture",
         error.message,
-        "Try exporting the full capture as .cheese or choose a different session.",
+        "Try exporting the full capture as .cheese instead.",
       );
     }
     return fail(
@@ -348,7 +326,10 @@ export class CaptureTransferService {
     if (!imported.ok) return imported;
     return applyImportedCapture(imported.data, parsed.input.mode, {
       packetStore: this.packetStore,
-      captureSessions: this.captureSessions,
+      getSession: () => this.captureSession,
+      setSession: (session) => {
+        this.captureSession = session;
+      },
       resetCapturePolicyState: this.resetCapturePolicyState,
       setSuppressStoreEvents: this.setSuppressStoreEvents,
     });

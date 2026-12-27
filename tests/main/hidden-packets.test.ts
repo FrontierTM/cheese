@@ -50,7 +50,6 @@ function packet(
 ): PacketSummary {
   return {
     id: 1,
-    sessionId: 1,
     version: "1.20.4",
     packetId: 0,
     provenance: { kind: "relayed" },

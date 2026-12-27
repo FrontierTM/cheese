@@ -6,13 +6,13 @@ Cheese is a desktop Minecraft: Java Edition proxy and packet workbench. Your Min
 
 ## What it can do
 
-- Proxy full Java Edition sessions (login, configuration, play) with the offline or Microsoft account you choose.
+- Proxy one full Java Edition session (login, configuration, play) at a time per window with the offline or Microsoft account you choose.
 - Show incoming and outgoing packets in a live list with Hex, JSON, Strings, and Minecraft Wiki views. Hex and JSON views link fields to their bytes.
 - Search packets with a query language (`packet:`, `dir:`, `state:`, `json:`, `hex:`, `size:`, and more) and save filters for highlights or alerts.
 - Stats page with packet counts, bandwidth, timeline, protocol breakdowns, and largest packets.
 - Reveal custom payload contents with built-in codecs or your own field-by-field codecs.
-- Script on proxy events in JavaScript: inspect, drop, rewrite, or send packets during live sessions from the Scripts page, with a live console, timeouts, and action limits. JavaScript, JSON, and packet search queries are syntax-highlighted in editors and previews.
-- Export and import captures as `.cheese` files, or export a session as a ReplayMod `.mcpr` replay.
+- Script on proxy events in JavaScript: inspect, drop, rewrite, or send packets during the live session from the Scripts page, with a live console, timeouts, and action limits. JavaScript, JSON, and packet search queries are syntax-highlighted in editors and previews.
+- Export and import captures as `.cheese` files, or export the capture as a ReplayMod `.mcpr` replay.
 - Built-in local MCP server (Streamable HTTP) with bearer auth and tools for search, packet inspection, stats, filters, codecs, scripts, proxy control, and complete exports.
 - Optional settings for the MCP port/token, transfer redirects, chat signing, interface scale, and file logging.
 
@@ -76,7 +76,7 @@ The **Scripts** page runs event-driven JavaScript inside the main process. Write
 
 ```js
 cheese.on("session.start", (event) => {
-  console.log("Session " + event.sessionId + " connected (" + event.version + ")");
+  console.log("Session connected (" + event.version + ")");
 });
 
 cheese.on("packet.incoming", (event) => {
@@ -102,15 +102,15 @@ const fs = require("node:fs");
 const path = require("node:path");
 
 cheese.on("session.start", (event) => {
-  fs.appendFileSync(path.join(__dirname, "sessions.log"), "session " + event.sessionId + " started\n");
+  fs.appendFileSync(path.join(__dirname, "sessions.log"), "session started (" + event.version + ")\n");
 });
 ```
 
 Scripts run with the same OS permissions as Cheese, so there is no security sandbox: only enable scripts you trust.
 
-Events: `packet`, `packet.incoming` (server to client), `packet.outgoing` (client to server), `session.start`, and `session.end`. Packet events expose decoded `data`, `rawHex`, `name`, `state`, `version`, `sessionId`, and helpers `drop()`, `modify()`, and `setData()`. Returning `false` from a packet handler also drops the packet. Dropped packets are not forwarded or captured; rewritten packets are captured with `proxy_rewritten · script_rewritten` provenance, and packets sent by scripts are captured as `proxy_generated · script_sent`.
+Events: `packet`, `packet.incoming` (server to client), `packet.outgoing` (client to server), `session.start`, and `session.end`. Packet events expose decoded `data`, `rawHex`, `name`, `state`, `version`, and helpers `drop()`, `modify()`, and `setData()`. Returning `false` from a packet handler also drops the packet. Dropped packets are not forwarded or captured; rewritten packets are captured with `proxy_rewritten · script_rewritten` provenance, and packets sent by scripts are captured as `proxy_generated · script_sent`.
 
-The API also includes `cheese.sendToServer(name, data, options?)`, `cheese.sendToClient(name, data, options?)`, `cheese.sessions()`, `cheese.proxyState()`, `console.log/info/warn/error/debug`, and `setTimeout`/`setInterval`/`setImmediate`/`queueMicrotask` (timers and immediates are cleared on reload or disable). Each event’s synchronous portion and timer callbacks get a 50 ms budget, top-level code gets 250 ms, and each event allows up to 16 sent packets and 20 log lines. Packet decisions (drop, modify, returned `false`) must happen synchronously before the first `await`; async work and Node callbacks continue after the handler returns, outside the budget, so handle their errors. Up to 32 scripts can be stored; the console keeps the last 250 lines. Sync errors and timeouts leave the affected packet unchanged and mark the script as errored until it is saved or re-enabled. Scripts can send during login, configuration, and play in the peer's current protocol state.
+The API also includes `cheese.sendToServer(name, data, options?)`, `cheese.sendToClient(name, data, options?)`, `cheese.session()`, `cheese.proxyState()`, `console.log/info/warn/error/debug`, and `setTimeout`/`setInterval`/`setImmediate`/`queueMicrotask` (timers and immediates are cleared on reload or disable). Each event’s synchronous portion and timer callbacks get a 50 ms budget, top-level code gets 250 ms, and each event allows up to 16 sent packets and 20 log lines. Packet decisions (drop, modify, returned `false`) must happen synchronously before the first `await`; async work and Node callbacks continue after the handler returns, outside the budget, so handle their errors. Up to 32 scripts can be stored; the console keeps the last 250 lines. Sync errors and timeouts leave the affected packet unchanged and mark the script as errored until it is saved or re-enabled. Scripts can send during login, configuration, and play in the peer's current protocol state.
 
 ## MCP server
 
@@ -133,17 +133,18 @@ The server binds to `127.0.0.1` only, validates the `Host`/`Origin` headers, req
 Available tools (annotated read-only or destructive where appropriate):
 
 - **Workspace & control**: `get_overview`, `get_catalog`, `get_proxy_state`, `get_log_status`, `get_settings`, `update_settings`, `get_preferences`, `update_preferences`, `list_accounts`, `add_offline_account`, `delete_account`, Microsoft device-code sign-in tools, `start_listening`, `stop_listening`, `list_pending_transfers`, `respond_transfer`, `resend_packet`, `get_packet_types`.
-- **Search & packets**: `get_search_syntax`, `search_packets`, `list_packets`, `list_sessions`, `get_stats`, `get_packet`, `get_packet_detail`, `get_packet_previews`, `get_packet_json`, `get_packet_hex`, `get_packet_field_map`, `get_packet_wiki`, `get_packet_matches`, `delete_packet`, `clear_packets`, `save_packet`, `import_capture`.
+- **Search & packets**: `get_search_syntax`, `search_packets`, `list_packets`, `get_stats`, `get_packet`, `get_packet_detail`, `get_packet_previews`, `get_packet_json`, `get_packet_hex`, `get_packet_field_map`, `get_packet_wiki`, `get_packet_matches`, `delete_packet`, `clear_packets`, `save_packet`, `import_capture`.
 - **Filters, profiles & codecs**: `get_filter_config`, `evaluate_filters`, `create_filter`, `update_filter`, `delete_filter`, `set_filter_enabled`, `import_filters`, `save_recent_searches`, hidden packet type tools, capture detail level tools, filter profile tools, `list_codecs`, `import_codecs`, `save_codec`, `delete_codec`, `set_codec_enabled`.
 - **Scripts**: `get_script_api_reference`, `list_scripts`, `get_script`, `save_script`, `delete_script`, `set_script_enabled`, `get_script_logs`, `clear_script_logs`. `save_script` compile-checks the source, keeps a script disabled by default when creating it, and reloads it when it is enabled. Scripts have full Node.js access and `set_script_enabled` can start or stop scripts that modify live traffic, so use it deliberately.
-- **Exports**: `export_capture` (`.cheese` or ReplayMod `.mcpr`), `export_packets` (JSON, JSONL, or CSV with optional query/session scope), `export_stats`, `export_filters`, `export_codecs`, `export_text_file`, and `export_everything`.
+- **Exports**: `export_capture` (`.cheese` or ReplayMod `.mcpr`), `export_packets` (JSON, JSONL, or CSV with optional query scope), `export_stats`, `export_filters`, `export_codecs`, `export_text_file`, and `export_everything`.
 
-`export_everything` writes a timestamped `cheese-everything-<timestamp>/` folder containing the `.cheese` capture, one `.mcpr` per eligible session, full `packets.jsonl` (decoded data and raw hex), `stats.json`/`stats.md`, importable `filters.json` and `codecs.json` plus `filter-config.json`, `scripts.json` (saved scripts and source), `settings.json`, redacted `preferences.json` (MCP token blanked) and `accounts.json` (auth cache keys stripped), `catalog.json`, `packet-types.json` for captured versions, log files, and a `manifest.json` with every file and size.
+`export_everything` writes a timestamped `cheese-everything-<timestamp>/` folder containing the `.cheese` capture, a `.mcpr` replay when the capture is eligible, full `packets.jsonl` (decoded data and raw hex), `stats.json`/`stats.md`, importable `filters.json` and `codecs.json` plus `filter-config.json`, `scripts.json` (saved scripts and source), `settings.json`, redacted `preferences.json` (MCP token blanked) and `accounts.json` (auth cache keys stripped), `catalog.json`, `packet-types.json` for captured versions, log files, and a `manifest.json` with every file and size.
 
 MCP also exposes resources (`cheese://overview`, `cheese://filters`, `cheese://codecs`, `cheese://scripts`, `cheese://script-api`, `cheese://stats`, `cheese://search-syntax`) and prompts (`analyze_capture`, `find_and_export`, `write_script`). The auth token is stored in `preferences.json`; exports deliberately redact it.
 
 ## Things to know
 
+- Each Cheese window handles one Minecraft session at a time. A second client connection is refused while the active session is connected.
 - The local listener does not authenticate or encrypt your Minecraft client. Keep it on `127.0.0.1` unless you know what you are doing.
 - Filters, hidden packet types, and stats only observe traffic. Only enabled scripts and packets you explicitly resend can drop, edit, or inject traffic; disabled scripts never run. Scripts have full Node.js access as your user, so only enable code you trust. See [Scripting](#scripting) for the API and limits.
 - Supported versions run from 1.7 through 26.4.1 (whatever the bundled protocol data covers). Bedrock and classic 0.30c are not supported.

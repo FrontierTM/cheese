@@ -20,7 +20,6 @@ export interface SessionIdentity {
 }
 
 export interface CaptureRecordInput {
-  sessionId: number;
   direction: PacketDirection;
   state: ProtocolState;
   version: string;
@@ -45,7 +44,6 @@ export interface CaptureRecordInput {
 export type TransferVerdict = "allow" | "deny";
 
 export interface TransferAuthorizationDetails {
-  sessionId: number;
   version: string;
   state: "configuration" | "play";
   /** Destination requested by the upstream server. */
@@ -63,7 +61,6 @@ export interface RedirectEndpoint {
 }
 
 export interface PacketInterceptInput {
-  sessionId: number;
   version: string;
   state: ProtocolState;
   direction: PacketDirection;
@@ -81,7 +78,6 @@ export type PacketInterceptDecision =
 export type PacketInterceptor = (input: PacketInterceptInput) => PacketInterceptDecision;
 
 export interface ProxySessionOptions {
-  sessionId: number;
   version: string;
   targetHost: string;
   targetPort: number;

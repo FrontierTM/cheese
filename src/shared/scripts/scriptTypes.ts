@@ -71,7 +71,7 @@ export const SCRIPT_API_REFERENCE: readonly ScriptApiDoc[] = [
   {
     signature: "event fields",
     summary:
-      "Packet events: sessionId, version, state, direction, name, packetId, length, timestamp, data, rawHex.",
+      "Packet events: version, state, direction, name, packetId, length, timestamp, data, rawHex.",
   },
   {
     signature: "event.drop() / return false",
@@ -83,16 +83,15 @@ export const SCRIPT_API_REFERENCE: readonly ScriptApiDoc[] = [
   },
   {
     signature: "cheese.sendToServer(name, data?, options?)",
-    summary:
-      "Send to the upstream server. options: { sessionId?, state? }; defaults to the event's session.",
+    summary: "Send to the upstream server in the active session. options: { state? }.",
   },
   {
     signature: "cheese.sendToClient(name, data?, options?)",
-    summary: "Send to the local client. options: { sessionId?, state? }.",
+    summary: "Send to the local client in the active session. options: { state? }.",
   },
   {
-    signature: "cheese.sessions() · cheese.proxyState()",
-    summary: "Read active sessions and the current proxy state.",
+    signature: "cheese.session() · cheese.proxyState()",
+    summary: "Read the active session (or null) and the current proxy state.",
   },
   {
     signature: "console.log / info / warn / error / debug",
@@ -124,7 +123,7 @@ export const SCRIPT_EXAMPLE = `// Example: log chat traffic and watch session li
 // Packet decisions and sync handlers share a ${MAX_SCRIPT_EXECUTION_MS} ms budget per event.
 
 cheese.on("session.start", (event) => {
-  console.log("Session " + event.sessionId + " connected (" + event.version + ")");
+  console.log("Session connected (" + event.version + ")");
 });
 
 cheese.on("packet.incoming", (event) => {
@@ -138,7 +137,7 @@ cheese.on("packet.outgoing", (event) => {
 });
 
 cheese.on("session.end", (event) => {
-  console.log("Session " + event.sessionId + " ended after " + event.durationMs + " ms");
+  console.log("Session ended after " + event.durationMs + " ms");
 });
 
 // Drop a packet:     return false;
@@ -205,7 +204,6 @@ export function emptyScriptsSnapshot(): ScriptsSnapshot {
 
 /** Session facts available to `session.start` handlers. */
 export interface ScriptSessionStartEvent {
-  sessionId: number;
   version: string;
   targetHost: string;
   targetPort: number;
@@ -214,14 +212,12 @@ export interface ScriptSessionStartEvent {
 
 /** Session facts available to `session.end` handlers. */
 export interface ScriptSessionEndEvent {
-  sessionId: number;
   version: string | null;
   timestamp: number;
   durationMs: number;
 }
 
 export interface ScriptSessionSummary {
-  sessionId: number;
   version: string;
   targetHost: string;
   targetPort: number;
@@ -229,8 +225,6 @@ export interface ScriptSessionSummary {
 }
 
 export interface ScriptSendPacketRequest {
-  /** null picks the only active session or lets the host report the ambiguity. */
-  sessionId: number | null;
   /** "incoming" delivers to the local client; "outgoing" sends to the upstream server. */
   direction: PacketDirection;
   name: string;
@@ -239,13 +233,12 @@ export interface ScriptSendPacketRequest {
   state: ProtocolState | null;
 }
 
-export type ScriptSendPacketResult =
-  { ok: true; sessionId: number } | { ok: false; reason: string };
+export type ScriptSendPacketResult = { ok: true } | { ok: false; reason: string };
 
 /** Capabilities the script runtime needs from the proxy host. */
 export interface ScriptHost {
   sendPacket(request: ScriptSendPacketRequest): ScriptSendPacketResult;
-  listSessions(): ScriptSessionSummary[];
+  getSession(): ScriptSessionSummary | null;
   getProxyState(): import("@shared/contracts/models").ProxyState;
 }
 

@@ -421,7 +421,6 @@ describe("PacketStore field maps", () => {
     });
     const store = new PacketStore({ batchDelayMs: 1000 });
     const summary = store.add({
-      sessionId: 1,
       direction: "incoming",
       state: "play",
       version: "1.20.4",
@@ -449,7 +448,6 @@ describe("PacketStore field maps", () => {
   test("stores null for packets that cannot be mapped", () => {
     const store = new PacketStore({ batchDelayMs: 1000 });
     const summary = store.add({
-      sessionId: 1,
       direction: "incoming",
       state: "play",
       version: "1.20.4",

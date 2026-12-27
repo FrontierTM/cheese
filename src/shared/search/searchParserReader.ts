@@ -212,7 +212,7 @@ export class SearchQueryReader {
       const suggestion = suggestQualifier(keyRaw);
       const message = suggestion
         ? `Unknown filter “${keyRaw}:”. Did you mean “${suggestion}:”?`
-        : `Unknown filter “${keyRaw}:”. Try packet:, id:, dir:, state:, session:, version:, size:, in:, strings:, json:, or hex:.`;
+        : `Unknown filter “${keyRaw}:”. Try packet:, id:, dir:, state:, version:, size:, in:, strings:, json:, or hex:.`;
       this.highlight(tokenStart, end, "error");
       this.diag("error", message, tokenStart, end);
       return null;

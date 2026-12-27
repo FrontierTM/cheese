@@ -18,10 +18,8 @@ import {
   ORIGIN_VALUES,
   parseIdValue,
   parseNumericRanges,
-  parseSessionValue,
   parseSizeRanges,
   SCOPE_VALUES,
-  SESSION_MESSAGE,
   SIZE_MESSAGE,
   STATE_VALUES,
 } from "./searchValues";
@@ -105,14 +103,6 @@ export function buildQualifierLeaf(
         ID_MESSAGE,
       );
       return parsed.ok ? { kind: "id", ranges: parsed.ranges } : fail(parsed.message);
-    }
-
-    case "session": {
-      if (value.type === "regex") return fail(SESSION_MESSAGE);
-      const items = listItems();
-      if (!items) return fail(SESSION_MESSAGE);
-      const parsed = parseNumericRanges(items.join(","), parseSessionValue, SESSION_MESSAGE);
-      return parsed.ok ? { kind: "session", ranges: parsed.ranges } : fail(parsed.message);
     }
 
     case "size": {

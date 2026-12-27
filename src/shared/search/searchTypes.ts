@@ -14,7 +14,7 @@ import type {
  * - whitespace = implicit AND; `AND`, `OR`, `NOT` (uppercase only) and `-` (prefix)
  * - `( ... )` groups; precedence NOT > AND > OR
  * - `"quoted text"`, `/regex/flags`
- * - qualifiers: packet:, channel:, id:, dir:, state:, origin:, session:,
+ * - qualifiers: packet:, channel:, id:, dir:, state:, origin:,
  *   version:, size:, in:, strings:, json:, hex:
  */
 
@@ -29,7 +29,7 @@ export type StringMatcher =
   | { type: "glob"; pattern: string; lower: string; regex: RegExp }
   | { type: "regex"; regex: RegExp; source: string; flags: string };
 
-/** Inclusive byte range used for packet ids, sessions, and payload sizes. */
+/** Inclusive numeric range used for packet ids and payload sizes. */
 export interface NumberRange {
   min: number;
   max: number;
@@ -55,7 +55,6 @@ export type QueryLeaf =
   | { kind: "dir"; directions: PacketDirection[] }
   | { kind: "state"; states: ProtocolState[] }
   | { kind: "origin"; provenances: PacketProvenanceKind[] }
-  | { kind: "session"; ranges: NumberRange[] }
   | { kind: "version"; matchers: StringMatcher[] }
   | { kind: "size"; ranges: NumberRange[] }
   | { kind: "in"; scopes: TextScope[] }
@@ -130,7 +129,6 @@ export type QualifierKey =
   | "dir"
   | "state"
   | "origin"
-  | "session"
   | "version"
   | "size"
   | "in"
@@ -145,7 +143,6 @@ export const QUALIFIER_HELP: Record<QualifierKey, string> = {
   dir: "Direction — in / incoming or out / outgoing",
   state: "Protocol state — handshake, status, login, configuration, play",
   origin: "Packet origin — relayed, generated, rewritten, or proxy (both)",
-  session: "Session id — number or range like 1..4",
   version: "Minecraft version — exact, 1.20.* wildcard, or /regex/",
   size: "Payload size in bytes — >1kb, <64b, 64..512, 1kb..4mb",
   in: "Where plain terms are searched — strings, json, hex, meta, or all",
@@ -169,7 +166,6 @@ const QUALIFIER_ALIASES: Record<string, QualifierKey> = {
   phase: "state",
   origin: "origin",
   provenance: "origin",
-  session: "session",
   version: "version",
   size: "size",
   len: "size",

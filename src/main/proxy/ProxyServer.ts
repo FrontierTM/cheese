@@ -14,15 +14,13 @@ import {
 import type { SessionJoinClient } from "./upstreamEncryption";
 
 export interface SessionStartInfo {
-  sessionId: number;
   version: string;
   targetHost: string;
   targetPort: number;
 }
 
-/** Active session facts exposed to scripts through `cheese.sessions()`. */
+/** Active session facts exposed to scripts through `cheese.session()`. */
 export interface ProxySessionSummary {
-  sessionId: number;
   version: string;
   targetHost: string;
   targetPort: number;
@@ -54,11 +52,11 @@ export interface ProxyServerOptions {
 
   onSessionStarted?(session: SessionStartInfo): void;
 
-  onSessionEnded?(sessionId: number): void;
+  onSessionEnded?(): void;
+
+  onSessionActiveChanged?(active: boolean): void;
 
   onError(error: AppError): void;
-
-  onSessionsChanged?(activeSessions: number): void;
 }
 
 const TRANSFER_REDIRECT_TTL_MS = 30_000;
@@ -106,18 +104,18 @@ export class ProxyBindError extends Error {
   }
 }
 
-let nextSessionSequence = 1;
-
-/** Allocate a process-wide, never-reused session id (live and imported sessions). */
-export function allocateSessionId(): number {
-  return nextSessionSequence++;
-}
+const ACTIVE_SESSION_ERROR: AppError = {
+  code: "session_active",
+  title: "A session is already active",
+  message: "Cheese handles one Minecraft session per window.",
+  hint: "Close the current Minecraft connection or stop listening before connecting another client.",
+};
 
 export class ProxyServer {
   private readonly options: ProxyServerOptions;
   private server?: Server;
-  private readonly sessions = new Map<number, ProxySession>();
-  private readonly sessionSummaries = new Map<number, ProxySessionSummary>();
+  private session: ProxySession | null = null;
+  private sessionSummary: ProxySessionSummary | null = null;
   private readonly redirects = new Map<number, RedirectEntry>();
   private closing = false;
 
@@ -125,8 +123,8 @@ export class ProxyServer {
     this.options = options;
   }
 
-  get activeSessions(): number {
-    return this.sessions.size;
+  get sessionActive(): boolean {
+    return this.session !== null;
   }
 
   start(): Promise<BoundAddress> {
@@ -187,20 +185,16 @@ export class ProxyServer {
     this.disposeAllRedirects();
 
     const server = this.server;
-
     this.server = undefined;
+
+    if (this.session) this.session.close();
+    this.session = null;
+    this.sessionSummary = null;
 
     if (!server) {
       this.closing = false;
       return;
     }
-
-    for (const session of [...this.sessions.values()]) {
-      session.close();
-    }
-    this.sessions.clear();
-    this.sessionSummaries.clear();
-    this.notifySessionCount();
 
     try {
       await new Promise<void>((resolve) => {
@@ -216,39 +210,37 @@ export class ProxyServer {
   }
 
   resend(
-    sessionId: number,
     state: ProtocolState,
     direction: PacketDirection,
     name: string,
     raw: Buffer,
   ): { ok: true } | { ok: false; reason: string } {
-    const session = this.sessions.get(sessionId);
+    const session = this.session;
     if (!session?.isAlive) {
       return { ok: false, reason: "The session for this packet is no longer active." };
     }
     return session.resend(state, direction, name, raw);
   }
 
-  /** Summary of active proxied sessions, oldest first. */
-  listSessions(): ProxySessionSummary[] {
-    return [...this.sessionSummaries.values()].sort(
-      (left, right) => left.sessionId - right.sessionId,
-    );
+  /** Summary of the active proxied session, or null when none is connected. */
+  getActiveSession(): ProxySessionSummary | null {
+    return this.sessionSummary ? { ...this.sessionSummary } : null;
   }
 
-  /** Send a script-generated packet through one live session. */
+  /** Send a script-generated packet through the active session. */
   sendFromScript(
-    sessionId: number,
     direction: PacketDirection,
     state: ProtocolState | undefined,
     name: string,
     data: Record<string, unknown>,
-  ): { ok: true; sessionId: number } | { ok: false; reason: string } {
-    const session = this.sessions.get(sessionId);
-    if (!session?.isAlive) return { ok: false, reason: `Session ${sessionId} is not active.` };
+  ): { ok: true } | { ok: false; reason: string } {
+    const session = this.session;
+    if (!session?.isAlive) {
+      return { ok: false, reason: "No active proxy session. Connect a Minecraft client first." };
+    }
     const result = session.sendGenerated(direction, state, name, data);
     if (!result.ok) return result;
-    return { ok: true, sessionId };
+    return { ok: true };
   }
 
   private accept(socket: Socket, redirect?: RedirectEndpoint): void {
@@ -257,11 +249,19 @@ export class ProxyServer {
       return;
     }
 
-    const sessionId = allocateSessionId();
+    if (this.session) {
+      if (!redirect) {
+        socket.destroy();
+        this.options.onError(ACTIVE_SESSION_ERROR);
+        return;
+      }
+      // A transfer redirect replaces the outgoing session with the reconnected client.
+      this.session.close();
+    }
+
     const targetHost = redirect?.host ?? this.options.targetHost;
     const targetPort = redirect?.port ?? this.options.targetPort;
     const session = new ProxySession(socket, {
-      sessionId,
       version: this.options.version,
       targetHost,
       targetPort,
@@ -275,38 +275,38 @@ export class ProxyServer {
       joinServer: this.options.joinServer,
       interceptPacket: this.options.interceptPacket,
       authorizeTransfer: this.options.authorizeTransfer,
-      createTransferRedirect: (targetHost, targetPort, localAddress) =>
-        this.createTransferRedirect(targetHost, targetPort, localAddress),
+      createTransferRedirect: (host, port, localAddress) =>
+        this.createTransferRedirect(host, port, localAddress),
       onError: (error) => this.options.onError(error),
-      onEnd: () => {
-        if (this.sessions.delete(sessionId)) {
-          this.sessionSummaries.delete(sessionId);
-          this.options.onSessionEnded?.(sessionId);
-          this.notifySessionCount();
-        }
-      },
+      onEnd: () => this.finishSession(session),
     });
-    this.sessions.set(sessionId, session);
-    this.sessionSummaries.set(sessionId, {
-      sessionId,
+    this.session = session;
+    this.sessionSummary = {
       version: this.options.version,
       targetHost,
       targetPort,
       startedAt: Date.now(),
-    });
+    };
+    this.notifySessionActive();
     this.options.onSessionStarted?.({
-      sessionId,
       version: this.options.version,
       targetHost,
       targetPort,
     });
-    this.notifySessionCount();
+  }
+
+  private finishSession(session: ProxySession): void {
+    if (this.session !== session) return;
+    this.session = null;
+    this.sessionSummary = null;
+    this.notifySessionActive();
+    this.options.onSessionEnded?.();
   }
 
   /**
    * Opens a short-lived local listener for one approved transfer. The port is
-   * a one-time token: when the client reconnects there, the next ProxySession
-   * targets the server's requested host/port instead of the configured target.
+   * a one-time token: when the client reconnects there, the active session is
+   * replaced by one targeting the server's requested host/port.
    */
   private createTransferRedirect(
     targetHost: string,
@@ -398,7 +398,7 @@ export class ProxyServer {
     }
   }
 
-  private notifySessionCount(): void {
-    this.options.onSessionsChanged?.(this.sessions.size);
+  private notifySessionActive(): void {
+    this.options.onSessionActiveChanged?.(this.session !== null);
   }
 }

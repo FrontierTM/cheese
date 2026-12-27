@@ -10,7 +10,6 @@ import type {
 } from "./proxySessionTypes";
 
 export interface ProxySessionRelayOptions {
-  sessionId: number;
   version: string;
   decodeCustomPayload?: CustomPayloadDecoder;
   capture: (record: CaptureRecordInput) => void;
@@ -43,7 +42,6 @@ export class ProxySessionRelay {
   ): void {
     this.options.capture(
       buildCaptureRecord({
-        sessionId: this.options.sessionId,
         version: this.options.version,
         direction,
         state,
@@ -108,7 +106,6 @@ export class ProxySessionRelay {
     let decision: PacketInterceptDecision;
     try {
       decision = interceptor({
-        sessionId: this.options.sessionId,
         version: this.options.version,
         state,
         direction,

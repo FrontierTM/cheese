@@ -120,9 +120,7 @@ function TransferRequestDialog({
           </span>
         </div>
         <div className="flex items-center justify-between gap-3 border-t border-line pt-2 text-caption text-cream-faint">
-          <span>
-            Session #{request.sessionId} · {request.state}
-          </span>
+          <span className="capitalize">{request.state}</span>
           <span className="font-mono">Java {request.version}</span>
         </div>
       </div>

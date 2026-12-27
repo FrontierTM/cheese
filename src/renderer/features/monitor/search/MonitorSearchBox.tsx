@@ -67,7 +67,6 @@ export function MonitorSearchBox() {
       packetNames: facets.packetNames,
       packetIds: facets.packetIds,
       states: facets.states,
-      sessions: facets.sessions,
       versions: facets.versions,
       recents: recentSearches,
       channels: facets.channels,

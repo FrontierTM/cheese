@@ -147,7 +147,7 @@ export type BunRequests = {
   };
   resendPacket: {
     params: { id: number };
-    response: ActionResult<{ sessionId: number }>;
+    response: ActionResult<{ resent: true }>;
   };
   searchPackets: {
     params: { query: string };

@@ -19,7 +19,6 @@ export function parseTransferDestination(data: unknown): TransferDestination | n
 }
 
 export function buildTransferAuthorizationDetails(input: {
-  sessionId: number;
   version: string;
   state: "configuration" | "play";
   host: string;
@@ -29,7 +28,6 @@ export function buildTransferAuthorizationDetails(input: {
   timestamp: number;
 }): TransferAuthorizationDetails {
   return {
-    sessionId: input.sessionId,
     version: input.version,
     state: input.state,
     host: input.host,

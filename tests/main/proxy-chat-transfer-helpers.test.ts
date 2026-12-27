@@ -49,7 +49,6 @@ describe("proxy chat and transfer helpers", () => {
 
   test("builds authorization details and rewritten transfer packets", () => {
     const details = buildTransferAuthorizationDetails({
-      sessionId: 4,
       version: "1.20.4",
       state: "play",
       host: "next.example",
@@ -59,7 +58,6 @@ describe("proxy chat and transfer helpers", () => {
       timestamp: 123,
     });
     expect(details).toEqual({
-      sessionId: 4,
       version: "1.20.4",
       state: "play",
       host: "next.example",

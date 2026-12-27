@@ -154,7 +154,6 @@ function installNodeEnvironment(
 }
 
 export interface ScriptPacketDeliveryInput {
-  sessionId: number;
   version: string;
   state: ProtocolState;
   direction: PacketDirection;
@@ -169,7 +168,7 @@ export interface ScriptSandboxCallbacks {
   onLog(level: ScriptLogLevel, message: string): void;
   onRuntimeError(message: string): void;
   sendPacket(action: ScriptSendPacketRequest): ScriptSendPacketResult;
-  listSessions(): ScriptSessionSummary[];
+  getSession(): ScriptSessionSummary | null;
   getProxyState(): ProxyState;
 }
 
@@ -191,13 +190,11 @@ interface ScriptInvocation {
   logs: number;
   sends: number;
   raw: Buffer | null;
-  ambientSessionId: number | null;
 }
 
 interface HostTimer {
   handle: ReturnType<typeof setTimeout>;
   repeating: boolean;
-  sessionId: number | null;
 }
 
 function clip(text: string, maxLength: number): string {
@@ -289,17 +286,11 @@ export class ScriptSandbox {
         enumerable: false,
         configurable: false,
       },
-      [SCRIPT_HOST_KEYS.timerSession]: {
-        value: "",
-        writable: true,
-        enumerable: false,
-        configurable: false,
-      },
     });
 
     const runtimeScript = new vm.Script(SCRIPT_RUNTIME_SOURCE, { filename: "cheese-runtime.js" });
     this.runWithInvocation(
-      { logs: 0, sends: 0, raw: null, ambientSessionId: null },
+      { logs: 0, sends: 0, raw: null },
       runtimeScript,
       MAX_SCRIPT_LOAD_MS,
       "Cheese script runtime failed to start",
@@ -309,17 +300,13 @@ export class ScriptSandbox {
       { filename: "cheese-dispatch.js" },
     );
     this.timerScript = new vm.Script(
-      `globalThis[${JSON.stringify(SCRIPT_HOST_KEYS.runTimer)}](globalThis[${JSON.stringify(SCRIPT_HOST_KEYS.timerId)}], globalThis[${JSON.stringify(SCRIPT_HOST_KEYS.timerSession)}])`,
+      `globalThis[${JSON.stringify(SCRIPT_HOST_KEYS.runTimer)}](globalThis[${JSON.stringify(SCRIPT_HOST_KEYS.timerId)}])`,
       { filename: "cheese-timer.js" },
     );
 
     try {
       const userScript = new vm.Script(source, { filename: `${this.scriptId}.js` });
-      this.runWithInvocation(
-        { logs: 0, sends: 0, raw: null, ambientSessionId: null },
-        userScript,
-        MAX_SCRIPT_LOAD_MS,
-      );
+      this.runWithInvocation({ logs: 0, sends: 0, raw: null }, userScript, MAX_SCRIPT_LOAD_MS);
     } catch (error) {
       this.dispose();
       throw new Error(describeScriptError(error, MAX_SCRIPT_LOAD_MS));
@@ -330,7 +317,6 @@ export class ScriptSandbox {
     const payload = {
       event: input.direction === "incoming" ? "packet.incoming" : "packet.outgoing",
       packet: {
-        sessionId: input.sessionId,
         version: input.version,
         state: input.state,
         direction: input.direction,
@@ -341,15 +327,15 @@ export class ScriptSandbox {
         data: input.data,
       },
     };
-    return this.runDelivery(payload, input.raw, input.sessionId);
+    return this.runDelivery(payload, input.raw);
   }
 
   dispatchSessionStart(event: ScriptSessionStartEvent): void {
-    this.runDelivery({ event: "session.start", session: event }, null, event.sessionId);
+    this.runDelivery({ event: "session.start", session: event }, null);
   }
 
   dispatchSessionEnd(event: ScriptSessionEndEvent): void {
-    this.runDelivery({ event: "session.end", session: event }, null, event.sessionId);
+    this.runDelivery({ event: "session.end", session: event }, null);
   }
 
   dispose(): void {
@@ -385,11 +371,7 @@ export class ScriptSandbox {
     }
   }
 
-  private runDelivery(
-    payload: Record<string, unknown>,
-    raw: Buffer | null,
-    ambientSessionId: number | null,
-  ): ScriptDeliveryResult {
+  private runDelivery(payload: Record<string, unknown>, raw: Buffer | null): ScriptDeliveryResult {
     if (this.disposed || !this.dispatchScript) return { ...EMPTY_DELIVERY };
     try {
       this.sandbox[SCRIPT_HOST_KEYS.inbox] = encodeScriptValue(payload);
@@ -400,12 +382,7 @@ export class ScriptSandbox {
       return { ...EMPTY_DELIVERY };
     }
 
-    const invocation: ScriptInvocation = {
-      logs: 0,
-      sends: 0,
-      raw,
-      ambientSessionId,
-    };
+    const invocation: ScriptInvocation = { logs: 0, sends: 0, raw };
     try {
       const resultJson = this.runWithInvocation(
         invocation,
@@ -432,16 +409,10 @@ export class ScriptSandbox {
     }
   }
 
-  private fireTimer(id: number, sessionId: number | null): void {
+  private fireTimer(id: number): void {
     if (this.disposed || !this.timerScript) return;
-    const invocation: ScriptInvocation = {
-      logs: 0,
-      sends: 0,
-      raw: null,
-      ambientSessionId: sessionId,
-    };
+    const invocation: ScriptInvocation = { logs: 0, sends: 0, raw: null };
     this.sandbox[SCRIPT_HOST_KEYS.timerId] = id;
-    this.sandbox[SCRIPT_HOST_KEYS.timerSession] = sessionId ?? "";
     try {
       this.runWithInvocation(invocation, this.timerScript, MAX_SCRIPT_EXECUTION_MS);
     } catch (error) {
@@ -508,36 +479,22 @@ export class ScriptSandbox {
         if (!isRecord(params.data)) {
           throw new Error("Packet data must be an object.");
         }
-        const requestedSession = params.sessionId;
-        if (
-          requestedSession !== null &&
-          (typeof requestedSession !== "number" ||
-            !Number.isSafeInteger(requestedSession) ||
-            requestedSession <= 0)
-        ) {
-          throw new Error("sessionId must be a positive integer.");
-        }
         const state = params.state;
         if (state !== null && !isProtocolState(state)) {
           throw new Error("Packet state is not a valid protocol state.");
         }
-        const sessionId =
-          typeof requestedSession === "number"
-            ? requestedSession
-            : (invocation?.ambientSessionId ?? null);
         const result = this.callbacks.sendPacket({
           direction,
           name: params.name.trim(),
           data: params.data,
-          sessionId,
           state: typeof state === "string" ? (state as ProtocolState) : null,
         });
         if (!result.ok) throw new Error(result.reason);
         if (invocation) invocation.sends += 1;
-        return { ok: true, sessionId: result.sessionId };
+        return { ok: true };
       }
-      case "sessions":
-        return this.callbacks.listSessions();
+      case "session":
+        return this.callbacks.getSession();
       case "proxyState":
         return this.callbacks.getProxyState();
       case "timerSet": {
@@ -554,17 +511,16 @@ export class ScriptSandbox {
           throw new Error(`Timer limit reached (${MAX_SCRIPT_TIMERS} per script).`);
         }
         this.clearHostTimer(id);
-        const sessionId = invocation?.ambientSessionId ?? null;
         const fire = () => {
           const timer = this.timers.get(id);
           if (!timer) return;
           if (!repeating) this.timers.delete(id);
-          this.fireTimer(id, timer.sessionId);
+          this.fireTimer(id);
         };
         const delay = Math.min(Math.floor(delayMs), 2_147_483_647);
         const handle = repeating ? setInterval(fire, delay) : setTimeout(fire, delay);
         handle.unref?.();
-        this.timers.set(id, { handle, repeating, sessionId });
+        this.timers.set(id, { handle, repeating });
         return null;
       }
       case "timerClear": {

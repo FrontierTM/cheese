@@ -33,7 +33,6 @@ function pkt(
 ): PacketSummary {
   return {
     id: nextId++,
-    sessionId: 1,
     state: "play",
     version: "1.20.4",
     packetId: 0x21,
@@ -123,12 +122,12 @@ describe("computeCaptureStats", () => {
     expect(stats.incoming.groups).toEqual([]);
     expect(stats.outgoing.groups).toEqual([]);
     expect(stats.states).toEqual([]);
-    expect(stats.sessions).toEqual([]);
+    expect(stats.versions).toEqual([]);
     expect(stats.sizeBuckets).toHaveLength(SIZE_BUCKETS.length);
     expect(stats.sizeBuckets.every((bucket) => bucket.packets === 0)).toBe(true);
   });
 
-  test("aggregates totals, groups, shares, states, sizes, and sessions", () => {
+  test("aggregates totals, groups, shares, states, sizes, and versions", () => {
     resetIds();
     const packets: PacketSummary[] = [
       pkt({
@@ -157,7 +156,6 @@ describe("computeCaptureStats", () => {
         name: "player_position",
         length: 34,
         timestamp: 3000,
-        sessionId: 2,
         packetId: 0x1a,
       }),
       pkt({
@@ -165,7 +163,6 @@ describe("computeCaptureStats", () => {
         name: "player_position",
         length: 34,
         timestamp: 3500,
-        sessionId: 2,
         packetId: 0x1a,
       }),
       pkt({
@@ -173,7 +170,6 @@ describe("computeCaptureStats", () => {
         name: "player_position",
         length: 34,
         timestamp: 4000,
-        sessionId: 2,
         packetId: 0x1a,
       }),
       pkt({
@@ -181,7 +177,7 @@ describe("computeCaptureStats", () => {
         name: "disconnect",
         length: 50,
         timestamp: 900,
-        sessionId: 3,
+        version: "1.21",
         state: "login",
         packetId: 0x00,
       }),
@@ -278,21 +274,7 @@ describe("computeCaptureStats", () => {
     expect(stats.largestPackets.map((packet) => packet.length)).toEqual([4000, 2000, 60, 50, 34]);
     expect(stats.largestPackets[4]!.id).toBe(6);
 
-    // Sessions sorted by id, with top packet and duration.
-    expect(stats.sessions.map((session) => session.sessionId)).toEqual([1, 2, 3]);
-    const first = stats.sessions[0]!;
-    expect(first.packets).toBe(4);
-    expect(first.incomingPackets).toBe(4);
-    expect(first.outgoingPackets).toBe(0);
-    expect(first.bytes).toBe(6070);
-    expect(first.durationMs).toBe(3200);
-    expect(first.topPacket?.name).toBe("chunk_data");
-    expect(first.topPacket?.count).toBe(2);
-    expect(first.version).toBe("1.20.4");
-    expect(stats.sessions[1]!.topPacket?.name).toBe("player_position");
-    expect(stats.sessions[1]!.durationMs).toBe(1000);
-    expect(stats.sessions[2]!.durationMs).toBe(0);
-    expect(stats.sessions[2]!.topPacket?.state).toBe("login");
+    expect(stats.versions).toEqual(["1.20.4", "1.21"]);
   });
 
   test("keeps same-named packets in different states as separate groups", () => {
@@ -431,10 +413,10 @@ describe("packet group sorting and filtering", () => {
 
 describe("monitor query filtering", () => {
   const packets: PacketSummary[] = [
-    pkt({ id: 1, direction: "incoming", name: "a", length: 1, timestamp: 1, sessionId: 1 }),
-    pkt({ id: 2, direction: "outgoing", name: "b", length: 1, timestamp: 2, sessionId: 10 }),
-    pkt({ id: 3, direction: "incoming", name: "c", length: 1, timestamp: 3, sessionId: 12 }),
-    pkt({ id: 4, direction: "outgoing", name: "d", length: 1, timestamp: 4, sessionId: 2 }),
+    pkt({ id: 1, direction: "incoming", name: "a", length: 1, timestamp: 1 }),
+    pkt({ id: 2, direction: "outgoing", name: "b", length: 1, timestamp: 2 }),
+    pkt({ id: 3, direction: "incoming", name: "c", length: 1, timestamp: 3 }),
+    pkt({ id: 4, direction: "outgoing", name: "d", length: 1, timestamp: 4 }),
   ];
 
   function run(query: string, direction: "all" | "incoming" | "outgoing" = "all") {
@@ -442,17 +424,6 @@ describe("monitor query filtering", () => {
       (packet) => packet.name,
     );
   }
-
-  test("matches session qualifiers by exact id and range", () => {
-    expect(run("session:1")).toEqual(["a"]);
-    expect(run("session:2")).toEqual(["d"]);
-    expect(run("session:10")).toEqual(["b"]);
-    expect(run("session:12")).toEqual(["c"]);
-    expect(run("session:99")).toEqual([]);
-    expect(run("session:1..2")).toEqual(["a", "d"]);
-    expect(run("session:1,12")).toEqual(["a", "c"]);
-    expect(run("session:1", "outgoing")).toEqual([]);
-  });
 
   test("filters metadata, boolean operators, and direction together", () => {
     expect(run("")).toEqual(["a", "b", "c", "d"]);
@@ -646,7 +617,6 @@ describe("buildStatsReport", () => {
         name: "keep_alive",
         length: 10,
         timestamp: 0,
-        sessionId: 1,
         packetId: 0x21,
       }),
       pkt({
@@ -654,17 +624,16 @@ describe("buildStatsReport", () => {
         name: "player_position",
         length: 30,
         timestamp: 1000,
-        sessionId: 1,
         packetId: 0x1a,
       }),
     ]);
     const report = buildStatsReport(stats, {
-      scopeLabel: "All sessions",
+      scopeLabel: "Capture",
       generatedAt: 0,
     });
 
     expect(report).toContain("# Cheese traffic stats");
-    expect(report).toContain("- Scope: All sessions");
+    expect(report).toContain("- Scope: Capture");
     expect(report).toContain("- Generated: 1970-01-01T00:00:00.000Z");
     expect(report).toContain("- Totals: 2 packets · 40 B · Java 1.20.4");
     expect(report).toContain("- Packets: 2 — incoming 1 (50.00%), outgoing 1 (50.00%)");
@@ -688,9 +657,7 @@ describe("buildStatsReport", () => {
     expect(report).toContain(
       "| player_position | 0x1A | 1 | 1.0/s | 100% | 30 B | 30 B/s | 100% | 30 B |",
     );
-    expect(report).toContain(
-      "| 1 | 1.20.4 | 2 | 40 B | 100% | 1.0 s | player_position ×1 (Client → Server) |",
-    );
+    expect(report).not.toContain("## Sessions");
     expect(report.endsWith("\n")).toBe(true);
   });
 
@@ -700,7 +667,7 @@ describe("buildStatsReport", () => {
     ]);
     const report = buildStatsReport(stats, { generatedAt: 0 });
     expect(report).toContain("odd\\|name");
-    expect(report).toContain("- Scope: All sessions");
+    expect(report).toContain("- Scope: Capture");
 
     const empty = buildStatsReport(computeCaptureStats([]), { generatedAt: 0 });
     expect(empty).toContain("- Capture window: empty");

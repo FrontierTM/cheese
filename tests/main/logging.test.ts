@@ -196,7 +196,6 @@ describe("logging sinks", () => {
       kind: "packet",
       timestamp: 1_700_000_000_000,
       id: 7,
-      sessionId: 2,
       direction: "incoming",
       state: "play",
       version: "1.20.4",
@@ -224,7 +223,6 @@ describe("logging sinks", () => {
       timestamp: "2023-11-14T22:13:20.000Z",
       kind: "packet",
       id: 7,
-      sessionId: 2,
       name: "keep_alive",
     });
     const second = JSON.parse(lines[1]!) as Record<string, unknown>;
@@ -232,7 +230,7 @@ describe("logging sinks", () => {
 
     const text = formatLogEvent(event, "text");
     expect(text).toContain("INFO packet");
-    expect(text).toContain("session=2 play/incoming");
+    expect(text).toContain("play/incoming");
     expect(text).toContain("0x24 keep_alive len=9 origin=relayed");
   });
 
@@ -253,7 +251,6 @@ describe("logging sinks", () => {
         kind: "packet",
         timestamp: 1_700_000_000_000 + index,
         id: index,
-        sessionId: 1,
         direction: "outgoing",
         state: "play",
         version: "1.20.4",

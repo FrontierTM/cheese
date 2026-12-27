@@ -751,7 +751,6 @@ describe("custom payload search and stats integration", () => {
   function summary(overrides: Partial<PacketSummary> = {}): PacketSummary {
     return {
       id: 1,
-      sessionId: 1,
       direction: "incoming",
       state: "play",
       version: "1.20.4",

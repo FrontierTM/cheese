@@ -47,7 +47,6 @@ export function packetMetadataText(summary: PacketSummary): string {
     summary.direction,
     summary.direction === "incoming" ? "server to client" : "client to server",
     summary.version,
-    `session ${summary.sessionId}`,
     formatBytes(summary.length),
   ]
     .join(" ")
@@ -87,8 +86,6 @@ export function testLeafMetadata(
       return leaf.states.includes(summary.state);
     case "origin":
       return leaf.provenances.includes(summary.provenance.kind);
-    case "session":
-      return rangeContains(leaf.ranges, summary.sessionId);
     case "version":
       return leaf.matchers.some((matcher) => testExactMatcher(matcher, summary.version));
     case "size":

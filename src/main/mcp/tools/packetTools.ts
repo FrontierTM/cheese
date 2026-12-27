@@ -1,5 +1,4 @@
 import type { McpServer } from "@modelcontextprotocol/server";
-import { summarizeMcprSessions } from "@shared/contracts/captureFiles";
 import type { PacketSummary } from "@shared/contracts/models";
 import { z } from "zod";
 import { fail } from "@/main/actionResult";
@@ -30,15 +29,8 @@ function matchesTextFilter(value: string | undefined, filter: string): boolean {
   return target.includes(needle);
 }
 
-function buildListStats(
-  packets: readonly PacketSummary[],
-  options: { sessionId?: number; query?: string; largestLimit: number },
-) {
-  let scoped = [...packets];
-  if (options.sessionId !== undefined) {
-    scoped = scoped.filter((packet) => packet.sessionId === options.sessionId);
-  }
-  return computeCaptureStats(scoped, { largestLimit: options.largestLimit });
+function buildListStats(packets: readonly PacketSummary[], largestLimit: number) {
+  return computeCaptureStats(packets, { largestLimit });
 }
 
 export function registerPacketTools(server: McpServer, backend: AppService): void {
@@ -48,10 +40,9 @@ export function registerPacketTools(server: McpServer, backend: AppService): voi
     {
       title: "List captured packets",
       description:
-        "List captured packet summaries with structured filters and pagination. Use query for Cheese search syntax (packet:, dir:, state:, json:, hex:, size:, session:, and more), or the dedicated fields for simple filtering.",
+        "List captured packet summaries with structured filters and pagination. Use query for Cheese search syntax (packet:, dir:, state:, json:, hex:, size:, and more), or the dedicated fields for simple filtering.",
       inputSchema: z.object({
         query: z.string().optional().describe("Optional Cheese search query filtering the list."),
-        sessionId: z.number().int().nonnegative().optional(),
         direction: z.enum(["incoming", "outgoing"]).optional(),
         state: z.enum(["handshaking", "status", "login", "configuration", "play"]).optional(),
         version: z.string().optional().describe("Exact Minecraft version label."),
@@ -75,9 +66,6 @@ export function registerPacketTools(server: McpServer, backend: AppService): voi
       if (args.query?.trim()) {
         const ids = new Set(unwrap(backend.searchPackets(args.query)).matches.map((m) => m.id));
         packets = packets.filter((packet) => ids.has(packet.id));
-      }
-      if (args.sessionId !== undefined) {
-        packets = packets.filter((packet) => packet.sessionId === args.sessionId);
       }
       if (args.direction !== undefined) {
         packets = packets.filter((packet) => packet.direction === args.direction);
@@ -121,7 +109,7 @@ export function registerPacketTools(server: McpServer, backend: AppService): voi
     {
       title: "Search captured packets",
       description:
-        "Search metadata and payload content with Cheese's query language (packet:, channel:, id:, dir:, state:, origin:, session:, version:, size:, in:, strings:, json:, hex:, AND/OR/NOT, wildcards, regex). Returns matching packet ids with per-view match counts plus the packet summaries. Call get_search_syntax for the full reference and get_packet_matches for exact match offsets.",
+        "Search metadata and payload content with Cheese's query language (packet:, channel:, id:, dir:, state:, origin:, version:, size:, in:, strings:, json:, hex:, AND/OR/NOT, wildcards, regex). Returns matching packet ids with per-view match counts plus the packet summaries. Call get_search_syntax for the full reference and get_packet_matches for exact match offsets.",
       inputSchema: z.object({
         query: z.string().describe("Cheese packet search query."),
         limit: z.number().int().min(1).max(500).default(50),
@@ -334,9 +322,8 @@ export function registerPacketTools(server: McpServer, backend: AppService): voi
     {
       title: "Get capture statistics",
       description:
-        "Compute traffic statistics (totals, directions, packet breakdowns, states, size distribution, percentiles, sessions, entity stats and player skins) for the whole capture or a session/query scope, with an optional Markdown report.",
+        "Compute traffic statistics (totals, directions, packet breakdowns, states, size distribution, percentiles, entity stats and player skins) for the whole capture or a query scope, with an optional Markdown report.",
       inputSchema: z.object({
-        sessionId: z.number().int().nonnegative().optional(),
         query: z.string().optional().describe("Optional search query limiting packets in scope."),
         largestLimit: z.number().int().min(0).max(100).default(5),
         includeReport: z.boolean().default(true),
@@ -349,60 +336,21 @@ export function registerPacketTools(server: McpServer, backend: AppService): voi
         const ids = new Set(unwrap(backend.searchPackets(args.query)).matches.map((m) => m.id));
         packets = packets.filter((packet) => ids.has(packet.id));
       }
-      const stats = buildListStats(packets, {
-        ...(args.sessionId !== undefined ? { sessionId: args.sessionId } : {}),
-        ...(args.query !== undefined ? { query: args.query } : {}),
-        largestLimit: args.largestLimit,
-      });
-      const scopeLabel =
-        args.sessionId !== undefined ? `session ${args.sessionId}` : "All sessions";
+      const stats = buildListStats(packets, args.largestLimit);
       return {
         scope: {
-          sessionId: args.sessionId ?? null,
           query: args.query ?? null,
           packets: stats.totalPackets,
         },
         stats,
         ...(args.includeReport
-          ? { report: buildStatsReport(stats, { scopeLabel, generatedAt: Date.now() }) }
+          ? {
+              report: buildStatsReport(stats, {
+                scopeLabel: "Capture",
+                generatedAt: Date.now(),
+              }),
+            }
           : {}),
-      };
-    },
-  );
-
-  registerJsonTool(
-    server,
-    "list_sessions",
-    {
-      title: "List capture sessions",
-      description:
-        "List captured sessions with version, packet counts, bytes, duration, top packet, and ReplayMod export eligibility.",
-      inputSchema: z.object({}),
-      annotations: READ_ONLY_ANNOTATIONS,
-    },
-    () => {
-      const packets = backend.getBootstrap().packets;
-      const stats = computeCaptureStats(packets);
-      const mcpr = new Map(
-        summarizeMcprSessions(packets).map((session) => [session.sessionId, session] as const),
-      );
-      return {
-        total: stats.sessions.length,
-        sessions: stats.sessions.map((session) => {
-          const replay = mcpr.get(session.sessionId);
-          return {
-            ...session,
-            mcpr: {
-              recordablePackets: replay?.recordablePackets ?? 0,
-              omittedPackets: replay?.omittedPackets ?? 0,
-              omittedOutgoing: replay?.omittedOutgoing ?? 0,
-              omittedMetadataOnly: replay?.omittedMetadataOnly ?? 0,
-              omittedOtherState: replay?.omittedOtherState ?? 0,
-              omittedLoginHandshake: replay?.omittedLoginHandshake ?? 0,
-              exportable: (replay?.recordablePackets ?? 0) > 0,
-            },
-          };
-        }),
       };
     },
   );
@@ -457,45 +405,20 @@ export function registerPacketTools(server: McpServer, backend: AppService): voi
     {
       title: "Export capture or replay",
       description:
-        "Export the whole capture as a .cheese archive (format=cheese) or one session as a ReplayMod .mcpr replay (format=mcpr with sessionId). Writes to Downloads/Cheese unless directory is provided.",
+        "Export the whole capture as a .cheese archive (format=cheese) or as a ReplayMod .mcpr replay (format=mcpr). Writes to Downloads/Cheese unless directory is provided.",
       inputSchema: z.object({
         format: z.enum(["cheese", "mcpr"]),
-        sessionId: z
-          .number()
-          .int()
-          .nonnegative()
-          .optional()
-          .describe("Required when format is mcpr; see list_sessions."),
         directory: z.string().optional(),
       }),
       annotations: WRITE_ANNOTATIONS,
     },
-    async ({ format, sessionId, directory }) => {
-      if (format === "cheese") {
-        return unwrap(
-          await backend.exportCapture({
-            format: "cheese",
-            ...(directory !== undefined ? { directory } : {}),
-          }),
-        );
-      }
-      if (sessionId === undefined) {
-        return unwrap(
-          fail(
-            "invalid_export",
-            "Could not export replay",
-            "Choose a sessionId from list_sessions to export a ReplayMod replay.",
-          ),
-        );
-      }
-      return unwrap(
+    async ({ format, directory }) =>
+      unwrap(
         await backend.exportCapture({
-          format: "mcpr",
-          sessionId,
+          format,
           ...(directory !== undefined ? { directory } : {}),
         }),
-      );
-    },
+      ),
   );
 
   registerJsonTool(

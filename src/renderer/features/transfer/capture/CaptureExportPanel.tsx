@@ -1,8 +1,7 @@
-import type { CaptureExportFormat, McprSessionSummary } from "@shared/contracts/captureFiles";
+import type { CaptureExportFormat, McprReplaySummary } from "@shared/contracts/captureFiles";
 import { Archive, CircleAlert, Film, ShieldAlert, TriangleAlert } from "lucide-react";
 import { Label } from "@/renderer/components/ui/forms/Label";
 import { Radio } from "@/renderer/components/ui/forms/Radio";
-import { Select } from "@/renderer/components/ui/forms/select/Select";
 import { formatCount } from "@/renderer/lib/text/format";
 import { cn } from "@/renderer/lib/ui/cn";
 import { ImportWarning } from "./CaptureTransferParts";
@@ -19,7 +18,7 @@ const EXPORT_FORMATS: readonly {
     label: "Cheese capture",
     extension: ".cheese",
     description:
-      "Lossless compressed archive of every captured packet — both directions, all sessions and versions, metadata-only rows included.",
+      "Lossless compressed archive of every captured packet — both directions, metadata-only rows included.",
     icon: Archive,
   },
   {
@@ -27,34 +26,32 @@ const EXPORT_FORMATS: readonly {
     label: "ReplayMod replay",
     extension: ".mcpr",
     description:
-      "Watchable clientbound replay for ReplayMod. Uses one session and Java version; outgoing, status, and metadata-only packets are omitted.",
+      "Watchable clientbound replay for ReplayMod. Uses one Java version; outgoing, status, and metadata-only packets are omitted.",
     icon: Film,
   },
 ];
 
 export interface CaptureExportPanelProps {
   format: CaptureExportFormat;
-  sessions: readonly McprSessionSummary[];
-  selectedSession: McprSessionSummary | null;
+  replay: McprReplaySummary | null;
   packetCount: number;
   metadataOnlyCount: number;
   exportError: string | null;
   onFormatChange: (format: CaptureExportFormat) => void;
-  onSessionChange: (sessionId: number) => void;
   onClearError: () => void;
 }
 
 export function CaptureExportPanel({
   format,
-  sessions,
-  selectedSession,
+  replay,
   packetCount,
   metadataOnlyCount,
   exportError,
   onFormatChange,
-  onSessionChange,
   onClearError,
 }: CaptureExportPanelProps) {
+  const replayReady = replay !== null && replay.recordablePackets > 0;
+
   return (
     <>
       <fieldset className="min-w-0">
@@ -110,7 +107,6 @@ export function CaptureExportPanel({
             <span className="font-medium text-cream">
               {formatCount(packetCount)} captured {packetCount === 1 ? "packet" : "packets"}
             </span>{" "}
-            across {formatCount(sessions.length)} {sessions.length === 1 ? "session" : "sessions"}{" "}
             will be stored with both directions, raw bytes, decoded fields, provenance, and validity
             flags.
             {metadataOnlyCount > 0
@@ -120,62 +116,28 @@ export function CaptureExportPanel({
         </div>
       ) : (
         <div className="flex flex-col gap-2 rounded-md border border-line bg-surface-2 px-3 py-2.5">
-          {sessions.length === 0 ? (
+          {replay === null ? (
             <p className="font-minecraft text-label leading-relaxed text-cream-dim">
-              Capture a Minecraft session first. ReplayMod exports need one session with clientbound
-              login, configuration, or play packets.
+              Capture a Minecraft session first. ReplayMod exports need clientbound login,
+              configuration, or play packets.
+            </p>
+          ) : replayReady ? (
+            <p className="font-minecraft text-label leading-relaxed text-cream-dim">
+              <span className="font-medium text-cream">
+                {formatCount(replay.recordablePackets)} clientbound{" "}
+                {replay.recordablePackets === 1 ? "packet" : "packets"}
+              </span>{" "}
+              will be written for Java {replay.version}. ReplayMod replays omit outgoing traffic,
+              status/handshakes, metadata-only rows, and login encryption/compression packets.{" "}
+              {replay.omittedPackets > 0
+                ? `${formatCount(replay.omittedPackets)} ${replay.omittedPackets === 1 ? "packet is" : "packets are"} omitted.`
+                : "Nothing needs to be omitted."}
             </p>
           ) : (
-            <>
-              <div className="flex flex-col gap-1.5">
-                <Label htmlFor="capture-export-session">ReplayMod session</Label>
-                <Select
-                  id="capture-export-session"
-                  value={selectedSession ? String(selectedSession.sessionId) : ""}
-                  aria-label="ReplayMod export session"
-                  placeholder="No replay-compatible session"
-                  options={sessions.map((session) => ({
-                    value: String(session.sessionId),
-                    label: `Session ${session.sessionId} · Java ${session.version}`,
-                    description:
-                      session.recordablePackets > 0
-                        ? `${formatCount(session.recordablePackets)} clientbound ${session.recordablePackets === 1 ? "packet" : "packets"} ready · ${formatCount(session.omittedPackets)} omitted`
-                        : "No clientbound replay packets with payloads",
-                    meta: `${formatCount(session.recordablePackets)} / ${formatCount(session.totalPackets)}`,
-                    disabled: session.recordablePackets === 0,
-                  }))}
-                  onChange={(value) => {
-                    const next = Number(value);
-                    if (Number.isSafeInteger(next)) onSessionChange(next);
-                    onClearError();
-                  }}
-                  searchable={sessions.length > 8}
-                  searchLabel="Search sessions"
-                  searchPlaceholder="Search sessions…"
-                  className="h-9 font-mono text-label"
-                  menuClassName="font-mono"
-                />
-              </div>
-              {selectedSession ? (
-                <p className="font-minecraft text-label leading-relaxed text-cream-dim">
-                  <span className="font-medium text-cream">
-                    {formatCount(selectedSession.recordablePackets)} clientbound{" "}
-                    {selectedSession.recordablePackets === 1 ? "packet" : "packets"}
-                  </span>{" "}
-                  will be written for Java {selectedSession.version}. ReplayMod replays omit
-                  outgoing traffic, status/handshakes, metadata-only rows, and login
-                  encryption/compression packets.{" "}
-                  {selectedSession.omittedPackets > 0
-                    ? `${formatCount(selectedSession.omittedPackets)} ${selectedSession.omittedPackets === 1 ? "packet is" : "packets are"} omitted from this session.`
-                    : "Nothing in this session needs to be omitted."}
-                </p>
-              ) : (
-                <ImportWarning icon={<TriangleAlert className="size-3.5" />}>
-                  No session has clientbound login, configuration, or play packets with retained
-                  payloads yet. Capture a game session or export the full Cheese capture instead.
-                </ImportWarning>
-              )}
-            </>
+            <ImportWarning icon={<TriangleAlert className="size-3.5" />}>
+              No clientbound login, configuration, or play packets with retained payloads are in
+              this capture. Capture a game session or export the full Cheese capture instead.
+            </ImportWarning>
           )}
         </div>
       )}

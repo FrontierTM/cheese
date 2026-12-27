@@ -7,10 +7,9 @@ type ResendOutcome = { ok: true } | { ok: false; reason: string };
 
 export interface PacketActionsServiceOptions {
   packetStore: PacketStore;
-  pruneEndedSessions: () => void;
+  pruneEndedSession: () => void;
   resetCapturePolicyState: () => void;
   resend: (
-    sessionId: number,
     state: ProtocolState,
     direction: PacketDirection,
     name: string,
@@ -29,14 +28,14 @@ export class PacketActionsService {
 
   clearPackets(): ActionResult<{ cleared: number }> {
     const cleared = this.options.packetStore.clear();
-    if (cleared > 0) this.options.pruneEndedSessions();
+    if (cleared > 0) this.options.pruneEndedSession();
     this.options.resetCapturePolicyState();
     return ok({ cleared });
   }
 
-  resendPacket(id: unknown): ActionResult<{ sessionId: number }> {
+  resendPacket(id: unknown): ActionResult<{ resent: true }> {
     if (!isValidPacketId(id)) return invalidPacketIdFailure();
-    const unavailable = metadataOnlyFailure<{ sessionId: number }>(this.options.packetStore, id);
+    const unavailable = metadataOnlyFailure<{ resent: true }>(this.options.packetStore, id);
     if (unavailable) return unavailable;
     const stored = this.options.packetStore.getRaw(id);
     if (!stored) {
@@ -47,7 +46,6 @@ export class PacketActionsService {
       );
     }
     const result = this.options.resend(
-      stored.summary.sessionId,
       stored.summary.state,
       stored.summary.direction,
       stored.summary.name,
@@ -63,6 +61,6 @@ export class PacketActionsService {
     if (!result.ok) {
       return fail("resend_unavailable", "Could not resend packet", result.reason);
     }
-    return ok({ sessionId: stored.summary.sessionId });
+    return ok({ resent: true });
   }
 }

@@ -47,7 +47,7 @@ function bootstrap(overrides: Partial<Bootstrap> = {}): Bootstrap {
     },
     logStatus: { resolvedDirectory: "", filePath: null, lastError: null },
     mcpStatus: createDefaultMcpStatus(),
-    proxy: { status: "stopped", activeSessions: 0 },
+    proxy: { status: "stopped", sessionActive: false },
     packets: [],
     captureGeneration: 0,
     wikiUrl: "",
@@ -69,7 +69,7 @@ describe("app store state helpers", () => {
     expect(state.bootStatus).toBe("loading");
     expect(state.view).toBe("home");
     expect(state.monitorView).toBe("packets");
-    expect(state.proxy).toEqual({ status: "stopped", activeSessions: 0 });
+    expect(state.proxy).toEqual({ status: "stopped", sessionActive: false });
     expect(state.captureGeneration).toBe(0);
     expect(state.preferences.transferRedirects).toBe("ask");
     expect(state.preferences.chatSigning).toBe("auto");
@@ -126,7 +126,7 @@ describe("app store state helpers", () => {
   });
 
   test("buildBootstrapState normalizes settings, profile, wiki and view state", () => {
-    const proxy = { status: "listening" as const, activeSessions: 2 };
+    const proxy = { status: "listening" as const, sessionActive: true };
     const state = buildBootstrapState(
       bootstrap({
         catalog: { versions: ["1.20.4", "1.21"], defaultVersion: "1.21" },
@@ -194,7 +194,7 @@ describe("app store state helpers", () => {
   test("buildBootstrapState keeps the home view for a stopped proxy and custom wiki url", () => {
     const state = buildBootstrapState(
       bootstrap({
-        proxy: { status: "stopped", activeSessions: 0 },
+        proxy: { status: "stopped", sessionActive: false },
         wikiUrl: "https://wiki.example/",
       }),
     );

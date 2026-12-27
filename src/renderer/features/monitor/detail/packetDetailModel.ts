@@ -61,7 +61,7 @@ export function getPacketActionState(
       ? "Metadata-only capture · payload was not retained."
       : !proxyActive
         ? "Actions are paused while the proxy is stopped."
-        : "Resend replays this packet on its original session.";
+        : "Resend replays this packet on the active session.";
 
   return {
     hasSelection,

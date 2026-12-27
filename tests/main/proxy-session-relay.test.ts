@@ -16,7 +16,6 @@ function fakeClient(writes: string[]): ProtocolClient {
 describe("ProxySessionRelay", () => {
   test("serializes packets on the requested client codec", () => {
     const relay = new ProxySessionRelay({
-      sessionId: 1,
       version: "1.20.4",
       capture: () => {},
       local: fakeClient([]),
@@ -31,7 +30,6 @@ describe("ProxySessionRelay", () => {
     const writes: string[] = [];
     const captured: CaptureRecordInput[] = [];
     const relay = new ProxySessionRelay({
-      sessionId: 12,
       version: "1.20.4",
       capture: (record) => captured.push(record),
       local: fakeClient(writes),
@@ -42,7 +40,6 @@ describe("ProxySessionRelay", () => {
     expect(writes).toEqual(["0102", "03"]);
     expect(captured).toHaveLength(1);
     expect(captured[0]).toMatchObject({
-      sessionId: 12,
       version: "1.20.4",
       direction: "incoming",
       state: "play",
@@ -59,7 +56,6 @@ describe("ProxySessionRelay", () => {
     const local = fakeClient(localWrites);
     const upstream = fakeClient(upstreamWrites);
     const relay = new ProxySessionRelay({
-      sessionId: 7,
       version: "1.20.4",
       capture: (record) => captured.push(record),
       local,
@@ -103,7 +99,6 @@ describe("ProxySessionRelay", () => {
   test("allows the packet when the interceptor throws", () => {
     const writes: string[] = [];
     const relay = new ProxySessionRelay({
-      sessionId: 8,
       version: "1.20.4",
       capture: () => {},
       local: fakeClient(writes),
@@ -122,7 +117,6 @@ describe("ProxySessionRelay", () => {
     const upstreamWrites: string[] = [];
     let upstream: ProtocolClient | undefined;
     const relay = new ProxySessionRelay({
-      sessionId: 3,
       version: "1.20.4",
       capture: (record) => captured.push(record),
       local: fakeClient(writes),

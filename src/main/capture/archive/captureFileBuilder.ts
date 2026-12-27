@@ -77,7 +77,6 @@ export async function buildCaptureFile(input: BuildCaptureFileInput): Promise<Bu
       );
     }
     const meta: PacketMeta = {
-      sessionId: packet.sessionId,
       direction: packet.direction,
       state: packet.state,
       version: packet.version,
@@ -137,7 +136,7 @@ export async function buildCaptureFile(input: BuildCaptureFileInput): Promise<Bu
     generator: input.generator ?? CAPTURE_GENERATOR,
     packetCount: input.packets.length,
     chunkCount: builtChunks.length,
-    sessions: [...input.sessions],
+    session: input.session,
   };
   const headerBytes = Buffer.from(JSON.stringify(header), "utf8");
   if (headerBytes.length > MAX_HEADER_BYTES) {

@@ -11,7 +11,6 @@ function entityPacket(
 ): PacketSummary {
   return {
     id: nextId++,
-    sessionId: 1,
     direction: "incoming",
     state: "play",
     version: "1.20.4",
@@ -30,7 +29,6 @@ describe("entity statistics", () => {
     const stats = computeCaptureStats([
       {
         id: 1,
-        sessionId: 1,
         direction: "incoming",
         state: "play",
         version: "1.20.4",
@@ -49,32 +47,29 @@ describe("entity statistics", () => {
       destroyed: 0,
       unknownRemovals: 0,
       metadataOnlySkipped: 0,
-      trackedSessions: 0,
       playerSkins: [],
     });
   });
 
   test("tracks spawns, alive counts, peaks, removals, replacements, and resets", () => {
     const stats = computeEntityStats([
-      entityPacket(1000, { spawns: [{ key: "e:1", type: "zombie" }] }, { sessionId: 1 }),
-      entityPacket(1100, { spawns: [{ key: "e:2", type: "zombie" }] }, { sessionId: 1 }),
-      entityPacket(1200, { spawns: [{ key: "e:3", type: "creeper" }] }, { sessionId: 1 }),
+      entityPacket(1000, { spawns: [{ key: "e:1", type: "zombie" }] }),
+      entityPacket(1100, { spawns: [{ key: "e:2", type: "zombie" }] }),
+      entityPacket(1200, { spawns: [{ key: "e:3", type: "creeper" }] }),
       // Reusing an entity id removes the old entity and spawns the new one.
-      entityPacket(1250, { spawns: [{ key: "e:1", type: "skeleton" }] }, { sessionId: 1 }),
-      entityPacket(1300, { removals: ["e:2"] }, { sessionId: 1, name: "entity_destroy" }),
+      entityPacket(1250, { spawns: [{ key: "e:1", type: "skeleton" }] }),
+      entityPacket(1300, { removals: ["e:2"] }, { name: "entity_destroy" }),
       // Unmatched removal counts separately.
-      entityPacket(1350, { removals: ["e:999"] }, { sessionId: 1, name: "entity_destroy" }),
-      // A second session starts while session 1 still has 3 live entities.
-      entityPacket(1400, { spawns: [{ key: "e:1", type: "creeper" }] }, { sessionId: 2 }),
-      entityPacket(1500, { reset: true }, { sessionId: 1, name: "respawn" }),
+      entityPacket(1350, { removals: ["e:999"] }, { name: "entity_destroy" }),
+      entityPacket(1400, { spawns: [{ key: "e:1", type: "creeper" }] }),
+      entityPacket(1500, { reset: true }, { name: "respawn" }),
     ]);
 
     expect(stats.totalSpawns).toBe(5);
-    expect(stats.alive).toBe(1);
+    expect(stats.alive).toBe(0);
     expect(stats.peakAlive).toBe(3);
     expect(stats.destroyed).toBe(1);
     expect(stats.unknownRemovals).toBe(1);
-    expect(stats.trackedSessions).toBe(2);
     expect(stats.metadataOnlySkipped).toBe(0);
 
     const byType = new Map(stats.types.map((entity) => [entity.type, entity]));
@@ -85,14 +80,12 @@ describe("entity statistics", () => {
       alive: 0,
       peakAlive: 2,
       destroyed: 1,
-      sessions: 1,
     });
     expect(byType.get("creeper")).toMatchObject({
       spawned: 2,
-      alive: 1,
+      alive: 0,
       peakAlive: 2,
       destroyed: 0,
-      sessions: 2,
     });
     expect(byType.get("skeleton")).toMatchObject({
       spawned: 1,
@@ -101,8 +94,6 @@ describe("entity statistics", () => {
       destroyed: 0,
     });
     // Ties on spawn count break by live entities, then peak.
-    expect(stats.types[0]?.type).toBe("creeper");
-    expect(stats.types[1]?.type).toBe("zombie");
     expect(byType.get("zombie")?.spawnShare).toBeCloseTo(2 / 5);
   });
 
@@ -112,14 +103,13 @@ describe("entity statistics", () => {
       entityPacket(
         1000,
         { spawns: [{ key: "e:10", type: "player", uuid }] },
-        { sessionId: 1, name: "named_entity_spawn" },
+        { name: "named_entity_spawn" },
       ),
-      entityPacket(1100, { removals: [`p:${uuid}`] }, { sessionId: 1, name: "player_remove" }),
+      entityPacket(1100, { removals: [`p:${uuid}`] }, { name: "player_remove" }),
       entityPacket(
         1200,
         {},
         {
-          sessionId: 1,
           name: "spawn_entity",
           metadataOnly: true,
           entities: undefined,
@@ -130,7 +120,6 @@ describe("entity statistics", () => {
         1300,
         {},
         {
-          sessionId: 1,
           name: "keep_alive",
           metadataOnly: true,
           entities: undefined,
@@ -151,35 +140,23 @@ describe("entity statistics", () => {
 
   test("canonicalizes legacy entity type spellings across versions", () => {
     const stats = computeEntityStats([
-      entityPacket(
-        1000,
-        { spawns: [{ key: "e:1", type: "Zombie" }] },
-        { sessionId: 1, version: "1.7" },
-      ),
-      entityPacket(
-        1100,
-        { spawns: [{ key: "e:1", type: "zombie" }] },
-        { sessionId: 2, version: "1.20.4" },
-      ),
+      entityPacket(1000, { spawns: [{ key: "e:1", type: "Zombie" }] }, { version: "1.7" }),
+      entityPacket(1100, { spawns: [{ key: "e:1", type: "zombie" }] }, { version: "1.20.4" }),
     ]);
     expect(stats.types).toHaveLength(1);
     expect(stats.types[0]).toMatchObject({
       type: "zombie",
       spawned: 2,
-      alive: 2,
-      sessions: 2,
+      alive: 1,
+      peakAlive: 1,
     });
   });
 
-  test("aggregates player skins from captured packets and scopes them", () => {
+  test("aggregates player skins from captured player-info packets", () => {
     const alex = "11111111-2222-3333-4444-555555555555";
     const steve = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee";
     const packets = [
-      entityPacket(
-        1000,
-        { playerSkins: [{ uuid: alex, name: "Alex" }] },
-        { sessionId: 1, name: "player_info" },
-      ),
+      entityPacket(1000, { playerSkins: [{ uuid: alex, name: "Alex" }] }, { name: "player_info" }),
       entityPacket(
         1100,
         {
@@ -192,7 +169,7 @@ describe("entity statistics", () => {
             },
           ],
         },
-        { sessionId: 1, name: "player_info" },
+        { name: "player_info" },
       ),
       entityPacket(
         1200,
@@ -205,7 +182,7 @@ describe("entity statistics", () => {
             },
           ],
         },
-        { sessionId: 2, name: "player_info" },
+        { name: "player_info" },
       ),
     ];
 
@@ -216,7 +193,6 @@ describe("entity statistics", () => {
         name: "Alex",
         skinUrl: "https://textures.minecraft.net/texture/alex",
         slim: true,
-        sessions: [1],
         versions: ["1.20.4"],
         updates: 2,
         firstSeenTimestamp: 1000,
@@ -226,7 +202,6 @@ describe("entity statistics", () => {
         uuid: steve,
         name: "Steve",
         skinUrl: "https://textures.minecraft.net/texture/steve",
-        sessions: [2],
         versions: ["1.20.4"],
         updates: 1,
         firstSeenTimestamp: 1200,
@@ -234,13 +209,12 @@ describe("entity statistics", () => {
       },
     ]);
 
-    const sessionTwo = computeEntityStats(packets.filter((packet) => packet.sessionId === 2));
-    expect(sessionTwo.playerSkins).toEqual([
+    const steveOnly = computeEntityStats(packets.slice(2));
+    expect(steveOnly.playerSkins).toEqual([
       {
         uuid: steve,
         name: "Steve",
         skinUrl: "https://textures.minecraft.net/texture/steve",
-        sessions: [2],
         versions: ["1.20.4"],
         updates: 1,
         firstSeenTimestamp: 1200,
@@ -249,24 +223,24 @@ describe("entity statistics", () => {
     ]);
   });
 
-  test("scopes entity stats while preserving the report section", () => {
+  test("includes entity stats in the Markdown report", () => {
     const packets = [
-      entityPacket(1000, { spawns: [{ key: "e:1", type: "zombie" }] }, { sessionId: 1 }),
-      entityPacket(1100, { spawns: [{ key: "e:1", type: "creeper" }] }, { sessionId: 2 }),
+      entityPacket(1000, { spawns: [{ key: "e:1", type: "zombie" }] }),
+      entityPacket(1100, { spawns: [{ key: "e:1", type: "creeper" }] }),
     ];
-    const scoped = computeCaptureStats(packets.filter((packet) => packet.sessionId === 2));
+    const scoped = computeCaptureStats(packets.slice(1));
     expect(scoped.entities.types.map((entity) => entity.type)).toEqual(["creeper"]);
     expect(scoped.entities.totalSpawns).toBe(1);
 
-    const all = computeCaptureStats(packets);
-    const report = buildStatsReport(all, { generatedAt: 0 });
+    const stats = computeCaptureStats(packets);
+    const report = buildStatsReport(stats, { generatedAt: 0 });
     expect(report).toContain("## Entities");
     expect(report).toContain(
-      "- Spawns: 2 across 2 entity types · alive at end 2 · peak alive 2 · destroyed 0",
+      "- Spawns: 2 across 2 entity types · alive at end 1 · peak alive 1 · destroyed 0",
     );
     expect(report).toContain(
       "| Entity | Category | Spawned | Alive | Peak | Destroyed | Share | Survival |",
     );
-    expect(report).toContain("| Zombie | Mob | 1 | 1 | 1 | 0 | 50.00% | 100% |");
+    expect(report).toContain("| Zombie | Mob | 1 | 0 | 1 | 0 | 50.00% | 0% |");
   });
 });

@@ -91,9 +91,6 @@ export function builderRowsToQuery(
       case "origin":
         token = `origin:${value}`;
         break;
-      case "session":
-        token = `session:${value}`;
-        break;
       case "version":
         token =
           row.mode === "regex"
@@ -193,7 +190,6 @@ function tokenToRow(token: string, leaf: QueryLeaf, negated: boolean): FilterBui
       return make("size", operator || "exact", amount);
     }
     case "id":
-    case "session":
     case "dir":
     case "state":
     case "origin":

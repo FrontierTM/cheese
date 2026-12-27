@@ -116,11 +116,6 @@ export function portInputValue(port: number): string {
   return Number.isFinite(port) ? String(port) : "";
 }
 
-export function formatSessions(count: number): string {
-  const safe = Number.isFinite(count) ? Math.max(0, Math.trunc(count)) : 0;
-  return `${safe} ${safe === 1 ? "session" : "sessions"}`;
-}
-
 export function shortUuid(uuid: string): string {
   const trimmed = uuid.trim();
   return trimmed.length > 9 ? `${trimmed.slice(0, 8)}…` : trimmed;

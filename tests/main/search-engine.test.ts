@@ -13,7 +13,6 @@ import {
 function packet(overrides: Partial<SearchablePacket> = {}): SearchablePacket {
   return {
     id: 1,
-    sessionId: 1,
     direction: "incoming",
     state: "play",
     version: "1.20.4",
@@ -347,7 +346,6 @@ describe("combined query evaluation", () => {
   test("summary data with content summary type is assignable to PacketSummary", () => {
     const summary: PacketSummary = {
       id: chat.id,
-      sessionId: chat.sessionId,
       direction: chat.direction,
       state: chat.state,
       version: chat.version,

@@ -167,8 +167,6 @@ export function CaptureImportPanel({
                 {importResult.format === "cheese" ? "Cheese capture" : "ReplayMod replay"}
               </p>
               <p className="mt-1 font-minecraft text-label leading-relaxed text-cream-dim">
-                {formatCount(importResult.sessionCount)}{" "}
-                {importResult.sessionCount === 1 ? "session" : "sessions"} ·{" "}
                 {importResult.mode === "replace"
                   ? `replaced ${formatCount(importResult.replacedPackets)} current ${importResult.replacedPackets === 1 ? "packet" : "packets"}`
                   : "appended to the current capture"}

@@ -162,7 +162,7 @@ export class AppService {
       decodeCustomPayload: (input) => this.codecs.decode(input),
       interceptPacket: (input) => this.scriptService.interceptPacket(input),
       onSessionStarted: (session) => this.handleSessionStarted(session),
-      onSessionEnded: (sessionId) => this.handleSessionEnded(sessionId),
+      onSessionEnded: () => this.handleSessionEnded(),
       onProxyError: (error) => this.handleProxyError(error),
       logger: this.logging.logger,
       emitProxyStateChanged: (proxy) => this.emit("proxyStateChanged", { proxy }),
@@ -172,7 +172,7 @@ export class AppService {
       now: this.now,
       host: {
         sendPacket: (request) => this.sendScriptPacket(request),
-        listSessions: () => this.proxyLifecycle.listSessions(),
+        getSession: () => this.proxyLifecycle.getActiveSession(),
         getProxyState: () => this.proxyLifecycle.getState(),
       },
       onChanged: (snapshot) => this.emit("scriptsChanged", { snapshot }),
@@ -180,10 +180,10 @@ export class AppService {
     });
     this.packetActions = new PacketActionsService({
       packetStore: this.packetStore,
-      pruneEndedSessions: () => this.captureTransfer.pruneEndedSessions(),
+      pruneEndedSession: () => this.captureTransfer.pruneEndedSession(),
       resetCapturePolicyState: () => this.filterService.resetCapturePolicyState(),
-      resend: (sessionId, state, direction, name, raw) =>
-        this.proxyLifecycle.resend(sessionId, state, direction, name, raw),
+      resend: (state, direction, name, raw) =>
+        this.proxyLifecycle.resend(state, direction, name, raw),
     });
     this.accountActions = new AccountActionsService({
       accountService: this.accountService,
@@ -337,7 +337,6 @@ export class AppService {
     this.captureTransfer.sessionStarted(session, startedAt);
     this.logging.logSessionStarted(session, startedAt);
     this.scriptService.sessionStarted({
-      sessionId: session.sessionId,
       version: session.version,
       targetHost: session.targetHost,
       targetPort: session.targetPort,
@@ -346,27 +345,7 @@ export class AppService {
   }
 
   private sendScriptPacket(request: ScriptSendPacketRequest): ScriptSendPacketResult {
-    let sessionId = request.sessionId;
-    if (sessionId === null || sessionId === undefined) {
-      const sessions = this.proxyLifecycle.listSessions();
-      if (sessions.length === 0) {
-        return {
-          ok: false,
-          reason: "No active proxy session. Connect a Minecraft client first.",
-        };
-      }
-      if (sessions.length > 1) {
-        return {
-          ok: false,
-          reason: `Multiple sessions are active; pass { sessionId } (${sessions
-            .map((session) => session.sessionId)
-            .join(", ")}).`,
-        };
-      }
-      sessionId = sessions[0]!.sessionId;
-    }
     return this.proxyLifecycle.sendFromScript(
-      sessionId,
       request.direction,
       request.state ?? undefined,
       request.name,
@@ -425,12 +404,12 @@ export class AppService {
     return ok({ decision, preferences: this.getPreferences() });
   }
 
-  private handleSessionEnded(sessionId: number): void {
+  private handleSessionEnded(): void {
     const endedAt = this.now();
-    this.captureTransfer.sessionEnded(sessionId, endedAt);
-    this.logging.logSessionEnded(sessionId, endedAt);
-    this.transferRequests.cancelSession(sessionId);
-    this.scriptService.sessionEnded(sessionId);
+    this.captureTransfer.sessionEnded(endedAt);
+    this.logging.logSessionEnded(endedAt);
+    this.transferRequests.cancelAll();
+    this.scriptService.sessionEnded();
   }
 
   addOfflineAccount(username: unknown) {
@@ -504,7 +483,7 @@ export class AppService {
     return this.captureTransfer.importCapture(input);
   }
 
-  resendPacket(id: unknown): ActionResult<{ sessionId: number }> {
+  resendPacket(id: unknown): ActionResult<{ resent: true }> {
     return this.packetActions.resendPacket(id);
   }
 

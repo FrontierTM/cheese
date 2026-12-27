@@ -14,7 +14,6 @@ export interface PacketLogEvent {
   kind: "packet";
   timestamp: number;
   id: number;
-  sessionId: number;
   direction: PacketDirection;
   state: ProtocolState;
   version: string;
@@ -33,7 +32,6 @@ export interface PacketLogEvent {
 export interface SessionStartLogEvent {
   kind: "session_start";
   timestamp: number;
-  sessionId: number;
   version: string;
   targetHost: string;
   targetPort: number;
@@ -42,7 +40,6 @@ export interface SessionStartLogEvent {
 export interface SessionEndLogEvent {
   kind: "session_end";
   timestamp: number;
-  sessionId: number;
 }
 
 export interface ProxyLogEvent {
@@ -101,7 +98,6 @@ function formatPacketText(event: PacketLogEvent): string {
   const parts = [
     `${isoTime(event.timestamp)} INFO packet`,
     `#${event.id}`,
-    `session=${event.sessionId}`,
     `${event.state}/${event.direction}`,
     `Java ${event.version}`,
     `0x${event.packetId.toString(16).padStart(2, "0")}`,
@@ -130,12 +126,11 @@ export function formatLogEvent(event: LogEvent, format: LogFileFormat): string {
     case "session_start":
       return [
         `${time} INFO session_start`,
-        `#${event.sessionId}`,
         `Java ${event.version}`,
         `target=${event.targetHost}:${event.targetPort}`,
       ].join(" ");
     case "session_end":
-      return `${time} INFO session_end #${event.sessionId}`;
+      return `${time} INFO session_end`;
     case "proxy_start":
     case "proxy_stop": {
       const parts = [`${time} INFO ${event.kind}`];

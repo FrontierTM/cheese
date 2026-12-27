@@ -13,7 +13,6 @@ import {
 function summary(overrides: Partial<PacketSummary> = {}): PacketSummary {
   return {
     id: 1,
-    sessionId: 1,
     direction: "incoming",
     state: "play",
     version: "1.20.4",
@@ -67,7 +66,7 @@ describe("packet detail model", () => {
     expect(play.saveDisabled).toBe(false);
     expect(play.resendDisabled).toBe(false);
     expect(play.resendTitle).toBeUndefined();
-    expect(play.hintText).toBe("Resend replays this packet on its original session.");
+    expect(play.hintText).toBe("Resend replays this packet on the active session.");
 
     const login = getPacketActionState(summary({ state: "login" }), true, null);
     expect(login.resendable).toBe(false);

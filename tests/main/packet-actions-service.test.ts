@@ -6,7 +6,6 @@ import type { PacketStore } from "@/main/capture/PacketStore";
 function summary(overrides: Partial<PacketSummary> = {}): PacketSummary {
   return {
     id: 1,
-    sessionId: 9,
     direction: "incoming",
     state: "play",
     version: "1.20.4",
@@ -25,7 +24,6 @@ function setup(
     summary?: PacketSummary | undefined;
     cleared?: number;
     resend?: (
-      sessionId: number,
       state: ProtocolState,
       direction: PacketDirection,
       name: string,
@@ -48,12 +46,12 @@ function setup(
   } as unknown as PacketStore;
   const service = new PacketActionsService({
     packetStore: store,
-    pruneEndedSessions: () => calls.push("prune"),
+    pruneEndedSession: () => calls.push("prune"),
     resetCapturePolicyState: () => calls.push("reset-policy"),
     resend:
       options.resend ??
-      ((sessionId) => {
-        calls.push(`resend:${sessionId}`);
+      ((state) => {
+        calls.push(`resend:${state}`);
         return { ok: true };
       }),
   });
@@ -116,18 +114,18 @@ describe("PacketActionsService", () => {
     });
   });
 
-  test("resends raw packet metadata and returns the session id", () => {
-    const stored = { raw: Buffer.from([2]), data: {}, summary: summary({ sessionId: 42 }) };
-    const sent: unknown[] = [];
+  test("resends raw packet metadata through the active session", () => {
+    const stored = { raw: Buffer.from([2]), data: {}, summary: summary() };
+    const sent: string[] = [];
     const { service } = setup({
-      summary: summary({ sessionId: 42 }),
+      summary: summary(),
       stored,
-      resend: (sessionId) => {
-        sent.push(sessionId);
+      resend: (state) => {
+        sent.push(state);
         return { ok: true };
       },
     });
-    expect(service.resendPacket(1)).toEqual({ ok: true, data: { sessionId: 42 } });
-    expect(sent).toEqual([42]);
+    expect(service.resendPacket(1)).toEqual({ ok: true, data: { resent: true } });
+    expect(sent).toEqual(["play"]);
   });
 });

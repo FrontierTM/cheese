@@ -27,7 +27,6 @@ function rule(overrides: Partial<FilterRule> & Pick<FilterRule, "id" | "name">):
 function packet(id: number, length: number): PacketSummary {
   return {
     id,
-    sessionId: 1,
     direction: "incoming",
     state: "play",
     version: "1.20.4",

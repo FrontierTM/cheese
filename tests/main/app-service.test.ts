@@ -75,7 +75,7 @@ describe("AppService settings and validation", () => {
       forgeFml: "",
       selectedAccountId: null,
     });
-    expect(bootstrap.proxy).toEqual({ status: "stopped", activeSessions: 0 });
+    expect(bootstrap.proxy).toEqual({ status: "stopped", sessionActive: false });
     expect({
       ...bootstrap.preferences,
       mcp: { ...bootstrap.preferences.mcp, authToken: "redacted" },
@@ -500,7 +500,7 @@ describe("AppService proxy lifecycle and packet actions", () => {
       5000,
       "captured play keep_alive",
     );
-    expect(service.getProxyState().activeSessions).toBe(1);
+    expect(service.getProxyState().sessionActive).toBe(true);
 
     const added = outbound
       .filter((message) => message.type === "packetsAdded")
@@ -595,7 +595,7 @@ describe("AppService proxy lifecycle and packet actions", () => {
     }
 
     const resent = service.resendPacket(keepAlive!.id);
-    expect(resent).toEqual({ ok: true, data: { sessionId: keepAlive!.sessionId } });
+    expect(resent).toEqual({ ok: true, data: { resent: true } });
 
     const cleared = service.clearPackets();
     expect(cleared.ok && cleared.data.cleared).toBeGreaterThan(0);
@@ -609,7 +609,7 @@ describe("AppService proxy lifecycle and packet actions", () => {
     client.end();
     const stopped = await service.stopListening();
     expect(stopped.ok).toBe(true);
-    expect(service.getProxyState()).toEqual({ status: "stopped", activeSessions: 0 });
+    expect(service.getProxyState()).toEqual({ status: "stopped", sessionActive: false });
     expect(outbound.at(-1)?.type).toBe("proxyStateChanged");
 
     const afterStop = service.resendPacket(keepAlive!.id);

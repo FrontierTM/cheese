@@ -14,7 +14,7 @@ import { parseReplayServerName } from "./replayServerName";
 
 export interface ParsedCaptureImport {
   format: CaptureImportFormat;
-  sessions: CaptureFileSession[];
+  session: CaptureFileSession;
   packets: CaptureArchivePacket[];
   warnings: string[];
   sourceVersion?: string;
@@ -60,7 +60,7 @@ export async function parseCaptureImportData(
       const parsedFile = await parseCaptureFile(data);
       return ok({
         format: "cheese",
-        sessions: parsedFile.sessions,
+        session: parsedFile.session,
         packets: parsedFile.packets,
         warnings: parsedFile.warnings,
       });
@@ -70,15 +70,12 @@ export async function parseCaptureImportData(
       const target = parseReplayServerName(parsedReplay.serverName);
       return ok({
         format: "mcpr",
-        sessions: [
-          {
-            id: 0,
-            version: parsedReplay.version,
-            targetHost: target.host,
-            targetPort: target.port,
-            startedAt: parsedReplay.date,
-          },
-        ],
+        session: {
+          version: parsedReplay.version,
+          targetHost: target.host,
+          targetPort: target.port,
+          startedAt: parsedReplay.date,
+        },
         packets: parsedReplay.packets,
         warnings: parsedReplay.warnings,
         sourceVersion: parsedReplay.version,

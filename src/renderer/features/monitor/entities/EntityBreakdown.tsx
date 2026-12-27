@@ -142,11 +142,6 @@ export function EntityBreakdown({ entities, query = "" }: EntityBreakdownProps) 
                             <span className="font-mono">{entity.type}</span>
                             <span aria-hidden="true">·</span>
                             <span>{entity.category}</span>
-                            <span aria-hidden="true">·</span>
-                            <span>
-                              {formatCount(entity.sessions)}{" "}
-                              {entity.sessions === 1 ? "session" : "sessions"}
-                            </span>
                             {isPlayerRoster ? (
                               <>
                                 <span aria-hidden="true">·</span>
@@ -235,11 +230,9 @@ export function EntityBreakdown({ entities, query = "" }: EntityBreakdownProps) 
 
             <footer className="flex flex-wrap items-center justify-between gap-2 border-t border-line px-4 py-2 text-caption text-cream-faint">
               <span>
-                {formatCount(entities.trackedSessions)} tracked{" "}
-                {entities.trackedSessions === 1 ? "session" : "sessions"}
                 {entities.unknownRemovals > 0
-                  ? ` · ${formatCount(entities.unknownRemovals)} unmatched removal${entities.unknownRemovals === 1 ? "" : "s"}`
-                  : ""}
+                  ? `${formatCount(entities.unknownRemovals)} unmatched removal${entities.unknownRemovals === 1 ? "" : "s"}`
+                  : "Play-state entity lifecycle"}
               </span>
               <span>
                 {trimmedQuery

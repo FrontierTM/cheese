@@ -17,7 +17,6 @@ export interface SuggestionInput {
   packetNames: readonly string[];
   packetIds: readonly string[];
   states: readonly string[];
-  sessions: readonly number[];
   versions: readonly string[];
   recents: readonly string[];
   /** Payload channel identifiers observed in the current capture. */
@@ -33,7 +32,6 @@ const QUALIFIER_ORDER: QualifierKey[] = [
   "origin",
   "size",
   "id",
-  "session",
   "version",
   "in",
   "strings",
@@ -127,12 +125,6 @@ function valueSuggestions(
         .filter((id) => id.toLowerCase().startsWith(needle))
         .slice(0, 8)
         .map((id) => ({ value: id, description: "packet id" }));
-    case "session":
-      return context.sessions
-        .map(String)
-        .filter((id) => id.startsWith(needle))
-        .slice(0, 8)
-        .map((id) => ({ value: id, description: "session id" }));
     case "version":
       return context.versions
         .filter((version) => version.toLowerCase().startsWith(needle))

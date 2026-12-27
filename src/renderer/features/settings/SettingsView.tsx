@@ -165,10 +165,10 @@ export function SettingsView() {
     preferences.chatSigning === "off" ? (
       <span className="text-amber-200/90">
         Off relays chat packets unchanged. The local client&apos;s signature may not match the
-        selected account on servers with secure profiles enforced. Applies to new sessions.
+        selected account on servers with secure profiles enforced. Applies to the next session.
       </span>
     ) : (
-      "Used for new sessions. Requires Microsoft account profile keys; offline accounts and offline-mode servers stay unsigned."
+      "Used for the next session. Requires Microsoft account profile keys; offline accounts and offline-mode servers stay unsigned."
     );
 
   return (

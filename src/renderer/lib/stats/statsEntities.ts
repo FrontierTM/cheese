@@ -27,18 +27,12 @@ interface LiveEntity {
   uuid?: string;
 }
 
-interface SessionEntities {
-  live: Map<string, LiveEntity>;
-  uuidAliases: Map<string, string>;
-}
-
 interface TypeAccumulator {
   type: string;
   spawned: number;
   alive: number;
   peakAlive: number;
   destroyed: number;
-  sessions: Set<number>;
   firstTimestamp: number;
   lastTimestamp: number;
 }
@@ -51,7 +45,6 @@ const EMPTY_ENTITY_STATS: EntityStats = {
   destroyed: 0,
   unknownRemovals: 0,
   metadataOnlySkipped: 0,
-  trackedSessions: 0,
   playerSkins: [],
 };
 
@@ -61,8 +54,8 @@ function emptyEntityStats(): EntityStats {
 
 /**
  * Aggregate entity lifecycle facts attached to captured packets. Packets are
- * replayed in chronological order per session so simultaneous live counts,
- * peaks, and matched removals reflect the capture timeline accurately.
+ * replayed in chronological order so simultaneous live counts, peaks, and
+ * matched removals reflect the capture timeline accurately.
  */
 export function computeEntityStats(packets: readonly PacketSummary[]): EntityStats {
   if (packets.length === 0) return emptyEntityStats();
@@ -89,30 +82,20 @@ export function computeEntityStats(packets: readonly PacketSummary[]): EntitySta
   const types = new Map<string, TypeAccumulator>();
   const playerSkins = new Map<
     string,
-    Omit<PlayerSkinStat, "sessions" | "versions" | "firstSeenTimestamp" | "lastSeenTimestamp"> & {
-      sessions: Set<number>;
+    Omit<PlayerSkinStat, "versions" | "firstSeenTimestamp" | "lastSeenTimestamp"> & {
       versions: Set<string>;
       firstSeenTimestamp: number;
       lastSeenTimestamp: number;
     }
   >();
-  const sessions = new Map<number, SessionEntities>();
-  const sessionsWithSpawns = new Set<number>();
+  const live = new Map<string, LiveEntity>();
+  const uuidAliases = new Map<string, string>();
   let aliveTotal = 0;
   let peakAlive = 0;
   let totalSpawns = 0;
   let destroyed = 0;
   let unknownRemovals = 0;
   let metadataOnlySkipped = 0;
-
-  const getSession = (sessionId: number): SessionEntities => {
-    let session = sessions.get(sessionId);
-    if (!session) {
-      session = { live: new Map(), uuidAliases: new Map() };
-      sessions.set(sessionId, session);
-    }
-    return session;
-  };
 
   const getType = (type: string): TypeAccumulator => {
     let acc = types.get(type);
@@ -123,7 +106,6 @@ export function computeEntityStats(packets: readonly PacketSummary[]): EntitySta
         alive: 0,
         peakAlive: 0,
         destroyed: 0,
-        sessions: new Set(),
         firstTimestamp: Number.POSITIVE_INFINITY,
         lastTimestamp: Number.NEGATIVE_INFINITY,
       };
@@ -132,14 +114,9 @@ export function computeEntityStats(packets: readonly PacketSummary[]): EntitySta
     return acc;
   };
 
-  const removeLive = (
-    session: SessionEntities,
-    entity: LiveEntity,
-    timestamp: number,
-    countDestroyed: boolean,
-  ): void => {
-    session.live.delete(entity.key);
-    if (entity.uuid) session.uuidAliases.delete(entity.uuid);
+  const removeLive = (entity: LiveEntity, timestamp: number, countDestroyed: boolean): void => {
+    live.delete(entity.key);
+    if (entity.uuid) uuidAliases.delete(entity.uuid);
     aliveTotal = Math.max(0, aliveTotal - 1);
     const acc = getType(entity.type);
     acc.alive = Math.max(0, acc.alive - 1);
@@ -169,7 +146,6 @@ export function computeEntityStats(packets: readonly PacketSummary[]): EntitySta
           ...(skin.slim ? { slim: true } : {}),
           ...(skin.gamemode ? { gamemode: skin.gamemode } : {}),
           ...(skin.ping !== undefined ? { ping: skin.ping } : {}),
-          sessions: new Set(),
           versions: new Set(),
           updates: 0,
           firstSeenTimestamp: packet.timestamp,
@@ -190,7 +166,6 @@ export function computeEntityStats(packets: readonly PacketSummary[]): EntitySta
         if (skin.ping !== undefined) entry.ping = skin.ping;
       }
       entry.updates += 1;
-      entry.sessions.add(packet.sessionId);
       entry.versions.add(packet.version);
       if (packet.timestamp < entry.firstSeenTimestamp) {
         entry.firstSeenTimestamp = packet.timestamp;
@@ -200,38 +175,34 @@ export function computeEntityStats(packets: readonly PacketSummary[]): EntitySta
       }
     }
 
-    const session = getSession(packet.sessionId);
-
     if (info.reset) {
-      for (const entity of [...session.live.values()]) {
-        removeLive(session, entity, packet.timestamp, false);
+      for (const entity of [...live.values()]) {
+        removeLive(entity, packet.timestamp, false);
       }
-      session.live.clear();
-      session.uuidAliases.clear();
+      live.clear();
+      uuidAliases.clear();
       continue;
     }
 
     for (const spawn of info.spawns ?? []) {
       const type = canonicalEntityType(spawn.type) || "unknown";
-      const existing = session.live.get(spawn.key);
-      if (existing) removeLive(session, existing, packet.timestamp, false);
+      const existing = live.get(spawn.key);
+      if (existing) removeLive(existing, packet.timestamp, false);
 
       const entity: LiveEntity = spawn.uuid
         ? { key: spawn.key, type, uuid: spawn.uuid }
         : { key: spawn.key, type };
-      session.live.set(entity.key, entity);
-      if (entity.uuid) session.uuidAliases.set(entity.uuid, entity.key);
+      live.set(entity.key, entity);
+      if (entity.uuid) uuidAliases.set(entity.uuid, entity.key);
 
       const acc = getType(type);
       acc.spawned += 1;
       acc.alive += 1;
       if (acc.alive > acc.peakAlive) acc.peakAlive = acc.alive;
-      acc.sessions.add(packet.sessionId);
       if (packet.timestamp < acc.firstTimestamp) acc.firstTimestamp = packet.timestamp;
       if (packet.timestamp > acc.lastTimestamp) acc.lastTimestamp = packet.timestamp;
 
       totalSpawns += 1;
-      sessionsWithSpawns.add(packet.sessionId);
       aliveTotal += 1;
       if (aliveTotal > peakAlive) peakAlive = aliveTotal;
     }
@@ -240,14 +211,14 @@ export function computeEntityStats(packets: readonly PacketSummary[]): EntitySta
       let key = removalKey;
       if (removalKey.startsWith("p:")) {
         const uuid = removalKey.slice(2);
-        key = session.uuidAliases.get(uuid) ?? "";
+        key = uuidAliases.get(uuid) ?? "";
       }
-      const entity = key ? session.live.get(key) : undefined;
+      const entity = key ? live.get(key) : undefined;
       if (!entity) {
         unknownRemovals += 1;
         continue;
       }
-      removeLive(session, entity, packet.timestamp, true);
+      removeLive(entity, packet.timestamp, true);
     }
   }
 
@@ -268,7 +239,6 @@ export function computeEntityStats(packets: readonly PacketSummary[]): EntitySta
         destroyed: acc.destroyed,
         spawnShare: totalSpawns > 0 ? acc.spawned / totalSpawns : 0,
         survivalRate: acc.spawned > 0 ? acc.alive / acc.spawned : 0,
-        sessions: acc.sessions.size,
         firstTimestamp,
         lastTimestamp,
       };
@@ -290,7 +260,6 @@ export function computeEntityStats(packets: readonly PacketSummary[]): EntitySta
       ...(entry.slim ? { slim: true } : {}),
       ...(entry.gamemode ? { gamemode: entry.gamemode } : {}),
       ...(entry.ping !== undefined ? { ping: entry.ping } : {}),
-      sessions: [...entry.sessions].sort((left, right) => left - right),
       versions: [...entry.versions].sort(),
       updates: entry.updates,
       firstSeenTimestamp: entry.firstSeenTimestamp,
@@ -312,7 +281,6 @@ export function computeEntityStats(packets: readonly PacketSummary[]): EntitySta
     destroyed,
     unknownRemovals,
     metadataOnlySkipped,
-    trackedSessions: sessionsWithSpawns.size,
     playerSkins: skinStats,
   };
 }

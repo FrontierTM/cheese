@@ -57,7 +57,7 @@ export function registerWorkspaceTools(server: McpServer, backend: AppService): 
     {
       title: "Get Cheese overview",
       description:
-        "Summarize the live workspace: proxy state, capture size, session count, accounts, filters, codecs, logging, preferences, and MCP server status. Start here before searching or exporting.",
+        "Summarize the live workspace: proxy state, capture size, accounts, filters, codecs, logging, preferences, and MCP server status. Start here before searching or exporting.",
       inputSchema: z.object({}),
       annotations: READ_ONLY_ANNOTATIONS,
     },
@@ -70,7 +70,7 @@ export function registerWorkspaceTools(server: McpServer, backend: AppService): 
         proxy: bootstrap.proxy,
         capture: {
           packets: bootstrap.packets.length,
-          sessions: stats.sessions.length,
+          versions: stats.versions,
           bytes: stats.totalBytes,
           firstTimestamp: stats.firstTimestamp,
           lastTimestamp: stats.lastTimestamp,
@@ -145,7 +145,7 @@ export function registerWorkspaceTools(server: McpServer, backend: AppService): 
     {
       title: "Get proxy state",
       description:
-        "Return whether the Minecraft proxy is listening, its local/target endpoints, active sessions, version, and selected account.",
+        "Return whether the Minecraft proxy is listening, its local/target endpoints, whether a session is active, version, and selected account.",
       inputSchema: z.object({}),
       annotations: READ_ONLY_ANNOTATIONS,
     },
@@ -355,7 +355,7 @@ export function registerWorkspaceTools(server: McpServer, backend: AppService): 
     {
       title: "Stop proxy listener",
       description:
-        "Disconnect the active proxy listener and all proxied sessions. Captured packets remain in memory.",
+        "Stop the proxy listener and disconnect the active session. Captured packets remain in memory.",
       inputSchema: z.object({}),
       annotations: IDEMPOTENT_WRITE_ANNOTATIONS,
     },
@@ -397,7 +397,7 @@ export function registerWorkspaceTools(server: McpServer, backend: AppService): 
     {
       title: "Resend captured packet",
       description:
-        "Re-send a captured configuration/play packet to its upstream server through the active proxy session. This can affect server state; only use deliberately.",
+        "Re-send a captured configuration/play packet to the upstream server through the active proxy session. This can affect server state; only use deliberately.",
       inputSchema: z.object({ id: z.number().int().positive() }),
       annotations: DESTRUCTIVE_ANNOTATIONS,
     },

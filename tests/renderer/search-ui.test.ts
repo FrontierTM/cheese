@@ -56,7 +56,6 @@ describe("search suggestions", () => {
     packetNames: ["map_chunk", "keep_alive", "chunk_batch_start", "chat_message"],
     packetIds: ["0x00", "0x27"],
     states: ["login", "play"],
-    sessions: [1, 3, 12],
     versions: ["1.20.4", "1.21.4"],
     recents: ["dir:in size:>1kb", "packet:chat_message"],
   };
@@ -135,8 +134,7 @@ describe("search suggestions", () => {
     const dirs = buildSearchSuggestions({ ...base, raw: "dir:", caret: 4 });
     expect(dirs.map((suggestion) => suggestion.label)).toEqual(["in", "out"]);
 
-    const sessions = buildSearchSuggestions({ ...base, raw: "session:1", caret: 9 });
-    expect(sessions.map((suggestion) => suggestion.label)).toEqual(["1", "12"]);
+    expect(buildSearchSuggestions({ ...base, raw: "session:1", caret: 9 })).toEqual([]);
 
     const versions = buildSearchSuggestions({ ...base, raw: "version:1.2", caret: 11 });
     expect(versions.map((suggestion) => suggestion.label)).toEqual(["1.20.4", "1.21.4"]);
@@ -216,13 +214,12 @@ describe("visual filter builder", () => {
           row({ field: "state", value: "play" }),
           row({ field: "origin", value: "proxy" }),
           row({ field: "id", value: "0x27" }),
-          row({ field: "session", value: "1..4" }),
           row({ field: "version", value: "1.20.*" }),
         ],
         "all",
       ),
     ).toBe(
-      "packet:map_* AND -packet:keep_alive AND -packet:/a\\/b/ AND dir:in AND state:play AND origin:proxy AND id:0x27 AND session:1..4 AND version:1.20.*",
+      "packet:map_* AND -packet:keep_alive AND -packet:/a\\/b/ AND dir:in AND state:play AND origin:proxy AND id:0x27 AND version:1.20.*",
     );
     expect(
       builderRowsToQuery(
@@ -335,7 +332,6 @@ describe("visual filter builder", () => {
       if (meta.value === "size") return { ...base, value: "1kb", mode: ">" };
       if (meta.value === "hex") return { ...base, value: "1a 02 ?? ff", mode: "bytes" };
       if (meta.value === "id") return { ...base, value: "0x27" };
-      if (meta.value === "session") return { ...base, value: "1..2" };
       if (meta.value === "version") return { ...base, value: "1.20.*" };
       return { ...base, value: "sample" };
     });

@@ -756,7 +756,6 @@ describe("proxy protocol coverage", () => {
         provenance: { kind: "proxy_rewritten", reason: "transfer_redirect" },
       });
       const denied = harness.proxy.resend(
-        transferCapture!.sessionId,
         transferCapture!.state,
         transferCapture!.direction,
         transferCapture!.name,
@@ -868,174 +867,60 @@ describe("proxy protocol coverage", () => {
     }
   });
 
-  test("keeps concurrent transfer redirects isolated per transfer endpoint", async () => {
-    const primary = await startBackend("1.20.5");
-    const destinationA = await startBackend("1.20.5");
-    const destinationB = await startBackend("1.20.5");
-    const backendClients: AnyClient[] = [];
-    primary.on("playerJoin", (serverClient) => {
-      backendClients.push(serverClient as AnyClient);
-    });
-    const destinationClientsA: AnyClient[] = [];
-    const destinationClientsB: AnyClient[] = [];
-    destinationA.on("playerJoin", (serverClient) => {
-      destinationClientsA.push(serverClient as AnyClient);
-    });
-    destinationB.on("playerJoin", (serverClient) => {
-      destinationClientsB.push(serverClient as AnyClient);
-    });
-
-    const pendingAuth: Array<() => void> = [];
-    const captures: CaptureRecordInput[] = [];
-    const errors: AppError[] = [];
-    const proxy = new ProxyServer({
-      host: "127.0.0.1",
-      port: 0,
-      version: "1.20.5",
-      targetHost: "127.0.0.1",
-      targetPort: backendPort(primary),
-      identity: resolveOfflineIdentity("Tester"),
+  test("routes a transfer redirect to the requested destination", async () => {
+    const destination = await startBackend("1.20.5");
+    let resolveAuth: ((verdict: "allow" | "deny") => void) | undefined;
+    const harness = await startHarness("1.20.5", {
       authorizeTransfer: () =>
         new Promise((resolve) => {
-          pendingAuth.push(() => resolve("allow"));
-          if (pendingAuth.length === 2) {
-            for (const resolveAuth of pendingAuth) resolveAuth();
-          }
+          resolveAuth = resolve;
         }),
-      capture: (record) => captures.push(record),
-      onError: (error) => errors.push(error),
     });
-    const bound = await proxy.start();
-    const localClients: AnyClient[] = [];
-    const redirectedClients: AnyClient[] = [];
+    let redirectedClient: AnyClient | undefined;
     try {
-      const makeClient = (port: number, host = "127.0.0.1"): AnyClient => {
-        const client = mc.createClient({
-          version: "1.20.5",
-          host,
-          port,
-          username: "LocalName",
-          auth: "offline",
-          hideErrors: true,
-          keepAlive: false,
-        });
-        client.on("error", () => undefined);
-        return client;
-      };
-      const clientOne = makeClient(bound.port);
-      const clientTwo = makeClient(bound.port);
-      localClients.push(clientOne, clientTwo);
-      await Promise.all([
-        waitForEvent(clientOne, "playerJoin", 8000),
-        waitForEvent(clientTwo, "playerJoin", 8000),
-        waitUntil(() => backendClients.length === 2, 8000, "two backend joins"),
-      ]);
+      const transferPackets: Array<{ host: string; port: number }> = [];
+      harness.client.on("packet", ((
+        data: { host: string; port: number },
+        meta: { state: string; name: string },
+      ) => {
+        if (meta.name === "transfer") transferPackets.push(data);
+      }) as NmpPacketHandler);
 
-      const markerPromises = localClients.map(
-        (client) =>
-          new Promise<bigint>((resolve, reject) => {
-            const timer = setTimeout(() => reject(new Error("marker timeout")), 5000);
-            client.on("packet", ((data: { keepAliveId: bigint | number }, meta: any) => {
-              if (meta.state !== "play" || meta.name !== "keep_alive") return;
-              const id = BigInt(data.keepAliveId);
-              if (id === 101n || id === 102n) {
-                clearTimeout(timer);
-                resolve(id);
-              }
-            }) as NmpPacketHandler);
-          }),
-      );
-      (backendClients[0] as unknown as { write(name: string, data: unknown): void }).write(
-        "keep_alive",
-        { keepAliveId: 101n },
-      );
-      (backendClients[1] as unknown as { write(name: string, data: unknown): void }).write(
-        "keep_alive",
-        { keepAliveId: 102n },
-      );
-      const markers = await Promise.all(markerPromises);
-
-      const transferPromises = localClients.map(
-        (client) =>
-          new Promise<{ host: string; port: number }>((resolve, reject) => {
-            const timer = setTimeout(() => reject(new Error("transfer timeout")), 5000);
-            client.on("packet", ((data: { host: string; port: number }, meta: any) => {
-              if (meta.name === "transfer") {
-                clearTimeout(timer);
-                resolve(data);
-              }
-            }) as NmpPacketHandler);
-          }),
-      );
-      (backendClients[0] as unknown as { write(name: string, data: unknown): void }).write(
+      (harness.serverClient as unknown as { write(name: string, data: unknown): void }).write(
         "transfer",
-        { host: "127.0.0.1", port: backendPort(destinationA) },
+        { host: "127.0.0.1", port: backendPort(destination) },
       );
-      (backendClients[1] as unknown as { write(name: string, data: unknown): void }).write(
-        "transfer",
-        { host: "127.0.0.1", port: backendPort(destinationB) },
-      );
-      await waitUntil(() => pendingAuth.length === 2, 3000, "two transfer prompts");
-      const transfers = await Promise.all(transferPromises);
-      const endpointByMarker = new Map<bigint, { host: string; port: number }>();
-      for (let index = 0; index < markers.length; index += 1) {
-        endpointByMarker.set(markers[index]!, transfers[index]!);
-      }
-      const endpointA = endpointByMarker.get(101n)!;
-      const endpointB = endpointByMarker.get(102n)!;
-      expect(endpointA.port).not.toBe(endpointB.port);
-      expect(endpointA.port).not.toBe(bound.port);
-      expect(endpointB.port).not.toBe(bound.port);
+      await waitUntil(() => resolveAuth !== undefined, 3000, "transfer prompt");
+      resolveAuth?.("allow");
+      await waitUntil(() => transferPackets.length === 1, 3000, "rewritten transfer packet");
+      const rewritten = transferPackets[0]!;
+      expect(rewritten.port).not.toBe(harness.proxyPort);
+      expect(rewritten.port).not.toBe(backendPort(destination));
 
-      const redirectOne = makeClient(endpointA.port, endpointA.host);
-      const redirectTwo = makeClient(endpointB.port, endpointB.host);
-      forceTransferIntent(redirectOne);
-      forceTransferIntent(redirectTwo);
-      redirectedClients.push(redirectOne, redirectTwo);
-      await Promise.all([
-        waitForEvent(redirectOne, "playerJoin", 8000),
-        waitForEvent(redirectTwo, "playerJoin", 8000),
-        waitUntil(() => destinationClientsA.length === 1, 8000, "destination A join"),
-        waitUntil(() => destinationClientsB.length === 1, 8000, "destination B join"),
-      ]);
+      const destinationJoin = waitForEvent(destination, "playerJoin", 8000);
+      redirectedClient = mc.createClient({
+        version: "1.20.5",
+        host: rewritten.host,
+        port: rewritten.port,
+        username: "LocalName",
+        auth: "offline",
+        hideErrors: true,
+        keepAlive: false,
+      });
+      forceTransferIntent(redirectedClient);
+      redirectedClient.on("error", () => undefined);
+      await Promise.all([destinationJoin, waitForEvent(redirectedClient, "playerJoin", 8000)]);
 
-      const keepAliveFor = (client: AnyClient, expected: bigint) =>
-        new Promise<bigint>((resolve, reject) => {
-          const timer = setTimeout(() => reject(new Error("destination keep-alive timeout")), 5000);
-          client.on("packet", ((data: { keepAliveId: bigint | number }, meta: any) => {
-            if (meta.state !== "play" || meta.name !== "keep_alive") return;
-            if (BigInt(data.keepAliveId) === expected) {
-              clearTimeout(timer);
-              resolve(expected);
-            }
-          }) as NmpPacketHandler);
-        });
-      const keepAliveOne = keepAliveFor(redirectOne, 201n);
-      const keepAliveTwo = keepAliveFor(redirectTwo, 202n);
-      (destinationClientsA[0] as unknown as { write(name: string, data: unknown): void }).write(
-        "keep_alive",
-        { keepAliveId: 201n },
-      );
-      (destinationClientsB[0] as unknown as { write(name: string, data: unknown): void }).write(
-        "keep_alive",
-        { keepAliveId: 202n },
-      );
-      expect(await keepAliveOne).toBe(201n);
-      expect(await keepAliveTwo).toBe(202n);
-      expect(captures.filter((record) => record.name === "transfer")).toHaveLength(2);
-      expect(errors).toEqual([]);
+      expect(harness.captures.filter((record) => record.name === "transfer")).toHaveLength(1);
+      expect(harness.errors).toEqual([]);
     } finally {
-      for (const client of [...redirectedClients, ...localClients]) {
-        try {
-          client.end();
-        } catch {
-          // already closed
-        }
+      try {
+        redirectedClient?.end();
+      } catch {
+        // already closed
       }
-      await proxy.stop();
-      primary.close();
-      destinationA.close();
-      destinationB.close();
+      await harness.stop();
+      destination.close();
       await delay(60);
     }
   });
@@ -1061,7 +946,7 @@ describe("proxy protocol coverage", () => {
       await waitUntil(() => kicks.length === 1, 3000, "kick after denied transfer");
       expect(kicks[0]).toContain("blocked the transfer");
       expect(transferPackets).toHaveLength(0);
-      await waitUntil(() => harness.proxy.activeSessions === 0, 3000, "denied session close");
+      await waitUntil(() => !harness.proxy.sessionActive, 3000, "denied session close");
       expect(harness.errors).toEqual([]);
     } finally {
       await harness.stop();
@@ -1425,7 +1310,6 @@ describe("proxy protocol coverage", () => {
       expect(keepAlives).toHaveLength(1);
 
       const resent = harness.proxy.resend(
-        record!.sessionId,
         record!.state,
         record!.direction,
         record!.name,
@@ -1438,7 +1322,6 @@ describe("proxy protocol coverage", () => {
 
       const control = harness.captures.find((capture) => capture.state === "login");
       const controlResult = harness.proxy.resend(
-        control!.sessionId,
         control!.state,
         control!.direction,
         control!.name,
@@ -1452,7 +1335,6 @@ describe("proxy protocol coverage", () => {
       );
       expect(finishConfiguration).toBeDefined();
       const configResult = harness.proxy.resend(
-        finishConfiguration!.sessionId,
         finishConfiguration!.state,
         finishConfiguration!.direction,
         finishConfiguration!.name,
@@ -1461,13 +1343,48 @@ describe("proxy protocol coverage", () => {
       expect(configResult.ok).toBe(false);
       if (!configResult.ok) expect(configResult.reason).toContain("control packets");
 
-      const sessionId = record!.sessionId;
       harness.client.end();
       await delay(250);
       expect(harness.errors).toEqual([]);
-      const closed = harness.proxy.resend(sessionId, "play", "incoming", record!.name, record!.raw);
+      const closed = harness.proxy.resend("play", "incoming", record!.name, record!.raw);
       expect(closed.ok).toBe(false);
       if (!closed.ok) expect(closed.reason).toContain("no longer active");
+    } finally {
+      await harness.stop();
+    }
+  });
+
+  test("rejects a second Minecraft connection while a session is active", async () => {
+    const harness = await startHarness("1.20.4");
+    try {
+      const second = mc.createClient({
+        version: "1.20.4",
+        host: "127.0.0.1",
+        port: harness.proxyPort,
+        username: "SecondClient",
+        auth: "offline",
+        hideErrors: true,
+        keepAlive: false,
+      });
+      let joined = false;
+      second.on("playerJoin", () => {
+        joined = true;
+      });
+      second.on("error", () => undefined);
+
+      await waitUntil(
+        () => harness.errors.some((error) => error.code === "session_active"),
+        3000,
+        "second connection rejection",
+      );
+      expect(joined).toBe(false);
+      expect(harness.proxy.sessionActive).toBe(true);
+      expect(harness.proxy.getActiveSession()).not.toBeNull();
+      try {
+        second.end();
+      } catch {
+        // already closed
+      }
     } finally {
       await harness.stop();
     }

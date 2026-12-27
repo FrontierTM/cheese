@@ -10,7 +10,6 @@ export type FilterBuilderField =
   | "dir"
   | "state"
   | "origin"
-  | "session"
   | "version"
   | "size"
   | "strings"
@@ -82,13 +81,6 @@ export const BUILDER_FIELDS: readonly FilterBuilderFieldMeta[] = [
     label: "Packet origin",
     placeholder: "",
     input: "origin",
-    modes: [{ value: "value", label: "is" }],
-  },
-  {
-    value: "session",
-    label: "Session",
-    placeholder: "3 or 1..4",
-    input: "text",
     modes: [{ value: "value", label: "is" }],
   },
   {

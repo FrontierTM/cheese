@@ -211,7 +211,7 @@ export function createCaptureSlice({
         get().pushToast({
           kind: "success",
           title: `Saved to ${data.path}`,
-          description: `${formatCount(data.packetCount)} ${data.packetCount === 1 ? "packet" : "packets"} · ${data.sessionCount} ${data.sessionCount === 1 ? "session" : "sessions"} · ${formatCount(data.sizeBytes)} bytes`,
+          description: `${formatCount(data.packetCount)} ${data.packetCount === 1 ? "packet" : "packets"} · ${formatCount(data.sizeBytes)} bytes`,
         });
       } else {
         const omitted = data.omittedPackets ?? 0;
@@ -274,7 +274,7 @@ export function createCaptureSlice({
       get().pushToast({
         kind: "success",
         title: `Packet resent to ${recipient}`,
-        description: packet ? `${packet.name} · session ${packet.sessionId}` : undefined,
+        description: packet?.name,
       });
     },
 

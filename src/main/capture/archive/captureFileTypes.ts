@@ -24,7 +24,6 @@ export class CaptureFileError extends Error {
 }
 
 export interface CaptureFileSession {
-  id: number;
   version: string;
   targetHost: string;
   targetPort: number;
@@ -34,7 +33,6 @@ export interface CaptureFileSession {
 
 /** One packet ready to be written to a Cheese capture or ReplayMod export. */
 export interface CaptureArchivePacket {
-  sessionId: number;
   direction: PacketDirection;
   state: ProtocolState;
   version: string;
@@ -58,14 +56,14 @@ export interface CaptureFileHeader {
   generator: string;
   packetCount: number;
   chunkCount: number;
-  sessions: CaptureFileSession[];
+  session: CaptureFileSession;
 }
 
 export interface ParsedCaptureFile {
   format: typeof CAPTURE_ARCHIVE_FORMAT;
   exportedAt: string;
   generator: string;
-  sessions: CaptureFileSession[];
+  session: CaptureFileSession;
   packets: CaptureArchivePacket[];
   warnings: string[];
   complete: boolean;
@@ -73,7 +71,7 @@ export interface ParsedCaptureFile {
 
 export interface BuildCaptureFileInput {
   packets: readonly CaptureArchivePacket[];
-  sessions: readonly CaptureFileSession[];
+  session: CaptureFileSession;
   exportedAt: string;
   generator?: string;
 }

@@ -80,7 +80,6 @@ function parseChunkRecords(rawChunk: Buffer): CaptureArchivePacket[] {
       throw new CaptureFileError("Packet payload length does not match its summary.");
     }
     packets.push({
-      sessionId: meta.sessionId,
       direction: meta.direction,
       state: meta.state,
       version: meta.version,
@@ -255,7 +254,7 @@ export async function parseCaptureFile(data: Buffer): Promise<ParsedCaptureFile>
     format: CAPTURE_ARCHIVE_FORMAT,
     exportedAt: header.exportedAt,
     generator: header.generator,
-    sessions: header.sessions,
+    session: header.session,
     packets,
     warnings,
     complete,

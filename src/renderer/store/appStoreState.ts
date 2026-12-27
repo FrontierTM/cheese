@@ -31,7 +31,7 @@ import { sanitizeScriptsSnapshot } from "@/renderer/lib/scripts/scriptsUi";
 import type { AppStoreState, ContentSearchState, PacketMatchesState } from "./appStoreTypes";
 
 const EMPTY_CATALOG: VersionCatalog = { versions: [], defaultVersion: "" };
-const STOPPED_PROXY: ProxyState = { status: "stopped", activeSessions: 0 };
+const STOPPED_PROXY: ProxyState = { status: "stopped", sessionActive: false };
 export const MAX_VISIBLE_TOASTS = 4;
 
 export const EMPTY_FILTER_EVALUATION: FilterEvaluation = {

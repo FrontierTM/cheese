@@ -21,7 +21,6 @@ export type ScriptInterceptDecision =
   { action: "allow" } | { action: "drop" } | { action: "replace"; raw: Buffer; data: unknown };
 
 export interface ScriptPacketInput {
-  sessionId: number;
   version: string;
   state: ProtocolState;
   direction: PacketDirection;
@@ -62,7 +61,7 @@ export class ScriptEngine {
   private readonly loaded = new Map<string, LoadedScript>();
   private readonly statuses = new Map<string, ScriptRuntimeStatus>();
   private readonly order: string[] = [];
-  private readonly sessionStarts = new Map<number, { version: string; startedAt: number }>();
+  private sessionStart: { version: string; startedAt: number } | null = null;
   private readonly logs: ScriptLogEntry[] = [];
   private nextLogId = 1;
   private disposed = false;
@@ -142,26 +141,22 @@ export class ScriptEngine {
 
   sessionStarted(event: ScriptSessionStartEvent): void {
     if (this.disposed) return;
-    this.sessionStarts.set(event.sessionId, {
-      version: event.version,
-      startedAt: event.timestamp,
-    });
+    this.sessionStart = { version: event.version, startedAt: event.timestamp };
     for (const entry of this.activeEntries()) {
       entry.sandbox.dispatchSessionStart(event);
     }
   }
 
-  sessionEnded(sessionId: number): void {
+  sessionEnded(): void {
     if (this.disposed) return;
-    const started = this.sessionStarts.get(sessionId);
+    const started = this.sessionStart;
     const now = this.options.now();
     const event: ScriptSessionEndEvent = {
-      sessionId,
       version: started?.version ?? null,
       timestamp: now,
       durationMs: started ? Math.max(0, now - started.startedAt) : 0,
     };
-    this.sessionStarts.delete(sessionId);
+    this.sessionStart = null;
     for (const entry of this.activeEntries()) {
       entry.sandbox.dispatchSessionEnd(event);
     }
@@ -224,7 +219,7 @@ export class ScriptEngine {
     for (const entry of this.loaded.values()) entry.sandbox.dispose();
     this.loaded.clear();
     this.order.length = 0;
-    this.sessionStarts.clear();
+    this.sessionStart = null;
   }
 
   private activeEntries(): LoadedScript[] {
@@ -246,7 +241,7 @@ export class ScriptEngine {
       onLog: (level, message) => this.appendLog(script.id, script.name, level, message),
       onRuntimeError: (message) => this.recordRuntimeError(script.id, script.name, message),
       sendPacket: (action) => this.sendPacket(script.id, action),
-      listSessions: () => this.options.host.listSessions(),
+      getSession: () => this.options.host.getSession(),
       getProxyState: () => this.options.host.getProxyState(),
     });
     try {

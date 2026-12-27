@@ -21,7 +21,6 @@ import { getInvalidPacketMetadata } from "@/main/proxy/packetResilience";
 import type { CaptureRecordInput } from "./proxySessionTypes";
 
 export interface BuildCaptureRecordInput {
-  sessionId: number;
   version: string;
   direction: PacketDirection;
   state: ProtocolState;
@@ -36,7 +35,6 @@ export interface BuildCaptureRecordInput {
 /** Build one capture record, decoding custom payloads and flagging invalid frames. */
 export function buildCaptureRecord(input: BuildCaptureRecordInput): CaptureRecordInput {
   const {
-    sessionId,
     version,
     direction,
     state,
@@ -115,7 +113,6 @@ export function buildCaptureRecord(input: BuildCaptureRecordInput): CaptureRecor
   }
 
   return {
-    sessionId,
     direction,
     state,
     version,

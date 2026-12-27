@@ -9,7 +9,6 @@ import type { SearchSuggestion } from "@/renderer/lib/search/searchUi";
 
 function packet(overrides: Partial<PacketSummary> & Pick<PacketSummary, "id">): PacketSummary {
   return {
-    sessionId: 1,
     direction: "incoming",
     state: "play",
     version: "1.20.4",
@@ -43,7 +42,6 @@ describe("monitor search model", () => {
         name: "move",
         channel: "mod:b",
         packetId: 0x26,
-        sessionId: 2,
         version: "1.21",
       }),
       packet({
@@ -51,7 +49,6 @@ describe("monitor search model", () => {
         name: "chat",
         channel: "mod:a",
         packetId: 0x05,
-        sessionId: 1,
         version: "1.20.4",
       }),
       packet({
@@ -59,7 +56,6 @@ describe("monitor search model", () => {
         name: "move",
         channel: "mod:b",
         packetId: 0x26,
-        sessionId: 1,
         version: "1.20.4",
       }),
     ];
@@ -67,7 +63,6 @@ describe("monitor search model", () => {
     const facets = captureFacets(packets);
     expect(facets.packetNames).toEqual(["move", "chat"]);
     expect(facets.channels).toEqual(["mod:b", "mod:a"]);
-    expect(facets.sessions).toEqual([1, 2]);
     expect(facets.versions).toEqual(["1.20.4", "1.21"]);
     expect(facets.packetIds).toEqual(["0x05", "0x26"]);
     expect(facets.states).toEqual(["play"]);

@@ -9,8 +9,6 @@ import {
   DEFAULT_PACKET_GROUP_SORT,
   type DirectionStats,
   type PacketGroupStat,
-  type SessionStat,
-  type SessionTopPacket,
   type SizeBucketStat,
   type SizePercentiles,
   type StateStat,
@@ -44,29 +42,6 @@ interface StateAccumulator {
   outgoingPackets: number;
   incomingBytes: number;
   outgoingBytes: number;
-}
-
-interface SessionGroupAccumulator {
-  name: string;
-  direction: PacketDirection;
-  state: ProtocolState;
-  packetId: number;
-  count: number;
-  bytes: number;
-}
-
-interface SessionAccumulator {
-  sessionId: number;
-  version: string;
-  packets: number;
-  incomingPackets: number;
-  outgoingPackets: number;
-  bytes: number;
-  incomingBytes: number;
-  outgoingBytes: number;
-  firstTimestamp: number;
-  lastTimestamp: number;
-  groups: Map<string, SessionGroupAccumulator>;
 }
 
 function averagePerSecond(total: number, windowSeconds: number): number {
@@ -111,7 +86,7 @@ function buildDirectionStats(
 
 /**
  * Aggregate captured packet summaries into totals, per-direction packet
- * breakdowns, protocol-state and size distributions, sessions, and rates.
+ * breakdowns, protocol-state and size distributions, and rates.
  * Percentages inside a direction's groups share that direction's totals.
  */
 export function computeCaptureStats(
@@ -138,7 +113,7 @@ export function computeCaptureStats(
     incomingBytes: 0,
     outgoingBytes: 0,
   }));
-  const sessions = new Map<number, SessionAccumulator>();
+  const versions = new Set<string>();
   const lengths: number[] = new Array(totalPackets);
 
   for (let index = 0; index < totalPackets; index += 1) {
@@ -147,6 +122,7 @@ export function computeCaptureStats(
 
     totalBytes += length;
     lengths[index] = length;
+    versions.add(packet.version);
     if (firstTimestamp === null || packet.timestamp < firstTimestamp) {
       firstTimestamp = packet.timestamp;
     }
@@ -197,59 +173,17 @@ export function computeCaptureStats(
     bucket.packets += 1;
     bucket.bytes += length;
 
-    let session = sessions.get(packet.sessionId);
-    if (!session) {
-      session = {
-        sessionId: packet.sessionId,
-        version: packet.version,
-        packets: 0,
-        incomingPackets: 0,
-        outgoingPackets: 0,
-        bytes: 0,
-        incomingBytes: 0,
-        outgoingBytes: 0,
-        firstTimestamp: packet.timestamp,
-        lastTimestamp: packet.timestamp,
-        groups: new Map(),
-      };
-      sessions.set(packet.sessionId, session);
-    }
-    session.packets += 1;
-    session.bytes += length;
-    if (packet.timestamp < session.firstTimestamp) session.firstTimestamp = packet.timestamp;
-    if (packet.timestamp > session.lastTimestamp) session.lastTimestamp = packet.timestamp;
-
     if (direction === "incoming") {
       stateAcc.incomingPackets += 1;
       stateAcc.incomingBytes += length;
       bucket.incomingPackets += 1;
       bucket.incomingBytes += length;
-      session.incomingPackets += 1;
-      session.incomingBytes += length;
     } else {
       stateAcc.outgoingPackets += 1;
       stateAcc.outgoingBytes += length;
       bucket.outgoingPackets += 1;
       bucket.outgoingBytes += length;
-      session.outgoingPackets += 1;
-      session.outgoingBytes += length;
     }
-
-    const sessionGroupKey = `${direction}\u0000${state}\u0000${name}`;
-    let sessionGroup = session.groups.get(sessionGroupKey);
-    if (!sessionGroup) {
-      sessionGroup = {
-        name,
-        direction,
-        state,
-        packetId: packet.packetId,
-        count: 0,
-        bytes: 0,
-      };
-      session.groups.set(sessionGroupKey, sessionGroup);
-    }
-    sessionGroup.count += 1;
-    sessionGroup.bytes += length;
   }
 
   const durationMs =
@@ -306,45 +240,6 @@ export function computeCaptureStats(
     };
   });
 
-  const sessionStats: SessionStat[] = [...sessions.values()]
-    .sort((a, b) => a.sessionId - b.sessionId)
-    .map((session) => {
-      let top: SessionTopPacket | null = null;
-      for (const group of session.groups.values()) {
-        if (
-          !top ||
-          group.count > top.count ||
-          (group.count === top.count && group.bytes > top.bytes) ||
-          (group.count === top.count && group.bytes === top.bytes && group.name < top.name)
-        ) {
-          top = {
-            name: group.name,
-            direction: group.direction,
-            state: group.state,
-            packetId: group.packetId,
-            count: group.count,
-            bytes: group.bytes,
-          };
-        }
-      }
-      return {
-        sessionId: session.sessionId,
-        version: session.version,
-        packets: session.packets,
-        incomingPackets: session.incomingPackets,
-        outgoingPackets: session.outgoingPackets,
-        bytes: session.bytes,
-        incomingBytes: session.incomingBytes,
-        outgoingBytes: session.outgoingBytes,
-        packetsShare: totalPackets > 0 ? session.packets / totalPackets : 0,
-        bytesShare: totalBytes > 0 ? session.bytes / totalBytes : 0,
-        firstTimestamp: session.firstTimestamp,
-        lastTimestamp: session.lastTimestamp,
-        durationMs: Math.max(0, session.lastTimestamp - session.firstTimestamp),
-        topPacket: top,
-      };
-    });
-
   return {
     totalPackets,
     totalBytes,
@@ -376,7 +271,7 @@ export function computeCaptureStats(
     sizePercentiles,
     states: stateStats,
     sizeBuckets,
-    sessions: sessionStats,
+    versions: [...versions].sort(),
     entities: computeEntityStats(packets),
   };
 }

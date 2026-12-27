@@ -1,7 +1,7 @@
 import { copyFile, mkdir, readdir, rm, stat, writeFile } from "node:fs/promises";
 import { dirname, join, relative, sep } from "node:path";
 import { CODEC_MANIFEST_FORMAT, stripCodecForExport } from "@shared/codecs";
-import { CAPTURE_GENERATOR, summarizeMcprSessions } from "@shared/contracts/captureFiles";
+import { CAPTURE_GENERATOR, summarizeMcprReplay } from "@shared/contracts/captureFiles";
 import {
   codecsExportBaseName,
   exportFileTimestamp,
@@ -28,7 +28,6 @@ export type PacketExportFormat = "json" | "jsonl" | "csv";
 export interface ExportPacketsOptions {
   format: PacketExportFormat;
   query?: string;
-  sessionId?: number;
   includeDecoded: boolean;
   includeRawHex: boolean;
   directory?: string;
@@ -45,7 +44,6 @@ export interface ExportPacketsResult extends ExportedFile {
   format: PacketExportFormat;
   packetCount: number;
   query?: string;
-  sessionId?: number;
 }
 
 export interface ExportEverythingResult {
@@ -53,7 +51,6 @@ export interface ExportEverythingResult {
   directory: string;
   manifestPath: string;
   packetCount: number;
-  sessionCount: number;
   replayCount: number;
   logFileCount: number;
   files: Array<{ path: string; bytes: number }>;
@@ -95,7 +92,6 @@ function packetRecord(
   const metadataOnly = packet.metadataOnly === true;
   return {
     id: packet.id,
-    sessionId: packet.sessionId,
     direction: packet.direction,
     state: packet.state,
     version: packet.version,
@@ -130,7 +126,6 @@ function csvCell(value: unknown): string {
 function toCsv(records: readonly Record<string, unknown>[]): string {
   const columns = [
     "id",
-    "sessionId",
     "timestamp",
     "timestampIso",
     "direction",
@@ -154,27 +149,17 @@ function toCsv(records: readonly Record<string, unknown>[]): string {
 
 function selectPackets(
   backend: AppService,
-  scope: { query?: string; sessionId?: number },
+  scope: { query?: string },
 ): ActionResult<{ packets: StoredPacket[]; query?: string }> {
   const stored = backend.getAllStoredPackets();
   if (scope.query === undefined) {
-    return ok({
-      packets:
-        scope.sessionId === undefined
-          ? stored
-          : stored.filter((packet) => packet.sessionId === scope.sessionId),
-      ...(scope.query !== undefined ? { query: scope.query } : {}),
-    });
+    return ok({ packets: stored });
   }
   const searched = backend.searchPackets(scope.query);
   if (!searched.ok) return searched;
   const matchIds = new Set(searched.data.matches.map((match) => match.id));
   return ok({
-    packets: stored.filter(
-      (packet) =>
-        matchIds.has(packet.id) &&
-        (scope.sessionId === undefined || packet.sessionId === scope.sessionId),
-    ),
+    packets: stored.filter((packet) => matchIds.has(packet.id)),
     query: searched.data.query,
   });
 }
@@ -188,7 +173,6 @@ export async function exportPacketsFile(
   if (!target.ok) return { ok: false, error: target.error };
   const selected = selectPackets(backend, {
     ...(options.query !== undefined ? { query: options.query } : {}),
-    ...(options.sessionId !== undefined ? { sessionId: options.sessionId } : {}),
   });
   if (!selected.ok) return { ok: false, error: selected.error };
 
@@ -208,7 +192,6 @@ export async function exportPacketsFile(
         format: PACKETS_EXPORT_FORMAT,
         exportedAt,
         ...(selected.data.query !== undefined ? { query: selected.data.query } : {}),
-        ...(options.sessionId !== undefined ? { sessionId: options.sessionId } : {}),
         packetCount: records.length,
         packets: records,
       },
@@ -245,7 +228,6 @@ export async function exportPacketsFile(
       directory: target.target.directory,
       packetCount: records.length,
       ...(selected.data.query !== undefined ? { query: selected.data.query } : {}),
-      ...(options.sessionId !== undefined ? { sessionId: options.sessionId } : {}),
       sizeBytes: Buffer.byteLength(content, "utf8"),
     });
   } catch (error) {
@@ -263,7 +245,6 @@ export async function exportPacketsFile(
 export async function exportStatsFile(
   backend: AppService,
   options: {
-    sessionId?: number;
     query?: string;
     format: "json" | "md";
     directory?: string;
@@ -273,15 +254,13 @@ export async function exportStatsFile(
   if (!target.ok) return { ok: false, error: target.error };
   const selected = selectPackets(backend, {
     ...(options.query !== undefined ? { query: options.query } : {}),
-    ...(options.sessionId !== undefined ? { sessionId: options.sessionId } : {}),
   });
   if (!selected.ok) return { ok: false, error: selected.error };
   const summaries: PacketSummary[] = selected.data.packets.map(
     ({ raw: _raw, data: _data, ...summary }) => summary,
   );
   const now = Date.now();
-  const scopeLabel =
-    options.sessionId !== undefined ? `session-${options.sessionId}` : "all-sessions";
+  const scopeLabel = "capture";
   const stats = computeCaptureStats(summaries);
   const content =
     options.format === "json"
@@ -432,8 +411,9 @@ async function createUniqueDirectory(parent: string, baseName: string): Promise<
 
 /**
  * Export everything Cheese currently holds into a timestamped folder:
- * capture archive, per-session replays, full packet JSONL, stats, filters,
- * codecs, settings, redacted preferences/accounts, catalog, packet types, logs.
+ * capture archive, ReplayMod replay when eligible, full packet JSONL, stats,
+ * filters, codecs, settings, redacted preferences/accounts, catalog, packet
+ * types, and logs.
  */
 export async function exportEverythingBundle(
   backend: AppService,
@@ -483,7 +463,6 @@ export async function exportEverythingBundle(
     const bootstrap = backend.getBootstrap();
     const storedPackets = backend.getAllStoredPackets();
     const stats = computeCaptureStats(bootstrap.packets);
-    const mcprSessions = summarizeMcprSessions(bootstrap.packets);
     let replayCount = 0;
     let logFileCount = 0;
 
@@ -502,10 +481,7 @@ export async function exportEverythingBundle(
     await addJson("stats.json", stats);
     await addBuffer(
       "stats.md",
-      Buffer.from(
-        buildStatsReport(stats, { scopeLabel: "All sessions", generatedAt: now }),
-        "utf8",
-      ),
+      Buffer.from(buildStatsReport(stats, { scopeLabel: "Capture", generatedAt: now }), "utf8"),
     );
     await addJson("catalog.json", bootstrap.catalog);
     await addJson(
@@ -557,21 +533,16 @@ export async function exportEverythingBundle(
         warnings.push(`Cheese capture export failed: ${capture.error.message}`);
       }
 
-      const replaysDir = join(bundleDir, "replays");
-      for (const session of mcprSessions) {
-        if (session.recordablePackets <= 0) continue;
+      if ((summarizeMcprReplay(bootstrap.packets)?.recordablePackets ?? 0) > 0) {
         const replay = await backend.exportCapture({
           format: "mcpr",
-          sessionId: session.sessionId,
-          directory: replaysDir,
+          directory: join(bundleDir, "replays"),
         });
         if (replay.ok) {
           replayCount += 1;
           await addExisting(replay.data.path, replay.data.sizeBytes);
         } else {
-          warnings.push(
-            `Replay export failed for session ${session.sessionId}: ${replay.error.message}`,
-          );
+          warnings.push(`Replay export failed: ${replay.error.message}`);
         }
       }
     }
@@ -605,7 +576,6 @@ export async function exportEverythingBundle(
       exportedAt,
       generator: CAPTURE_GENERATOR,
       packetCount: bootstrap.packets.length,
-      sessionCount: stats.sessions.length,
       replayCount,
       logFileCount,
       redacted: ["preferences.json:mcp.authToken", "accounts.json:authKey"],
@@ -623,7 +593,6 @@ export async function exportEverythingBundle(
       directory: bundleDir,
       manifestPath,
       packetCount: bootstrap.packets.length,
-      sessionCount: stats.sessions.length,
       replayCount,
       logFileCount,
       files: [...files].sort((left, right) => left.path.localeCompare(right.path)),

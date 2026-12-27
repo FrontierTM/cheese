@@ -13,7 +13,6 @@ export function CapturesCard() {
   const openCaptureTransfer = useAppStore((state) => state.openCaptureTransfer);
   const setView = useAppStore((state) => state.setView);
 
-  const sessionCount = new Set(packets.map((packet) => packet.sessionId)).size;
   const hasPackets = packets.length > 0;
 
   return (
@@ -24,7 +23,7 @@ export function CapturesCard() {
             <h2 className="text-title font-semibold text-cream">Captures</h2>
             <span className="font-mono text-caption tabular-nums text-cream-faint">
               {hasPackets
-                ? `${formatCount(packets.length)} ${packets.length === 1 ? "packet" : "packets"} · ${sessionCount} ${sessionCount === 1 ? "session" : "sessions"} in memory`
+                ? `${formatCount(packets.length)} ${packets.length === 1 ? "packet" : "packets"} in memory`
                 : "No capture in memory"}
             </span>
           </div>

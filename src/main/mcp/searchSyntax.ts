@@ -17,8 +17,8 @@ const SEARCH_EXAMPLES = [
   { query: "hex:1a 02 ?? ff", description: "Raw payload bytes with wildcards." },
   { query: "size:>16kb", description: "Payload size comparison." },
   {
-    query: "session:1..4 (-origin:relayed OR version:1.20.*)",
-    description: "Ranges, grouping, NOT, OR, wildcards.",
+    query: "(origin:generated OR version:1.20.*) -dir:out",
+    description: "Grouping, NOT, OR, wildcards.",
   },
   { query: "/keep.?alive/i in:meta", description: "Regex searched across metadata." },
 ];
@@ -74,9 +74,7 @@ export function buildSearchSyntaxMarkdown(): string {
     lines.push(`- \`${key}:\` — ${help}`);
   }
   lines.push("", "## Plain-text scopes (`in:`)", "");
-  lines.push(
-    "- `meta` (default) — packet name, channel, version, state, direction, origin, session, id.",
-  );
+  lines.push("- `meta` (default) — packet name, channel, version, state, direction, origin, id.");
   lines.push("- `strings` — printable strings view of the payload.");
   lines.push("- `json` — keys and values in the sanitised decoded JSON.");
   lines.push("- `hex` — raw payload bytes rendered as text.");

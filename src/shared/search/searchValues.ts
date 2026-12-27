@@ -155,7 +155,6 @@ export function parseIdValue(raw: string): { ok: true; value: number } | { ok: f
 }
 
 export const ID_MESSAGE = "Expected a packet id like 0x1A or 39, or a range like 0x00..0x10.";
-export const SESSION_MESSAGE = "Expected a session number (3) or range (1..4).";
 
 export function parseNumericRanges(
   raw: string,
@@ -181,12 +180,6 @@ export function parseNumericRanges(
     ranges.push({ min: value, max: value });
   }
   return ranges.length > 0 ? { ok: true, ranges } : { ok: false, message };
-}
-
-export function parseSessionValue(text: string): number | null {
-  if (!/^[0-9]+$/.test(text.trim())) return null;
-  const value = Number.parseInt(text.trim(), 10);
-  return Number.isSafeInteger(value) ? value : null;
 }
 
 export interface HexPatternParseResult {

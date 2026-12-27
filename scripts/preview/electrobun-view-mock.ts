@@ -81,7 +81,6 @@ const PACKET_SEEDS: Array<{
   direction: PacketDirection;
   state?: ProtocolState;
   length: number;
-  sessionId?: number;
   version?: string;
   provenance?: PacketProvenance;
   codec?: PacketSummary["codec"];
@@ -155,15 +154,12 @@ function seedPackets(variant: string): PacketSummary[] {
   const packets: PacketSummary[] = [];
   for (let index = 0; index < count; index += 1) {
     const seed = PACKET_SEEDS[index % PACKET_SEEDS.length]!;
-    const sessionId = index >= count - 8 ? 2 : 1;
-    const version = sessionId === 2 ? "1.20.4" : "1.21.4";
     const id = count - index;
     const packet: PacketSummary = {
       id,
-      sessionId,
       direction: seed.direction,
       state: seed.state ?? "play",
-      version: seed.version ?? version,
+      version: seed.version ?? "1.21.4",
       packetId: seed.packetId,
       name: seed.name,
       provenance: seed.provenance ?? RELAYED,
@@ -510,10 +506,10 @@ function buildBootstrap(): Bootstrap {
           target: { host: "play.example.com", port: 25565 },
           version: "1.21.4",
           account: { id: "acc-microsoft", username: "SteveBuilds", mode: "microsoft" },
-          activeSessions: state === "empty" ? 0 : 1,
+          sessionActive: state !== "empty",
           startedAt: now - 60_000,
         }
-      : { status: "stopped", activeSessions: 0 },
+      : { status: "stopped", sessionActive: false },
     packets: seedPackets(state),
     captureGeneration: 1,
     wikiUrl: "https://minecraft.wiki/w/Java_Edition_protocol/Packets",
@@ -612,7 +608,7 @@ function detailFor(packet: PacketSummary): PacketDetail {
         }
       : { sample: true, packetId: packet.packetId, payload: "0x0a4d4f4453" };
   const json = JSON.stringify(jsonValue, null, 2);
-  const baseText = `${packet.name} sample payload for ${packet.version} · session ${packet.sessionId}`;
+  const baseText = `${packet.name} sample payload for ${packet.version}`;
   const raw = new TextEncoder().encode(`\u0001${baseText}`);
   const rawHex = toHex(Array.from(raw));
   const strings = Array.from(raw, (byte) =>
@@ -822,7 +818,7 @@ function handleRequest(method: string, params: unknown): unknown {
         directory: "C:\\Users\\Alex\\Downloads\\Cheese",
       });
     case "resendPacket":
-      return ok({ sessionId: 1 });
+      return ok({ resent: true });
     case "pickCaptureFile":
       return ok({ path: null, filename: null });
     case "pickExportDirectory":
@@ -833,8 +829,9 @@ function handleRequest(method: string, params: unknown): unknown {
         path: "C:\\Users\\Alex\\Downloads\\Cheese\\capture.cheese",
         filename: "capture.cheese",
         directory: "C:\\Users\\Alex\\Downloads\\Cheese",
-        packets: 44,
-        sessions: 2,
+        packetCount: 44,
+        metadataOnlyCount: 0,
+        sizeBytes: 4096,
       });
     case "writeExportFile":
       return ok({
@@ -949,7 +946,7 @@ function handleRequest(method: string, params: unknown): unknown {
     case "startListening":
       return ok({ proxy: buildBootstrap().proxy });
     case "stopListening":
-      return ok({ proxy: { status: "stopped", activeSessions: 0 } });
+      return ok({ proxy: { status: "stopped", sessionActive: false } });
     case "respondTransfer":
       return ok({ decision: input.decision, preferences: PREVIEW_PREFERENCES });
     case "microsoftAuthStart":

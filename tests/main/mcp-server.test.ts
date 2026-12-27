@@ -608,7 +608,7 @@ describe("MCP scripting tools", () => {
       expect(toolText(syntax)).toContain("script_syntax_error");
 
       const source = [
-        'cheese.on("session.start", (event) => console.log("hello", event.sessionId));',
+        'cheese.on("session.start", (event) => console.log("hello", event.version));',
         'cheese.on("packet.incoming", (event) => { if (event.name === "keep_alive") console.log("ka", event.data.keepAliveId); });',
       ].join("\n");
       const saved = await callTool<{
@@ -828,19 +828,13 @@ describe("MCP search, inspection, and export tools", () => {
 
       const stats = await callTool<{
         scope: { packets: number };
-        stats: { totalPackets: number; sessions: unknown[] };
+        stats: { totalPackets: number; versions: string[] };
         report: string;
       }>(client, "get_stats", { includeReport: true });
       expect(stats.stats.totalPackets).toBeGreaterThan(0);
+      expect(stats.stats.versions.length).toBeGreaterThan(0);
       expect(stats.scope.packets).toBe(stats.stats.totalPackets);
       expect(stats.report).toContain("# Cheese traffic stats");
-
-      const sessions = await callTool<{
-        total: number;
-        sessions: Array<{ sessionId: number; mcpr: { exportable: boolean } }>;
-      }>(client, "list_sessions");
-      expect(sessions.total).toBeGreaterThan(0);
-      const sessionId = sessions.sessions[0]!.sessionId;
 
       const exportDir = join(downloadsDir, "mcp-exports");
       const packetsJsonl = await callTool<{
@@ -876,7 +870,7 @@ describe("MCP search, inspection, and export tools", () => {
       const packetsCsv = await callTool<{ path: string; format: string }>(
         client,
         "export_packets",
-        { format: "csv", sessionId, directory: exportDir },
+        { format: "csv", directory: exportDir },
       );
       expect(readFileSync(packetsCsv.path, "utf8")).toContain("keep_alive");
 
@@ -910,7 +904,7 @@ describe("MCP search, inspection, and export tools", () => {
       const replayExport = await callTool<{ path: string; format: string }>(
         client,
         "export_capture",
-        { format: "mcpr", sessionId, directory: exportDir },
+        { format: "mcpr", directory: exportDir },
       );
       expect(replayExport.format).toBe("mcpr");
       expect(existsSync(replayExport.path)).toBe(true);

@@ -125,7 +125,6 @@ export class FilterCaptureRuntime {
 
     const pseudo: SearchablePacket = {
       id: 0,
-      sessionId: record.sessionId,
       direction: record.direction,
       state: record.state,
       version: record.version,

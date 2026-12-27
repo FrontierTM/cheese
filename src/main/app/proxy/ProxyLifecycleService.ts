@@ -27,7 +27,7 @@ import { resolveTargetEndpoint, type SrvResolver } from "@/main/proxy/targetReso
 import type { SessionJoinClient } from "@/main/proxy/upstreamEncryption";
 
 function stoppedState(): ProxyState {
-  return { status: "stopped", activeSessions: 0 };
+  return { status: "stopped", sessionActive: false };
 }
 
 export interface ProxyLifecycleServiceOptions {
@@ -43,7 +43,7 @@ export interface ProxyLifecycleServiceOptions {
   decodeCustomPayload: CustomPayloadDecoder;
   interceptPacket?: PacketInterceptor;
   onSessionStarted: (session: SessionStartInfo) => void;
-  onSessionEnded: (sessionId: number) => void;
+  onSessionEnded: () => void;
   onProxyError: (error: AppError) => void;
   logger: Logger;
   emitProxyStateChanged: (proxy: ProxyState) => void;
@@ -67,29 +67,27 @@ export class ProxyLifecycleService {
   }
 
   resend(
-    sessionId: number,
     state: ProtocolState,
     direction: PacketDirection,
     name: string,
     raw: Buffer,
   ): ResendResult | null {
     if (!this.proxy) return null;
-    return this.proxy.resend(sessionId, state, direction, name, raw);
+    return this.proxy.resend(state, direction, name, raw);
   }
 
-  listSessions(): ProxySessionSummary[] {
-    return this.proxy?.listSessions() ?? [];
+  getActiveSession(): ProxySessionSummary | null {
+    return this.proxy?.getActiveSession() ?? null;
   }
 
   sendFromScript(
-    sessionId: number,
     direction: PacketDirection,
     state: ProtocolState | undefined,
     name: string,
     data: Record<string, unknown>,
-  ): { ok: true; sessionId: number } | { ok: false; reason: string } {
+  ): { ok: true } | { ok: false; reason: string } {
     if (!this.proxy) return { ok: false, reason: "The proxy is not listening." };
-    return this.proxy.sendFromScript(sessionId, direction, state, name, data);
+    return this.proxy.sendFromScript(direction, state, name, data);
   }
 
   private startCancelled(): ActionResult<{ proxy: ProxyState }> {
@@ -119,9 +117,9 @@ export class ProxyLifecycleService {
     );
   }
 
-  private updateSessionCount(activeSessions: number): void {
-    if (this.state.status !== "listening") return;
-    this.state = { ...this.state, activeSessions };
+  private updateSessionActive(sessionActive: boolean): void {
+    if (this.state.status !== "listening" || this.state.sessionActive === sessionActive) return;
+    this.state = { ...this.state, sessionActive };
     this.options.emitProxyStateChanged(this.getState());
   }
 
@@ -130,7 +128,7 @@ export class ProxyLifecycleService {
       return fail(
         "already_listening",
         "Already listening",
-        "Cheese is already listening. Disconnect first before starting another session.",
+        "Cheese is already listening. Stop listening before starting again.",
       );
     }
 
@@ -225,9 +223,9 @@ export class ProxyLifecycleService {
             this.options.getPreferences().transferRedirects,
           ),
         onSessionStarted: (session) => this.options.onSessionStarted(session),
-        onSessionEnded: (sessionId) => this.options.onSessionEnded(sessionId),
+        onSessionEnded: () => this.options.onSessionEnded(),
         onError: (error) => this.options.onProxyError(error),
-        onSessionsChanged: (activeSessions) => this.updateSessionCount(activeSessions),
+        onSessionActiveChanged: (active) => this.updateSessionActive(active),
       });
 
       let bound: { host: string; port: number };
@@ -262,7 +260,7 @@ export class ProxyLifecycleService {
         target: { host: resolvedTarget.host, port: resolvedTarget.port },
         version: normalized.version,
         account: { id: account.id, username: account.username, mode: account.mode },
-        activeSessions: proxy.activeSessions,
+        sessionActive: proxy.sessionActive,
         startedAt: this.options.now(),
       };
       this.options.logger.emit({

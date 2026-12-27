@@ -3,6 +3,7 @@ import type { Account, Bootstrap, ConnectionSettings } from "@shared/contracts/m
 import { DEFAULT_WIKI_URL } from "@shared/contracts/models";
 import { createDefaultCaptureDetailLevels } from "@shared/filters/captureDetail";
 import { createDefaultLogSettings } from "@shared/settings/logging";
+import { createDefaultMcpStatus, DEFAULT_MCP_SETTINGS } from "@shared/settings/mcp";
 import {
   buildBootstrapState,
   createInitialAppState,
@@ -41,8 +42,10 @@ function bootstrap(overrides: Partial<Bootstrap> = {}): Bootstrap {
       chatSigning: "auto",
       logging: createDefaultLogSettings(),
       ui: { scale: 1, monitorListWidth: null },
+      mcp: { enabled: false, port: 3847, authToken: "" },
     },
     logStatus: { resolvedDirectory: "", filePath: null, lastError: null },
+    mcpStatus: createDefaultMcpStatus(),
     proxy: { status: "stopped", activeSessions: 0 },
     packets: [],
     captureGeneration: 0,
@@ -70,6 +73,8 @@ describe("app store state helpers", () => {
     expect(state.preferences.chatSigning).toBe("auto");
     expect(state.preferences.logging).toEqual(createDefaultLogSettings());
     expect(state.preferences.ui).toEqual({ scale: 1, monitorListWidth: null });
+    expect(state.preferences.mcp).toEqual(DEFAULT_MCP_SETTINGS);
+    expect(state.mcpStatus).toEqual(createDefaultMcpStatus());
     expect(state.contentSearch.status).toBe("idle");
     expect(state.packetMatches.status).toBe("idle");
   });
@@ -80,8 +85,10 @@ describe("app store state helpers", () => {
       chatSigning: "auto",
       logging: createDefaultLogSettings(),
       ui: { scale: 1, monitorListWidth: null },
+      mcp: { enabled: false, port: 3847, authToken: "" },
     });
 
+    const token = "a".repeat(48);
     expect(
       normalizePreferences({
         transferRedirects: "bogus",
@@ -94,6 +101,7 @@ describe("app store state helpers", () => {
           maxFileSizeMb: 32,
         },
         ui: { scale: 0.9, monitorListWidth: 5_000 },
+        mcp: { enabled: true, port: 4123, authToken: token },
       }),
     ).toEqual({
       transferRedirects: "ask",
@@ -106,7 +114,13 @@ describe("app store state helpers", () => {
         maxFileSizeMb: 32,
       },
       ui: { scale: 0.9, monitorListWidth: 720 },
+      mcp: { enabled: true, port: 4123, authToken: token },
     });
+    expect(
+      normalizePreferences({
+        mcp: { enabled: true, port: 80, authToken: "too-short" },
+      }).mcp,
+    ).toEqual({ enabled: false, port: 3847, authToken: "" });
   });
 
   test("buildBootstrapState normalizes settings, profile, wiki and view state", () => {
@@ -124,6 +138,15 @@ describe("app store state helpers", () => {
           chatSigning: "off",
           logging: createDefaultLogSettings(),
           ui: { scale: 1.25, monitorListWidth: 480 },
+          mcp: { enabled: true, port: 4123, authToken: "b".repeat(48) },
+        },
+        mcpStatus: {
+          status: "listening",
+          host: "127.0.0.1",
+          port: 4123,
+          url: "http://127.0.0.1:4123/mcp",
+          lastError: null,
+          startedAt: 1,
         },
         proxy,
         captureGeneration: 4,
@@ -142,6 +165,19 @@ describe("app store state helpers", () => {
     expect(state.settings.version).toBe("1.21");
     expect(state.settings.selectedAccountId).toBeNull();
     expect(state.preferences.ui).toEqual({ scale: 1.25, monitorListWidth: 480 });
+    expect(state.preferences.mcp).toEqual({
+      enabled: true,
+      port: 4123,
+      authToken: "b".repeat(48),
+    });
+    expect(state.mcpStatus).toEqual({
+      status: "listening",
+      host: "127.0.0.1",
+      port: 4123,
+      url: "http://127.0.0.1:4123/mcp",
+      lastError: null,
+      startedAt: 1,
+    });
     expect(state.wikiUrl).toBe(DEFAULT_WIKI_URL);
     expect(state.activeProfileId).toBeNull();
     expect(state.recentSearches).toEqual(["stone"]);

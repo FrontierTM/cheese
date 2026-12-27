@@ -1,5 +1,6 @@
 import type { AppError } from "@shared/contracts/models";
 import { sanitizeLogStatus } from "@shared/settings/logging";
+import { sanitizeMcpStatus } from "@shared/settings/mcp";
 import { sanitizeUiPreferences } from "@shared/settings/uiPreferences";
 import { action, RpcTransportError, request } from "@/renderer/lib/platform/rpc";
 import type { AppStoreContext } from "@/renderer/store/appStoreRuntime";
@@ -117,6 +118,7 @@ export function createSessionSlice({
           set({
             preferences: normalizePreferences(result.data.preferences),
             logStatus: sanitizeLogStatus(result.data.logStatus),
+            mcpStatus: sanitizeMcpStatus(result.data.mcpStatus),
           });
         }
         return result;
@@ -141,6 +143,7 @@ export function createSessionSlice({
         set({
           preferences: normalizePreferences(result.data.preferences),
           logStatus: sanitizeLogStatus(result.data.logStatus),
+          mcpStatus: sanitizeMcpStatus(result.data.mcpStatus),
         });
         return true;
       }),

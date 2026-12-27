@@ -3,6 +3,7 @@ import {
   type LogSettings,
   type LogStatus,
 } from "@shared/settings/logging";
+import { DEFAULT_MCP_SETTINGS, type McpSettings, type McpStatus } from "@shared/settings/mcp";
 import { createDefaultUiPreferences, type UiPreferences } from "@shared/settings/uiPreferences";
 
 export type AccountMode = "offline" | "microsoft";
@@ -45,6 +46,8 @@ export interface AppPreferences {
   logging: LogSettings;
   /** Interface scale and Monitor split width persisted with app preferences. */
   ui: UiPreferences;
+  /** Embedded local MCP server; disabled by default. */
+  mcp: McpSettings;
 }
 
 export const DEFAULT_APP_PREFERENCES: AppPreferences = {
@@ -52,6 +55,7 @@ export const DEFAULT_APP_PREFERENCES: AppPreferences = {
   chatSigning: "auto",
   logging: createDefaultLogSettings(),
   ui: createDefaultUiPreferences(),
+  mcp: { ...DEFAULT_MCP_SETTINGS },
 };
 
 /** User's answer to a transfer redirect prompt. */
@@ -495,6 +499,7 @@ export interface Bootstrap {
   settings: ConnectionSettings;
   preferences: AppPreferences;
   logStatus: LogStatus;
+  mcpStatus: McpStatus;
   proxy: ProxyState;
   packets: PacketSummary[];
   captureGeneration: number;

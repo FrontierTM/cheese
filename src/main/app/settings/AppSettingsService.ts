@@ -6,6 +6,11 @@ import type {
   VersionCatalog,
 } from "@shared/contracts/models";
 import { readLogSettingsInput } from "@shared/settings/logging";
+import {
+  generateMcpAuthToken,
+  readMcpSettingsInput,
+  sanitizeMcpSettings,
+} from "@shared/settings/mcp";
 import { readUiPreferencesInput } from "@shared/settings/uiPreferences";
 import { isRecord } from "@shared/validation/guards";
 import { fail, ok } from "@/main/actionResult";
@@ -33,6 +38,13 @@ export class AppSettingsService {
     this.preferencesStore = new PreferencesStore(options.dataDir);
     this.settings = this.normalizeStoredSettings(this.settingsStore.get());
     this.preferences = this.preferencesStore.get();
+    if (!this.preferences.mcp.authToken) {
+      // Upgrade older preferences files with a ready-to-use local MCP token.
+      this.preferences = this.preferencesStore.save({
+        ...this.preferences,
+        mcp: { ...this.preferences.mcp, authToken: generateMcpAuthToken() },
+      });
+    }
   }
 
   getSettings(): ConnectionSettings {
@@ -144,6 +156,10 @@ export class AppSettingsService {
     if (!ui.ok) {
       return fail("invalid_preferences", "Check the interface settings", ui.message);
     }
+    const mcp = readMcpSettingsInput(input.mcp);
+    if (!mcp.ok) {
+      return fail("invalid_preferences", "Check the MCP settings", mcp.message);
+    }
 
     const previous = this.preferences;
     let saved: AppPreferences;
@@ -153,6 +169,7 @@ export class AppSettingsService {
         chatSigning,
         logging: logging.settings,
         ui: ui.ui,
+        mcp: sanitizeMcpSettings(mcp.settings),
       });
     } catch (error) {
       return fail(
@@ -165,6 +182,11 @@ export class AppSettingsService {
     }
     this.preferences = saved;
     return ok({ preferences: this.getPreferences(), previous });
+  }
+
+  /** Persist a previous snapshot (used to roll back a settings change that failed to apply). */
+  restorePreferences(preferences: AppPreferences): void {
+    this.preferences = this.preferencesStore.save(preferences);
   }
 
   saveTransferRedirectPreference(

@@ -4,6 +4,7 @@ import type {
   TransferRedirectPolicy,
 } from "@shared/contracts/models";
 import { createDefaultLogSettings } from "@shared/settings/logging";
+import { createDefaultMcpSettings } from "@shared/settings/mcp";
 import {
   createDefaultUiPreferences,
   isUiScaleOption,
@@ -22,6 +23,7 @@ import { formatEndpoint } from "@/renderer/lib/text/format";
 import { cn } from "@/renderer/lib/ui/cn";
 import { useAppStore } from "@/renderer/store/appStore";
 import { LoggingSettingsCard } from "./LoggingSettingsCard";
+import { McpSettingsCard } from "./McpSettingsCard";
 
 const TRANSFER_OPTIONS: readonly {
   value: TransferRedirectPolicy;
@@ -83,6 +85,7 @@ function chatPolicyLabel(policy: ChatSigningPolicy): string {
 export function SettingsView() {
   const preferences = useAppStore((state) => state.preferences);
   const logStatus = useAppStore((state) => state.logStatus);
+  const mcpStatus = useAppStore((state) => state.mcpStatus);
   const settings = useAppStore((state) => state.settings);
   const accounts = useAppStore((state) => state.accounts);
   const proxy = useAppStore((state) => state.proxy);
@@ -106,6 +109,11 @@ export function SettingsView() {
     : "No account selected";
 
   const summaryLine = [
+    mcpStatus.status === "listening"
+      ? "MCP listening"
+      : mcpStatus.status === "error"
+        ? "MCP error"
+        : "MCP off",
     logging.fileEnabled ? "File logging on" : "File logging off",
     `Transfers: ${transferPolicyLabel(preferences.transferRedirects)}`,
     `Chat signing: ${chatPolicyLabel(preferences.chatSigning)}`,
@@ -141,13 +149,14 @@ export function SettingsView() {
       chatSigning: "auto",
       logging: createDefaultLogSettings(),
       ui: createDefaultUiPreferences(),
+      mcp: createDefaultMcpSettings(),
     }));
     if (result) {
       pushToast({
         kind: "success",
         title: "Settings reset to defaults",
         description:
-          "File logging is off and interface scale is 100%. Connection settings are unchanged.",
+          "MCP and file logging are off, the MCP token was rotated, and interface scale is 100%. Connection settings are unchanged.",
       });
     }
   };
@@ -172,9 +181,9 @@ export function SettingsView() {
           meta={summaryLine}
           description={
             <>
-              Preferences for transfers, secure chat signing, interface scale, and opt-in packet
-              logging. Saved to <span className="font-mono text-cream-dim">preferences.json</span>{" "}
-              as you edit.
+              Preferences for the embedded MCP server (port and bearer auth), transfers, secure chat
+              signing, interface scale, and opt-in packet logging. Saved to{" "}
+              <span className="font-mono text-cream-dim">preferences.json</span> as you edit.
             </>
           }
           actions={
@@ -332,13 +341,22 @@ export function SettingsView() {
             </section>
           </div>
 
-          <LoggingSettingsCard
-            logging={logging}
-            logStatus={logStatus}
-            pending={pending}
-            applyPreferences={applyPreferences}
-            pushToast={pushToast}
-          />
+          <div className="flex min-w-0 flex-col gap-3">
+            <McpSettingsCard
+              mcp={preferences.mcp}
+              mcpStatus={mcpStatus}
+              pending={pending}
+              applyPreferences={applyPreferences}
+              pushToast={pushToast}
+            />
+            <LoggingSettingsCard
+              logging={logging}
+              logStatus={logStatus}
+              pending={pending}
+              applyPreferences={applyPreferences}
+              pushToast={pushToast}
+            />
+          </div>
         </div>
       </div>
     </div>

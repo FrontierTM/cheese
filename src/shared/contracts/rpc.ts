@@ -1,5 +1,6 @@
 import type { CodecCatalogEntry, PayloadCodecDefinition } from "@shared/codecs";
 import type { LogStatus } from "@shared/settings/logging";
+import type { McpStatus } from "@shared/settings/mcp";
 import type { RPCSchema } from "electrobun/rpc";
 import type {
   CaptureExportInput,
@@ -56,7 +57,11 @@ export type BunRequests = {
   };
   updatePreferences: {
     params: { preferences: AppPreferences };
-    response: ActionResult<{ preferences: AppPreferences; logStatus: LogStatus }>;
+    response: ActionResult<{
+      preferences: AppPreferences;
+      logStatus: LogStatus;
+      mcpStatus: McpStatus;
+    }>;
   };
   addOfflineAccount: {
     params: { username: string };

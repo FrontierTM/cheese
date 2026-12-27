@@ -15,6 +15,11 @@ import {
   sanitizeLogSettings,
 } from "@shared/settings/logging";
 import {
+  createDefaultMcpSettings,
+  type McpSettings,
+  sanitizeMcpSettings,
+} from "@shared/settings/mcp";
+import {
   createDefaultUiPreferences,
   sanitizeUiPreferences,
   type UiPreferences,
@@ -116,6 +121,7 @@ export class PreferencesStore {
         chatSigning: DEFAULT_APP_PREFERENCES.chatSigning,
         logging: createDefaultLogSettings(),
         ui: createDefaultUiPreferences(),
+        mcp: createDefaultMcpSettings(),
       },
     });
   }
@@ -126,6 +132,7 @@ export class PreferencesStore {
       chatSigning: DEFAULT_APP_PREFERENCES.chatSigning,
       logging: createDefaultLogSettings(),
       ui: createDefaultUiPreferences(),
+      mcp: createDefaultMcpSettings(),
     };
   }
 
@@ -140,6 +147,7 @@ export class PreferencesStore {
         chatSigning: parsed.chatSigning,
         logging: sanitizeLogSettings(this.conf.get("logging")),
         ui: sanitizeUiPreferences(this.conf.get("ui")),
+        mcp: sanitizeMcpSettings(this.conf.get("mcp")),
       };
     } catch {
       return this.fallback();
@@ -153,17 +161,20 @@ export class PreferencesStore {
     });
     const logging: LogSettings = sanitizeLogSettings(preferences.logging);
     const ui: UiPreferences = sanitizeUiPreferences(preferences.ui);
+    const mcp: McpSettings = sanitizeMcpSettings(preferences.mcp);
     const next: AppPreferences = {
       transferRedirects: validated.transferRedirects,
       chatSigning: validated.chatSigning,
       logging,
       ui,
+      mcp,
     };
     this.conf.set({
       transferRedirects: next.transferRedirects,
       chatSigning: next.chatSigning,
       logging: next.logging,
       ui: next.ui,
+      mcp: next.mcp,
     });
     return next;
   }

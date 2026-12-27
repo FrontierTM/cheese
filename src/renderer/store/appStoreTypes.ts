@@ -32,6 +32,7 @@ import type {
 } from "@shared/contracts/models";
 import type { BunMessages } from "@shared/contracts/rpc";
 import type { LogStatus } from "@shared/settings/logging";
+import type { McpStatus } from "@shared/settings/mcp";
 import type { UiPreferences } from "@shared/settings/uiPreferences";
 import type { MonitorFilters } from "@/renderer/lib/packets/packets";
 import type { SettingsSync } from "./settingsSync";
@@ -116,6 +117,7 @@ export interface AppStoreState {
   settings: ConnectionSettings;
   preferences: AppPreferences;
   logStatus: LogStatus;
+  mcpStatus: McpStatus;
   transferRequests: TransferRequest[];
   proxy: ProxyState;
   packets: PacketSummary[];
@@ -161,7 +163,9 @@ export interface AppStoreActions {
   startListening: (settings: ConnectionSettings) => Promise<ActionResult<{ proxy: ProxyState }>>;
   updatePreferences: (
     update: (current: AppPreferences) => AppPreferences,
-  ) => Promise<ActionResult<{ preferences: AppPreferences; logStatus: LogStatus }>>;
+  ) => Promise<
+    ActionResult<{ preferences: AppPreferences; logStatus: LogStatus; mcpStatus: McpStatus }>
+  >;
   /** Persist a partial interface-preference update (scale or Monitor split width). */
   saveUiPreferences: (patch: Partial<UiPreferences>) => Promise<boolean>;
   respondTransfer: (requestId: string, decision: TransferDecision) => Promise<boolean>;

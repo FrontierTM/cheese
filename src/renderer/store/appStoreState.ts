@@ -17,6 +17,11 @@ import {
   sanitizeLogSettings,
   sanitizeLogStatus,
 } from "@shared/settings/logging";
+import {
+  createDefaultMcpStatus,
+  sanitizeMcpSettings,
+  sanitizeMcpStatus,
+} from "@shared/settings/mcp";
 import { sanitizeUiPreferences } from "@shared/settings/uiPreferences";
 import { DEFAULT_FOLLOW_TAIL } from "@/renderer/lib/monitor/followTail";
 import { DEFAULT_MONITOR_FILTERS, normalizePackets } from "@/renderer/lib/packets/packets";
@@ -54,6 +59,7 @@ export function normalizePreferences(value: unknown): AppPreferences {
       chatSigning?: unknown;
       logging?: unknown;
       ui?: unknown;
+      mcp?: unknown;
     };
     const transferRedirects =
       raw.transferRedirects === "ask" ||
@@ -70,6 +76,7 @@ export function normalizePreferences(value: unknown): AppPreferences {
       chatSigning,
       logging: sanitizeLogSettings(raw.logging),
       ui: sanitizeUiPreferences(raw.ui),
+      mcp: sanitizeMcpSettings(raw.mcp),
     };
   }
   return {
@@ -77,6 +84,7 @@ export function normalizePreferences(value: unknown): AppPreferences {
     chatSigning: DEFAULT_APP_PREFERENCES.chatSigning,
     logging: createDefaultLogSettings(),
     ui: sanitizeUiPreferences(DEFAULT_APP_PREFERENCES.ui),
+    mcp: sanitizeMcpSettings(DEFAULT_APP_PREFERENCES.mcp),
   };
 }
 
@@ -110,6 +118,7 @@ export function buildBootstrapState(
     settings,
     preferences: normalizePreferences(data.preferences),
     logStatus: sanitizeLogStatus(data.logStatus),
+    mcpStatus: sanitizeMcpStatus(data.mcpStatus),
     transferRequests: [],
     proxy,
     packets,
@@ -152,6 +161,7 @@ export function createInitialAppState(): AppStoreState {
     settings: FALLBACK_SETTINGS,
     preferences: normalizePreferences(DEFAULT_APP_PREFERENCES),
     logStatus: { resolvedDirectory: "", filePath: null, lastError: null },
+    mcpStatus: createDefaultMcpStatus(),
     transferRequests: [],
     proxy: STOPPED_PROXY,
     packets: [],

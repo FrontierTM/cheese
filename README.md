@@ -12,7 +12,8 @@ Cheese is a desktop Minecraft: Java Edition proxy and packet workbench. Your Min
 - Stats page with packet counts, bandwidth, timeline, protocol breakdowns, and largest packets.
 - Reveal custom payload contents with built-in codecs or your own field-by-field codecs.
 - Export and import captures as `.cheese` files, or export a session as a ReplayMod `.mcpr` replay.
-- Optional settings for transfer redirects, chat signing, interface scale, and file logging.
+- Built-in local MCP server (Streamable HTTP) with bearer auth and tools for search, packet inspection, stats, filters, codecs, proxy control, and complete exports.
+- Optional settings for the MCP port/token, transfer redirects, chat signing, interface scale, and file logging.
 
 ## Screenshots
 
@@ -68,19 +69,48 @@ json:"health"
 size:>16kb
 ```
 
+## MCP server
+
+Cheese can expose its live workspace to MCP clients through a built-in Streamable HTTP server. It is off by default. Open **Settings → MCP server**, enable it, and configure the loopback port (default `3847`) and bearer auth token. The endpoint is `http://127.0.0.1:<port>/mcp`; every request must send `Authorization: Bearer <token>`. **Copy client config** gives a ready-to-paste generic configuration:
+
+```json
+{
+  "mcpServers": {
+    "cheese": {
+      "type": "http",
+      "url": "http://127.0.0.1:3847/mcp",
+      "headers": { "Authorization": "Bearer <token>" }
+    }
+  }
+}
+```
+
+The server binds to `127.0.0.1` only, validates the `Host`/`Origin` headers, requires the bearer token, and uses the latest [`@modelcontextprotocol/server`](https://www.npmjs.com/package/@modelcontextprotocol/server) v2 SDK. Changing the port or token restarts the listener; regenerating the token immediately revokes clients using the old token. MCP tools intentionally cannot edit the MCP server settings, so a tool call cannot cut off its own connection.
+
+Available tools (annotated read-only or destructive where appropriate):
+
+- **Workspace & control**: `get_overview`, `get_catalog`, `get_proxy_state`, `get_log_status`, `get_settings`, `update_settings`, `get_preferences`, `update_preferences`, `list_accounts`, `add_offline_account`, `delete_account`, Microsoft device-code sign-in tools, `start_listening`, `stop_listening`, `list_pending_transfers`, `respond_transfer`, `resend_packet`, `get_packet_types`.
+- **Search & packets**: `get_search_syntax`, `search_packets`, `list_packets`, `list_sessions`, `get_stats`, `get_packet`, `get_packet_detail`, `get_packet_previews`, `get_packet_json`, `get_packet_hex`, `get_packet_field_map`, `get_packet_wiki`, `get_packet_matches`, `delete_packet`, `clear_packets`, `save_packet`, `import_capture`.
+- **Filters, profiles & codecs**: `get_filter_config`, `evaluate_filters`, `create_filter`, `update_filter`, `delete_filter`, `set_filter_enabled`, `import_filters`, `save_recent_searches`, hidden packet type tools, capture detail level tools, filter profile tools, `list_codecs`, `import_codecs`, `save_codec`, `delete_codec`, `set_codec_enabled`.
+- **Exports**: `export_capture` (`.cheese` or ReplayMod `.mcpr`), `export_packets` (JSON, JSONL, or CSV with optional query/session scope), `export_stats`, `export_filters`, `export_codecs`, `export_text_file`, and `export_everything`.
+
+`export_everything` writes a timestamped `cheese-everything-<timestamp>/` folder containing the `.cheese` capture, one `.mcpr` per eligible session, full `packets.jsonl` (decoded data and raw hex), `stats.json`/`stats.md`, importable `filters.json` and `codecs.json` plus `filter-config.json`, `settings.json`, redacted `preferences.json` (MCP token blanked) and `accounts.json` (auth cache keys stripped), `catalog.json`, `packet-types.json` for captured versions, log files, and a `manifest.json` with every file and size.
+
+MCP also exposes resources (`cheese://overview`, `cheese://filters`, `cheese://codecs`, `cheese://stats`, `cheese://search-syntax`) and prompts (`analyze_capture`, `find_and_export`). The auth token is stored in `preferences.json`; exports deliberately redact it.
+
 ## Things to know
 
 - The local listener does not authenticate or encrypt your Minecraft client. Keep it on `127.0.0.1` unless you know what you are doing.
 - Filters, hidden packet types, and stats only observe traffic. Cheese does not block, edit, or inject packets, apart from resending a safe packet you explicitly ask for.
 - Supported versions run from 1.7 through 26.4.1 (whatever the bundled protocol data covers). Bedrock and classic 0.30c are not supported.
 - Captures are capped at 10,000 packets / 64 MiB in memory. Nothing is written to disk unless you save or export, or turn logging on.
-- Exports can contain decrypted chat and player data. Logging is off by default.
+- Exports can contain decrypted chat and player data. Logging and the MCP server are off by default; the MCP server can modify live app state when a write tool is called.
 - No telemetry. Microsoft tokens never leave the main process.
 
 ## Project layout
 
 ```
-src/main/      Bun/Electrobun process: proxy, accounts, capture, search, filters, codecs, storage
+src/main/      Bun/Electrobun process: proxy, accounts, capture, search, filters, codecs, storage, MCP server
 src/renderer/  React UI
 src/shared/    Shared types, validation, parsers, and protocol helpers
 assets/        Branding and app icons

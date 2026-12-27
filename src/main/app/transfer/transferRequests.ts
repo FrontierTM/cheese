@@ -54,6 +54,10 @@ export class TransferRequestBroker {
     return this.pending.has(requestId);
   }
 
+  list(): TransferRequest[] {
+    return [...this.pending.values()].map((pending) => ({ ...pending.request }));
+  }
+
   /** Resolve one pending request; returns false when it already expired. */
   settle(requestId: string, verdict: TransferVerdict, decision: TransferDecision): boolean {
     const pending = this.pending.get(requestId);

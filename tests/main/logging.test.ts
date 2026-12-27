@@ -152,7 +152,9 @@ describe("shared logging preference helpers", () => {
       }),
     );
     const store = new PreferencesStore(root);
-    expect(store.get()).toEqual({
+    const loaded = store.get();
+    expect(loaded.mcp.authToken).toMatch(/^[A-Za-z0-9_-]{32,128}$/);
+    expect({ ...loaded, mcp: { ...loaded.mcp, authToken: "" } }).toEqual({
       transferRedirects: "ask",
       chatSigning: "off",
       logging: {
@@ -163,6 +165,7 @@ describe("shared logging preference helpers", () => {
         maxFileSizeMb: 32,
       },
       ui: { scale: 1, monitorListWidth: null },
+      mcp: { enabled: false, port: 3847, authToken: "" },
     });
   });
 });

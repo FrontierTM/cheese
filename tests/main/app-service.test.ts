@@ -76,7 +76,10 @@ describe("AppService settings and validation", () => {
       selectedAccountId: null,
     });
     expect(bootstrap.proxy).toEqual({ status: "stopped", activeSessions: 0 });
-    expect(bootstrap.preferences).toEqual({
+    expect({
+      ...bootstrap.preferences,
+      mcp: { ...bootstrap.preferences.mcp, authToken: "redacted" },
+    }).toEqual({
       transferRedirects: "ask",
       chatSigning: "auto",
       logging: {
@@ -87,6 +90,15 @@ describe("AppService settings and validation", () => {
         maxFileSizeMb: 16,
       },
       ui: { scale: 1, monitorListWidth: null },
+      mcp: { enabled: false, port: 3847, authToken: "redacted" },
+    });
+    expect(bootstrap.preferences.mcp.authToken.length).toBeGreaterThanOrEqual(32);
+    expect(bootstrap.mcpStatus).toEqual({
+      status: "disabled",
+      host: "127.0.0.1",
+      port: null,
+      url: null,
+      lastError: null,
     });
 
     const updated = service.updateSettings({

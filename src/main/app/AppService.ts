@@ -9,13 +9,16 @@ import {
   type AppPreferences,
   type Bootstrap,
   type ConnectionSettings,
+  type FilterFileSnapshot,
   type PacketSummary,
   type ProxyState,
   type TransferDecision,
+  type TransferRequest,
   DEFAULT_WIKI_URL as WIKI_URL,
 } from "@shared/contracts/models";
 import type { BunMessages } from "@shared/contracts/rpc";
 import type { LogStatus } from "@shared/settings/logging";
+import type { McpStatus } from "@shared/settings/mcp";
 import {
   AccountService,
   type MicrosoftAuthFactory,
@@ -30,9 +33,10 @@ import { PacketInspectionService } from "@/main/app/packets/PacketInspectionServ
 import { ProxyLifecycleService } from "@/main/app/proxy/ProxyLifecycleService";
 import { AppSettingsService } from "@/main/app/settings/AppSettingsService";
 import { TransferRequestBroker } from "@/main/app/transfer/transferRequests";
-import { PacketStore, type PacketStoreEvent } from "@/main/capture/PacketStore";
+import { PacketStore, type PacketStoreEvent, type StoredPacket } from "@/main/capture/PacketStore";
 import { CodecManager } from "@/main/codecs/CodecManager";
 import { FilterService } from "@/main/filters/FilterService";
+import { McpService } from "@/main/mcp/McpService";
 import { getVersionCatalog } from "@/main/protocol/catalog";
 import type { SessionStartInfo } from "@/main/proxy/ProxyServer";
 import type { SrvResolver } from "@/main/proxy/targetResolver";
@@ -77,6 +81,7 @@ export class AppService {
   private readonly proxyLifecycle: ProxyLifecycleService;
   private readonly accountActions: AccountActionsService;
   private readonly captureTransfer: CaptureTransferService;
+  private readonly mcp: McpService;
   /** Import applies atomically and returns the full snapshot in its RPC response. */
   private suppressPacketStoreEvents = false;
 
@@ -167,6 +172,10 @@ export class AppService {
       getSettings: () => this.appSettings.getSettings(),
       selectAccount: (accountId) => this.appSettings.selectAccount(accountId),
     });
+    this.mcp = new McpService({ backend: this, now: this.now });
+    // Starting is synchronous when no previous listener exists; the promise
+    // resolves right away and failures are reflected in mcpStatus.
+    void this.mcp.applySettings(this.appSettings.getPreferences().mcp);
   }
 
   getSettings(): ConnectionSettings {
@@ -179,6 +188,35 @@ export class AppService {
 
   getLogStatus(): LogStatus {
     return this.logging.getStatus();
+  }
+
+  getMcpStatus(): McpStatus {
+    return this.mcp.getStatus();
+  }
+
+  getFilterFileSnapshot(): FilterFileSnapshot {
+    return {
+      ...this.filterService.snapshotFilterConfig(),
+      recentSearches: this.filterService.getRecentSearches(),
+    };
+  }
+
+  getCodecsCatalog(): CodecCatalogEntry[] {
+    return this.codecs.catalog();
+  }
+
+  getDownloadsDir(): string {
+    return this.options.downloadsDir;
+  }
+
+  /** Internal read-only access for MCP export/search tools; callers must not mutate. */
+  getAllStoredPackets(): StoredPacket[] {
+    this.packetStore.flush();
+    return this.packetStore.listStored();
+  }
+
+  getPendingTransfers(): TransferRequest[] {
+    return this.transferRequests.list();
   }
 
   getProxyState(): ProxyState {
@@ -202,6 +240,7 @@ export class AppService {
       settings: this.getSettings(),
       preferences: this.getPreferences(),
       logStatus: this.getLogStatus(),
+      mcpStatus: this.getMcpStatus(),
       proxy: this.getProxyState(),
       packets: this.getPackets(),
       captureGeneration: this.packetStore.currentGeneration,
@@ -222,10 +261,31 @@ export class AppService {
 
   async updatePreferences(
     input: unknown,
-  ): Promise<ActionResult<{ preferences: AppPreferences; logStatus: LogStatus }>> {
+  ): Promise<
+    ActionResult<{ preferences: AppPreferences; logStatus: LogStatus; mcpStatus: McpStatus }>
+  > {
     const result = this.appSettings.updatePreferences(input);
     if (!result.ok) return { ok: false, error: result.error };
     const { previous, preferences } = result.data;
+
+    const appliedMcp = await this.mcp.applySettings(preferences.mcp);
+    if (!appliedMcp.ok) {
+      // Keep the saved preferences and the running listener consistent with
+      // the last known-good configuration when the new MCP port cannot bind.
+      try {
+        this.appSettings.restorePreferences(previous);
+      } catch {
+        // Restoring is best-effort; the error below still explains the failure.
+      }
+      await this.mcp.applySettings(previous.mcp);
+      return fail(
+        "mcp_start_failed",
+        "Could not start MCP server",
+        appliedMcp.message,
+        "Choose a different MCP port in Settings or close the app using that port.",
+      );
+    }
+
     await this.logging.applyLogSettings(previous.logging, preferences.logging);
 
     if (previous.transferRedirects !== preferences.transferRedirects) {
@@ -236,7 +296,11 @@ export class AppService {
       }
     }
 
-    return ok({ preferences, logStatus: this.logging.getStatus() });
+    return ok({
+      preferences,
+      logStatus: this.logging.getStatus(),
+      mcpStatus: this.mcp.getStatus(),
+    });
   }
 
   async flushLogs(): Promise<void> {
@@ -506,6 +570,7 @@ export class AppService {
 
   async dispose(): Promise<void> {
     this.filterService.dispose();
+    await this.mcp.dispose();
     await this.stopListening();
     this.transferRequests.cancelAll();
     this.packetStore.dispose();

@@ -244,11 +244,8 @@ function makeTempDir(prefix: string): string {
   return mkdtempSync(join(tmpdir(), `cheese-${prefix}-`));
 }
 
-async function launchShowcase() {
-  const root = makeTempDir("bot-entities");
-  const fixture = createFakeMineflayerBot({ withExtraEntities: false });
-  const entities = addEntityShowcase(fixture.bot);
-  const service = new BotService({
+function createTestBotService(root: string, fixture: ReturnType<typeof createFakeMineflayerBot>) {
+  return new BotService({
     dataDir: join(root, "data"),
     downloadsDir: join(root, "downloads"),
     now: () => 1_800_000_000_000,
@@ -263,6 +260,13 @@ async function launchShowcase() {
       return fixture.bot;
     },
   });
+}
+
+async function launchShowcase() {
+  const root = makeTempDir("bot-entities");
+  const fixture = createFakeMineflayerBot({ withExtraEntities: false });
+  const entities = addEntityShowcase(fixture.bot);
+  const service = createTestBotService(root, fixture);
   const launched = await service.launchBot(
     { host: "127.0.0.1", port: 25565, username: "ProbeBot", version: "1.21.4" },
     { waitForSpawn: true, spawnTimeoutMs: 5000 },
@@ -628,21 +632,7 @@ describe("entity metadata, nametags, display entities, and physics", () => {
         },
       );
     });
-    const service = new BotService({
-      dataDir: join(root, "data"),
-      downloadsDir: join(root, "downloads"),
-      now: () => 1_800_000_000_000,
-      getAccounts: () => [],
-      getSelectedAccountId: () => null,
-      getPreferredVersion: () => "1.21.4",
-      botFactory: () => {
-        setTimeout(() => {
-          fixture.bot.emit("login");
-          fixture.bot.emit("spawn");
-        }, 5);
-        return fixture.bot;
-      },
-    });
+    const service = createTestBotService(root, fixture);
     try {
       const launched = await service.launchBot(
         { host: "127.0.0.1", port: 25565, username: "ProbeBot", version: "1.21.4" },

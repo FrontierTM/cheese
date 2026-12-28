@@ -1,3 +1,5 @@
+// WebStorm's ES6UnusedImports false-positives on `test` when a literal contains the word "test".
+//noinspection ES6UnusedImports
 import { describe, expect, test } from "bun:test";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";

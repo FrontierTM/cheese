@@ -7,6 +7,7 @@ import { buildSearchSyntaxMarkdown } from "./searchSyntax";
 import { registerBotTools } from "./tools/botTools";
 import { registerExportTools } from "./tools/exportTools";
 import { registerFilterTools } from "./tools/filterTools";
+import { registerInterceptTools, summarizeInterceptSnapshot } from "./tools/interceptTools";
 import { registerPacketTools } from "./tools/packetTools";
 import { registerScriptTools } from "./tools/scriptTools";
 import { registerWorkspaceTools } from "./tools/workspaceTools";
@@ -19,6 +20,7 @@ export const MCP_INSTRUCTIONS = [
   "Start with get_overview, then use get_search_syntax and search_packets (or list_packets) to find packets.",
   "Inspect packets with get_packet, get_packet_json, get_packet_hex, get_packet_field_map, get_packet_wiki, and get_packet_matches.",
   "Automate live traffic with event scripts: read get_script_api_reference, then list_scripts, get_script, save_script, set_script_enabled, get_script_logs, and delete_script. Scripts have Node.js access (require, process, fs, fetch) and can drop, rewrite, or send live packets.",
+  "Intercept and edit live packets: read get_intercept_snapshot, manage pause rules with save_intercept_rule, delete_intercept_rule, and set_intercept_rule_enabled, and toggle interception with set_intercept_enabled. When a packet pauses, inspect it with get_intercept_packet and resolve it with resume_intercept_packet (optionally with edited dataJson) or drop_intercept_packet. Enabling interception can freeze a live session until paused packets are resolved.",
   "Launch exclusive Mineflayer bots with launch_bot (host, port, username or saved accountId, optional version), inspect them with list_bots, get_bot_state, and get_bot_hud, and drive them with bot_chat, bot_look, bot_control, bot_click_slot, bot_close_window, and disconnect_bot.",
   "Render the bot's packet-derived game view without a Minecraft client screenshot: bot_screenshot returns PNG/JPEG MCP image content with the world plus in-game HUD (scoreboard, boss bars, chat, action bar, title/subtitle, hotbar, hearts/armor/hunger/air/XP, tab list, menus, effects). bot_panorama renders a multi-face panorama. get_bot_render_info reports engine and asset status; install_bot_render_assets fetches optional player/mob models.",
   "Analyze traffic with get_stats. Export single packets with save_packet, packet data with export_packets, captures with export_capture, and a complete backup bundle with export_everything.",
@@ -50,6 +52,7 @@ export function createCheeseMcpServer(backend: AppService): McpServer {
   registerPacketTools(server, backend);
   registerFilterTools(server, backend);
   registerScriptTools(server, backend);
+  registerInterceptTools(server, backend);
   registerBotTools(server, backend);
   registerExportTools(server, backend);
 
@@ -73,6 +76,7 @@ export function createCheeseMcpServer(backend: AppService): McpServer {
           generation: bootstrap.captureGeneration,
         },
         settings: bootstrap.settings,
+        intercept: summarizeInterceptSnapshot(backend.getInterceptSnapshot()),
         bots: backend.getBotsSnapshot(),
         preferences: {
           ...bootstrap.preferences,
@@ -126,6 +130,25 @@ export function createCheeseMcpServer(backend: AppService): McpServer {
       mimeType: "application/json",
     },
     async (uri) => jsonResource(uri, scriptApiReference()),
+  );
+
+  server.registerResource(
+    "intercept",
+    "cheese://intercept",
+    {
+      title: "Cheese intercept queue",
+      description:
+        "Intercept settings, pause rules, held queue metadata, and the paused packet's editable JSON as JSON.",
+      mimeType: "application/json",
+    },
+    async (uri) => {
+      const snapshot = backend.getInterceptSnapshot();
+      const paused = snapshot.pausedId ? backend.getInterceptPacket(snapshot.pausedId) : null;
+      return jsonResource(uri, {
+        ...snapshot,
+        pausedPacket: paused?.ok ? paused.data.packet : null,
+      });
+    },
   );
 
   server.registerResource(

@@ -1,3 +1,5 @@
+// WebStorm's ES6UnusedImports false-positives on `test` when a literal contains the word "test".
+//noinspection ES6UnusedImports
 import { describe, expect, test } from "bun:test";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
@@ -88,6 +90,17 @@ async function waitForCapture(service: AppService, predicate: (name: string) => 
   );
 }
 
+async function connectEnabledMcp() {
+  const { service } = setupApp();
+  const port = await getFreePort();
+  const token = generateMcpAuthToken();
+  const enabled = await enableMcp(service, port, token);
+  expect(enabled.ok).toBe(true);
+  if (!enabled.ok) throw new Error(enabled.error.message);
+  const { client } = await connectClient(enabled.data.mcpStatus.url!, token);
+  return { service, client };
+}
+
 describe("embedded MCP server security and lifecycle", () => {
   test("requires bearer auth, validates host/origin, and exposes tools, resources, and prompts", async () => {
     const { service } = setupApp();
@@ -137,8 +150,16 @@ describe("embedded MCP server security and lifecycle", () => {
       expect(names).toContain("set_script_enabled");
       expect(names).toContain("get_script_logs");
       expect(names).toContain("clear_script_logs");
+      expect(names).toContain("get_intercept_snapshot");
+      expect(names).toContain("set_intercept_enabled");
+      expect(names).toContain("save_intercept_rule");
+      expect(names).toContain("delete_intercept_rule");
+      expect(names).toContain("set_intercept_rule_enabled");
+      expect(names).toContain("get_intercept_packet");
+      expect(names).toContain("resume_intercept_packet");
+      expect(names).toContain("drop_intercept_packet");
       expect(names).toContain("start_listening");
-      expect(names.length).toBeGreaterThanOrEqual(63);
+      expect(names.length).toBeGreaterThanOrEqual(71);
       const searchTool = tools.tools.find((tool) => tool.name === "search_packets");
       expect(searchTool?.annotations?.readOnlyHint).toBe(true);
       const clearTool = tools.tools.find((tool) => tool.name === "clear_packets");
@@ -153,6 +174,22 @@ describe("embedded MCP server security and lifecycle", () => {
       expect(uris).toContain("cheese://stats");
       expect(uris).toContain("cheese://scripts");
       expect(uris).toContain("cheese://script-api");
+      expect(uris).toContain("cheese://intercept");
+      const interceptResource = await client.readResource({ uri: "cheese://intercept" });
+      const interceptBlock = interceptResource.contents[0];
+      const interceptPayload = JSON.parse(
+        interceptBlock && "text" in interceptBlock ? interceptBlock.text : "{}",
+      ) as {
+        config: { enabled: boolean; rules: Array<{ id: string }> };
+        queue: unknown[];
+        pausedId: string | null;
+        pausedPacket: unknown;
+      };
+      expect(interceptPayload.config.enabled).toBe(false);
+      expect(interceptPayload.config.rules.some((rule) => rule.id === "rule-all")).toBe(true);
+      expect(interceptPayload.queue).toEqual([]);
+      expect(interceptPayload.pausedId).toBeNull();
+      expect(interceptPayload.pausedPacket).toBeNull();
       const syntax = await client.readResource({ uri: "cheese://search-syntax" });
       const syntaxBlock = syntax.contents[0];
       expect(syntaxBlock && "text" in syntaxBlock ? syntaxBlock.text : "").toContain("packet:");
@@ -174,11 +211,27 @@ describe("embedded MCP server security and lifecycle", () => {
         proxy: { status: string };
         capture: { packets: number };
         scripts: { total: number; enabled: number; errors: number; logLines: number };
+        intercept: {
+          enabled: boolean;
+          rules: number;
+          enabledRules: number;
+          held: number;
+          paused: boolean;
+          queued: number;
+        };
         mcpServer: { status: string; url: string };
       }>(client, "get_overview");
       expect(overview.proxy.status).toBe("stopped");
       expect(overview.capture.packets).toBe(0);
       expect(overview.scripts).toEqual({ total: 0, enabled: 0, errors: 0, logLines: 0 });
+      expect(overview.intercept).toEqual({
+        enabled: false,
+        rules: 1,
+        enabledRules: 1,
+        held: 0,
+        paused: false,
+        queued: 0,
+      });
       expect(overview.mcpServer).toMatchObject({ status: "listening", url });
 
       const language = await callTool<{
@@ -577,13 +630,7 @@ describe("MCP configuration and codec tools", () => {
 
 describe("MCP scripting tools", () => {
   test("manages scripts, exposes reference resources and prompt, and reads live console logs", async () => {
-    const { service } = setupApp();
-    const port = await getFreePort();
-    const token = generateMcpAuthToken();
-    const enabled = await enableMcp(service, port, token);
-    expect(enabled.ok).toBe(true);
-    if (!enabled.ok) return;
-    const { client } = await connectClient(enabled.data.mcpStatus.url!, token);
+    const { service, client } = await connectEnabledMcp();
     try {
       const reference = await callTool<{
         events: Array<{ name: string }>;
@@ -707,6 +754,232 @@ describe("MCP scripting tools", () => {
       );
       expect(deleted.deleted).toBe(true);
       expect(deleted.remaining).toBe(0);
+    } finally {
+      await client.close();
+      await service.dispose();
+    }
+  }, 30_000);
+});
+
+describe("MCP intercept tools", () => {
+  test("manages pause rules and resumes or drops paused packets", async () => {
+    const { service, client } = await connectEnabledMcp();
+    try {
+      const initial = await callTool<{
+        config: { enabled: boolean; rules: Array<{ id: string; name: string }> };
+        queue: Array<{ id: string }>;
+        pausedId: string | null;
+      }>(client, "get_intercept_snapshot");
+      expect(initial.config.enabled).toBe(false);
+      expect(initial.config.rules.map((rule) => rule.id)).toEqual(["rule-all"]);
+      expect(initial.queue).toEqual([]);
+      expect(initial.pausedId).toBeNull();
+
+      const invalid = await client.callTool({
+        name: "save_intercept_rule",
+        arguments: {
+          rule: { name: " ", direction: "both", state: "any", patterns: ["*"] },
+        },
+      });
+      expect(invalid.isError).toBe(true);
+      expect(toolText(invalid)).toContain("invalid_intercept_rule");
+
+      const created = await callTool<{
+        rule: { id: string; name: string; enabled: boolean; patterns: string[] };
+        snapshot: { config: { rules: Array<{ id: string }> } };
+      }>(client, "save_intercept_rule", {
+        rule: {
+          name: "Keep-alives",
+          description: "Only incoming keep-alives",
+          direction: "incoming",
+          state: "play",
+          patterns: ["keep_alive"],
+        },
+      });
+      expect(created.rule.id).toStartWith("rule-");
+      expect(created.rule.enabled).toBe(true);
+      expect(created.rule.patterns).toEqual(["keep_alive"]);
+      expect(created.snapshot.config.rules).toHaveLength(2);
+      const ruleId = created.rule.id;
+
+      const updated = await callTool<{
+        rule: { description: string; enabled: boolean; patterns: string[] };
+      }>(client, "save_intercept_rule", {
+        originalId: ruleId,
+        rule: {
+          name: "Keep-alives",
+          direction: "incoming",
+          state: "play",
+          patterns: "keep_alive",
+        },
+      });
+      expect(updated.rule.description).toBe("Only incoming keep-alives");
+      expect(updated.rule.enabled).toBe(true);
+      expect(updated.rule.patterns).toEqual(["keep_alive"]);
+
+      const defaultOff = await callTool<{ rule: { enabled: boolean } }>(
+        client,
+        "set_intercept_rule_enabled",
+        { id: "rule-all", enabled: false },
+      );
+      expect(defaultOff.rule.enabled).toBe(false);
+      const toggledOff = await callTool<{ rule: { enabled: boolean } }>(
+        client,
+        "set_intercept_rule_enabled",
+        { id: ruleId, enabled: false },
+      );
+      expect(toggledOff.rule.enabled).toBe(false);
+      const toggledOn = await callTool<{ rule: { enabled: boolean } }>(
+        client,
+        "set_intercept_rule_enabled",
+        { id: ruleId, enabled: true },
+      );
+      expect(toggledOn.rule.enabled).toBe(true);
+
+      expect(service.addOfflineAccount("McpInterceptUser").ok).toBe(true);
+      const { client: minecraftClient, serverClient } = await startBackendProxy({
+        service,
+        openBackends,
+        version: "1.20.4",
+      });
+      const received: string[] = [];
+      minecraftClient.on("keep_alive", (data: { keepAliveId: unknown }) => {
+        received.push(`ka:${String(data.keepAliveId)}`);
+      });
+      minecraftClient.on("update_time", (data: { time: unknown }) => {
+        received.push(`time:${String(data.time)}`);
+      });
+      const remote = serverClient as unknown as { write(name: string, data: unknown): void };
+
+      try {
+        const switchedOn = await callTool<{ snapshot: { config: { enabled: boolean } } }>(
+          client,
+          "set_intercept_enabled",
+          { enabled: true },
+        );
+        expect(switchedOn.snapshot.config.enabled).toBe(true);
+
+        remote.write("keep_alive", { keepAliveId: 101n });
+        await waitUntil(
+          () => service.getInterceptSnapshot().pausedId !== null,
+          4000,
+          "MCP intercept paused",
+        );
+        const pausedSnapshot = await callTool<{
+          pausedId: string;
+          queue: Array<{ id: string; name: string; status: string }>;
+        }>(client, "get_intercept_snapshot");
+        const firstId = pausedSnapshot.pausedId;
+        expect(pausedSnapshot.queue.map((item) => [item.name, item.status])).toEqual([
+          ["keep_alive", "paused"],
+        ]);
+
+        remote.write("update_time", { age: 5n, time: 100n });
+        remote.write("keep_alive", { keepAliveId: 102n });
+        await waitUntil(
+          () => service.getInterceptSnapshot().queue.length === 3,
+          4000,
+          "MCP intercept queue filled",
+        );
+        const queuedSnapshot = await callTool<{
+          queue: Array<{ id: string; name: string; status: string }>;
+        }>(client, "get_intercept_snapshot");
+        expect(queuedSnapshot.queue.map((item) => [item.name, item.status])).toEqual([
+          ["keep_alive", "paused"],
+          ["update_time", "queued"],
+          ["keep_alive", "queued"],
+        ]);
+        const queuedId = queuedSnapshot.queue[1]!.id;
+
+        const pausedPacket = await callTool<{
+          packet: { id: string; name: string; json: string; rawHex: string };
+        }>(client, "get_intercept_packet", { id: firstId });
+        expect(pausedPacket.packet.name).toBe("keep_alive");
+        expect(pausedPacket.packet.json).toContain('"v": "101"');
+        expect(pausedPacket.packet.rawHex.length).toBeGreaterThan(0);
+
+        const queuedFetch = await client.callTool({
+          name: "get_intercept_packet",
+          arguments: { id: queuedId },
+        });
+        expect(queuedFetch.isError).toBe(true);
+
+        const resourceWhilePaused = await client.readResource({ uri: "cheese://intercept" });
+        const pausedResourceBlock = resourceWhilePaused.contents[0];
+        const pausedResource = JSON.parse(
+          pausedResourceBlock && "text" in pausedResourceBlock ? pausedResourceBlock.text : "{}",
+        ) as { pausedPacket: { json: string } | null };
+        expect(pausedResource.pausedPacket?.json).toContain('"v": "101"');
+
+        const resumed = await callTool<{
+          resumed: boolean;
+          edited: boolean;
+          id: string;
+          snapshot: { pausedId: string | null; queue: Array<{ id: string; status: string }> };
+        }>(client, "resume_intercept_packet", {
+          id: firstId,
+          dataJson: '{"keepAliveId":"202"}',
+        });
+        expect(resumed).toMatchObject({ resumed: true, edited: true, id: firstId });
+        await waitUntil(
+          () => received.includes("ka:202") && received.includes("time:100"),
+          4000,
+          "MCP resumed packet delivered",
+        );
+        expect(received).not.toContain("ka:101");
+        expect(received).not.toContain("ka:102");
+
+        await waitUntil(
+          () => {
+            const pausedId = service.getInterceptSnapshot().pausedId;
+            return pausedId !== null && pausedId !== firstId;
+          },
+          4000,
+          "MCP next paused packet",
+        );
+        const nextSnapshot = await callTool<{
+          pausedId: string | null;
+          queue: Array<{ id: string; name: string; status: string }>;
+        }>(client, "get_intercept_snapshot");
+        expect(nextSnapshot.pausedId).not.toBeNull();
+        expect(nextSnapshot.queue.map((item) => [item.name, item.status])).toEqual([
+          ["keep_alive", "paused"],
+        ]);
+        const secondId = nextSnapshot.pausedId!;
+        const secondPacket = await callTool<{ packet: { json: string } }>(
+          client,
+          "get_intercept_packet",
+          { id: secondId },
+        );
+        expect(secondPacket.packet.json).toContain('"v": "102"');
+
+        const dropped = await callTool<{
+          dropped: boolean;
+          id: string;
+          snapshot: { queue: unknown[]; pausedId: string | null };
+        }>(client, "drop_intercept_packet", { id: secondId });
+        expect(dropped).toMatchObject({ dropped: true, id: secondId });
+        expect(dropped.snapshot.queue).toEqual([]);
+        expect(dropped.snapshot.pausedId).toBeNull();
+        await new Promise((resolve) => setTimeout(resolve, 80));
+        expect(received).not.toContain("ka:102");
+
+        const deleted = await callTool<{ deleted: boolean; remaining: number }>(
+          client,
+          "delete_intercept_rule",
+          { id: ruleId },
+        );
+        expect(deleted).toMatchObject({ deleted: true, remaining: 1 });
+        const switchedOff = await callTool<{ snapshot: { config: { enabled: boolean } } }>(
+          client,
+          "set_intercept_enabled",
+          { enabled: false },
+        );
+        expect(switchedOff.snapshot.config.enabled).toBe(false);
+      } finally {
+        minecraftClient.end();
+        await service.stopListening();
+      }
     } finally {
       await client.close();
       await service.dispose();

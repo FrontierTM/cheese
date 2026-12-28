@@ -107,7 +107,7 @@ export function registerFilterTools(server: McpServer, backend: AppService): voi
     "delete_filter",
     {
       title: "Delete saved filter",
-      description: "Delete one saved filter rule from the live configuration.",
+      description: "Remove one saved filter rule from the live configuration.",
       inputSchema: z.object({ id: z.string() }),
       annotations: DESTRUCTIVE_ANNOTATIONS,
     },

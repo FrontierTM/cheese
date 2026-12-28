@@ -6,6 +6,7 @@ import { z } from "zod";
 import type { AppService } from "@/main/app/AppService";
 import { buildSearchSyntaxMarkdown, SEARCH_LANGUAGE } from "@/main/mcp/searchSyntax";
 import { computeCaptureStats } from "@/renderer/lib/stats/statsCompute";
+import { summarizeInterceptSnapshot } from "./interceptTools";
 import {
   DESTRUCTIVE_ANNOTATIONS,
   IDEMPOTENT_WRITE_ANNOTATIONS,
@@ -57,7 +58,7 @@ export function registerWorkspaceTools(server: McpServer, backend: AppService): 
     {
       title: "Get Cheese overview",
       description:
-        "Summarize the live workspace: proxy state, capture size, accounts, filters, codecs, scripts, Mineflayer bots, logging, preferences, and MCP server status. Start here before searching or exporting.",
+        "Summarize the live workspace: proxy state, capture size, accounts, filters, codecs, scripts, intercept queue, Mineflayer bots, logging, preferences, and MCP server status. Start here before searching or exporting.",
       inputSchema: z.object({}),
       annotations: READ_ONLY_ANNOTATIONS,
     },
@@ -100,6 +101,7 @@ export function registerWorkspaceTools(server: McpServer, backend: AppService): 
           ).length,
           logLines: bootstrap.scripts.logs.length,
         },
+        intercept: summarizeInterceptSnapshot(backend.getInterceptSnapshot()),
         logging: { status: bootstrap.logStatus, preferences: bootstrap.preferences.logging },
         preferences: {
           ...bootstrap.preferences,
@@ -192,8 +194,7 @@ export function registerWorkspaceTools(server: McpServer, backend: AppService): 
     },
     (args) => {
       const next = mergeSettings(backend.getSettings(), args);
-      const result = unwrap(backend.updateSettings(next));
-      return result;
+      return unwrap(backend.updateSettings(next));
     },
   );
 

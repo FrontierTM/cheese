@@ -437,14 +437,14 @@ export function registerBotTools(server: McpServer, backend: AppService): void {
       annotations: WRITE_ANNOTATIONS,
     },
     async ({ id, yaw_degrees, pitch_degrees, look_at, force }) => {
+      if (look_at === undefined && yaw_degrees === undefined && pitch_degrees === undefined) {
+        throw new CheeseToolError({
+          code: "invalid_look_target",
+          title: "No look target",
+          message: "Pass look_at, yaw_degrees, or pitch_degrees.",
+        });
+      }
       try {
-        if (look_at === undefined && yaw_degrees === undefined && pitch_degrees === undefined) {
-          throw new CheeseToolError({
-            code: "invalid_look_target",
-            title: "No look target",
-            message: "Pass look_at, yaw_degrees, or pitch_degrees.",
-          });
-        }
         const input: BotLookInput = {
           ...(yaw_degrees !== undefined ? { yawDegrees: yaw_degrees } : {}),
           ...(pitch_degrees !== undefined ? { pitchDegrees: pitch_degrees } : {}),

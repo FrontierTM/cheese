@@ -34,18 +34,12 @@ export interface SyntheticWorld {
   selfPosition: any;
 }
 
-/** Build a small textured 1.21.4 prismarine world for renderer tests. */
-export function createSyntheticWorld(version = "1.21.4"): SyntheticWorld {
-  const registry = mineflayerRequire("prismarine-registry")(version);
-  const World = mineflayerRequire("prismarine-world")(registry);
-  const Chunk = mineflayerRequire("prismarine-chunk")(registry);
-  const world = new World(null).sync;
-  const chunk = new Chunk({ minY: -64, worldHeight: 384 });
-  const stone = registry.blocksByName.stone.defaultState;
-  const grass = registry.blocksByName.grass_block.defaultState;
-  const oak = registry.blocksByName.oak_log.defaultState;
-  const planks = registry.blocksByName.oak_planks.defaultState;
-  const torch = registry.blocksByName.torch?.defaultState ?? 0;
+/** Fill a chunk with four flat layers: three of stone under one of grass. */
+export function fillFlatTerrain(
+  chunk: { setBlockStateId(position: unknown, state: number): void },
+  stone: number,
+  grass: number,
+): void {
   for (let x = 0; x < 16; x += 1) {
     for (let z = 0; z < 16; z += 1) {
       for (let y = 60; y <= 63; y += 1) {
@@ -53,6 +47,23 @@ export function createSyntheticWorld(version = "1.21.4"): SyntheticWorld {
       }
     }
   }
+}
+
+/** Build a small textured 1.21.4 prismarine world for renderer tests. */
+export function createSyntheticWorld(version = "1.21.4"): SyntheticWorld {
+  const registry = mineflayerRequire("prismarine-registry")(version);
+  const World = mineflayerRequire("prismarine-world")(registry);
+  const Chunk = mineflayerRequire("prismarine-chunk")(registry);
+  const world = new World(null).sync;
+  const chunk = new Chunk({ minY: -64, worldHeight: 384 });
+  fillFlatTerrain(
+    chunk,
+    registry.blocksByName.stone.defaultState,
+    registry.blocksByName.grass_block.defaultState,
+  );
+  const oak = registry.blocksByName.oak_log.defaultState;
+  const planks = registry.blocksByName.oak_planks.defaultState;
+  const torch = registry.blocksByName.torch?.defaultState ?? 0;
   for (let y = 64; y < 73; y += 1) chunk.setBlockStateId(new Vec3(5, y, 4), oak);
   for (let x = 6; x < 10; x += 1) chunk.setBlockStateId(new Vec3(x, 65, 4), planks);
   chunk.setBlockStateId(new Vec3(8, 66, 6), torch);

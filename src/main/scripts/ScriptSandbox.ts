@@ -114,6 +114,7 @@ function installNodeEnvironment(
     }
   }) as ScriptRequire["resolve"];
   scriptRequire.cache = localRequire.cache;
+  //noinspection JSDeprecatedSymbols
   scriptRequire.extensions = localRequire.extensions;
   scriptRequire.main = localRequire.main;
 

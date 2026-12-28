@@ -4,6 +4,9 @@ import { PacketStore } from "@/main/capture/PacketStore";
 import { loadVersionData, protocol } from "@/main/protocol/catalog";
 import type { CaptureRecordInput } from "@/main/proxy/ProxySession";
 
+//noinspection HttpUrlsUsage
+const INSECURE_TEXTURE_BASE = "http://textures.minecraft.net/texture";
+
 function textureProperty(url: string, model?: string): { name: string; value: string } {
   return {
     name: "textures",
@@ -189,7 +192,7 @@ describe("entity packet extraction", () => {
         entityId: 9,
         playerUUID: uuid,
         playerName: "Alex",
-        data: [textureProperty("http://textures.minecraft.net/texture/abc123", "slim")],
+        data: [textureProperty(`${INSECURE_TEXTURE_BASE}/abc123`, "slim")],
       },
       { version: "1.7" },
     );
@@ -208,7 +211,7 @@ describe("entity packet extraction", () => {
 
   test("extracts skins from real player_info packets across protocol versions", () => {
     const uuid = "11111111-2222-3333-4444-555555555555";
-    const url = "http://textures.minecraft.net/texture/oldschool";
+    const url = `${INSECURE_TEXTURE_BASE}/oldschool`;
     const property = textureProperty(url, "slim");
 
     for (const version of ["1.8.8", "1.12.2", "1.19.2"]) {
@@ -271,8 +274,8 @@ describe("entity packet extraction", () => {
     const value = Buffer.from(
       JSON.stringify({
         textures: {
-          SKIN: { url: "http://textures.minecraft.net/texture/skinhash" },
-          CAPE: { url: "http://textures.minecraft.net/texture/capehash" },
+          SKIN: { url: `${INSECURE_TEXTURE_BASE}/skinhash` },
+          CAPE: { url: `${INSECURE_TEXTURE_BASE}/capehash` },
         },
       }),
     ).toString("base64");

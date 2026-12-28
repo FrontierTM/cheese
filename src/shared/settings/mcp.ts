@@ -64,6 +64,7 @@ export function generateMcpAuthToken(byteLength = 36): string {
 }
 
 export function mcpEndpointUrl(port: number): string {
+  //noinspection HttpUrlsUsage
   return `http://${MCP_HOST}:${port}${MCP_PATH}`;
 }
 

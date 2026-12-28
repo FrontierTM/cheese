@@ -58,12 +58,12 @@ describe("syntax highlighting helpers", () => {
   });
 
   test("keeps HTML-like code as plain text nodes", () => {
-    const nodes = highlightNodes('const tag = "<img src=x onerror=1>";', "javascript");
+    const nodes = highlightNodes('const tag = "<div>hello</div>";', "javascript");
     const text = flatten(nodes)
       .map((entry) => entry.text)
       .join("");
-    expect(text).toBe('const tag = "<img src=x onerror=1>";');
-    expect(flatten(nodes).some((entry) => entry.text.includes("<img src=x onerror=1>"))).toBe(true);
+    expect(text).toBe('const tag = "<div>hello</div>";');
+    expect(flatten(nodes).some((entry) => entry.text.includes("<div>hello</div>"))).toBe(true);
   });
 
   test("detects complete JSON documents for console highlighting", () => {

@@ -17,6 +17,7 @@ import {
   DEFAULT_WIKI_URL as WIKI_URL,
 } from "@shared/contracts/models";
 import type { BunMessages } from "@shared/contracts/rpc";
+import type { InterceptSnapshot } from "@shared/intercept";
 import type {
   ScriptSendPacketRequest,
   ScriptSendPacketResult,
@@ -591,6 +592,10 @@ export class AppService {
   /* Interactive packet interception                                      */
 
   /* ------------------------------------------------------------------ */
+
+  getInterceptSnapshot(): InterceptSnapshot {
+    return this.interceptService.snapshot();
+  }
 
   setInterceptEnabled(enabled: unknown) {
     return this.interceptService.setEnabled(enabled);

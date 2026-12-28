@@ -179,7 +179,7 @@ export class McpService {
         });
       } catch (error) {
         await handler.close().catch(() => undefined);
-        throw error;
+        return this.applyFailure(error, next);
       }
 
       const boundPort = server.port ?? next.port;
@@ -196,17 +196,21 @@ export class McpService {
       };
       return { ok: true, status: this.getStatus() };
     } catch (error) {
-      const message = describeListenError(error, next.port);
-      this.activeConfig = next;
-      this.status = {
-        status: "error",
-        host: MCP_HOST,
-        port: next.port,
-        url: null,
-        lastError: message,
-      };
-      return { ok: false, message };
+      return this.applyFailure(error, next);
     }
+  }
+
+  private applyFailure(error: unknown, next: McpSettings): McpApplyResult {
+    const message = describeListenError(error, next.port);
+    this.activeConfig = next;
+    this.status = {
+      status: "error",
+      host: MCP_HOST,
+      port: next.port,
+      url: null,
+      lastError: message,
+    };
+    return { ok: false, message };
   }
 
   async dispose(): Promise<void> {

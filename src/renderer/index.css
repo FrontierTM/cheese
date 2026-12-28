@@ -88,7 +88,9 @@
   }
 
   .app-titlebar {
+    /*noinspection CssUnknownProperty*/
     -webkit-app-region: drag;
+    /*noinspection CssUnknownProperty*/
     app-region: drag;
   }
 
@@ -109,7 +111,9 @@
 
   .app-titlebar-controls,
   .app-titlebar-controls button {
+    /*noinspection CssUnknownProperty*/
     -webkit-app-region: no-drag;
+    /*noinspection CssUnknownProperty*/
     app-region: no-drag;
   }
 

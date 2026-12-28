@@ -372,7 +372,7 @@ export function registerPacketTools(server: McpServer, backend: AppService): voi
     "clear_packets",
     {
       title: "Clear capture",
-      description: "Delete every captured packet from memory. Consider exporting first.",
+      description: "Remove every captured packet from memory. Consider exporting first.",
       inputSchema: z.object({}),
       annotations: DESTRUCTIVE_ANNOTATIONS,
     },

@@ -1,3 +1,5 @@
+// WebStorm's ES6UnusedImports false-positives on `test` when a literal contains the word "test".
+//noinspection ES6UnusedImports
 import { describe, expect, test } from "bun:test";
 import { createRequire } from "node:module";
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
@@ -6,6 +8,7 @@ import mc from "minecraft-protocol";
 import { PNG } from "pngjs";
 import nbt from "prismarine-nbt";
 import { AppService } from "@/main/app/AppService";
+import { fillFlatTerrain } from "../support/botFixtures";
 import { delay, getFreePort, makeTempDir } from "../support/helpers";
 import { registerTestResources } from "../support/testResources";
 
@@ -20,16 +23,12 @@ const { Vec3 } = mineflayerRequire("vec3") as {
 function buildFlatChunk(registry: any) {
   const Chunk = mineflayerRequire("prismarine-chunk")(registry);
   const chunk = new Chunk({ minY: -64, worldHeight: 384 });
-  const stone = registry.blocksByName.stone.defaultState;
-  const grass = registry.blocksByName.grass_block.defaultState;
+  fillFlatTerrain(
+    chunk,
+    registry.blocksByName.stone.defaultState,
+    registry.blocksByName.grass_block.defaultState,
+  );
   const oak = registry.blocksByName.oak_log.defaultState;
-  for (let x = 0; x < 16; x += 1) {
-    for (let z = 0; z < 16; z += 1) {
-      for (let y = 60; y <= 63; y += 1) {
-        chunk.setBlockStateId(new Vec3(x, y, z), y === 63 ? grass : stone);
-      }
-    }
-  }
   for (let y = 64; y < 72; y += 1) chunk.setBlockStateId(new Vec3(5, y, 4), oak);
   return chunk;
 }

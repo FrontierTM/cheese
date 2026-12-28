@@ -196,8 +196,7 @@ export class BotSession extends EventEmitter {
       this.emit("state");
     });
     this.listen("error", (error: unknown) => {
-      const message = humanizeError(error);
-      this.info.error = message;
+      this.info.error = humanizeError(error);
       if (this.info.state === "connecting" || this.info.state === "spawning") {
         this.info.state = "error";
       }

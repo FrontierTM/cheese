@@ -32,6 +32,8 @@ export interface RpcIncomingHandlers {
   scriptsChanged: (payload: BunMessages["scriptsChanged"]) => void;
   scriptLogs: (payload: BunMessages["scriptLogs"]) => void;
   interceptChanged: (payload: BunMessages["interceptChanged"]) => void;
+  mcpUsageChanged: (payload: BunMessages["mcpUsageChanged"]) => void;
+  botsChanged: (payload: BunMessages["botsChanged"]) => void;
 }
 
 type RawRequest = (
@@ -97,6 +99,8 @@ export function initRpc(handlers: RpcIncomingHandlers): void {
           scriptsChanged: (payload) => handlers.scriptsChanged(payload),
           scriptLogs: (payload) => handlers.scriptLogs(payload),
           interceptChanged: (payload) => handlers.interceptChanged(payload),
+          mcpUsageChanged: (payload) => handlers.mcpUsageChanged(payload),
+          botsChanged: (payload) => handlers.botsChanged(payload),
         },
       },
     });

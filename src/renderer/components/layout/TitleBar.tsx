@@ -9,6 +9,7 @@ import {
 } from "@/renderer/lib/platform/titleBarOverlay";
 import { cn } from "@/renderer/lib/ui/cn";
 import { useAppStore } from "@/renderer/store/appStore";
+import { LiveActivityIndicators } from "./LiveActivityIndicators";
 
 type WindowAction = "query" | "minimize" | "toggleMaximize" | "close";
 
@@ -101,6 +102,7 @@ export function TitleBar() {
             Live
           </span>
         ) : null}
+        <LiveActivityIndicators />
       </div>
 
       <div className="flex-1 self-stretch" aria-hidden="true" />

@@ -109,6 +109,7 @@ export function registerWorkspaceTools(server: McpServer, backend: AppService): 
         },
         bots: { total: bots.total, active: bots.active, ready: bots.ready },
         mcpServer: backend.getMcpStatus(),
+        mcpUsage: backend.getMcpUsage(),
         wikiUrl: bootstrap.wikiUrl,
       };
     },

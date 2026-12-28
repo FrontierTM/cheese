@@ -1,7 +1,5 @@
 export const MINECRAFT_BOT_DEFAULT_MAX_HEALTH = 20;
 
-export const MINECRAFT_BOT_MAX_ACTIVE = 4;
-export const MINECRAFT_BOT_MAX_SESSIONS = 16;
 export const MINECRAFT_BOT_DEFAULT_VERSION = "1.21.4";
 export const BOT_RENDERER_VERSION = "1.21.4";
 

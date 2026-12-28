@@ -1,6 +1,23 @@
 import type { McpServer, ToolAnnotations } from "@modelcontextprotocol/server";
 import type { ActionResult, AppError } from "@shared/contracts/models";
+import type { McpCallKind } from "@shared/mcp/usage";
 import type { z } from "zod";
+import type { McpCallHandle, McpUsageTracker } from "../McpUsageTracker";
+
+const trackers = new WeakMap<McpServer, McpUsageTracker>();
+
+/** Attach a usage tracker to a server so every registered tool reports live calls. */
+export function attachMcpUsageTracker(server: McpServer, tracker?: McpUsageTracker): void {
+  if (tracker) trackers.set(server, tracker);
+}
+
+export function beginTrackedCall(
+  server: McpServer,
+  kind: McpCallKind,
+  name: string,
+): McpCallHandle | null {
+  return trackers.get(server)?.beginCall(kind, name) ?? null;
+}
 
 export const READ_ONLY_ANNOTATIONS: ToolAnnotations = {
   readOnlyHint: true,
@@ -109,14 +126,22 @@ export function registerJsonTool<Shape extends z.ZodRawShape>(
       ...(config.annotations ? { annotations: config.annotations } : {}),
     },
     async (args) => {
+      const call = beginTrackedCall(server, "tool", name);
       try {
-        return toolSuccess(await handler(args));
+        const result = toolSuccess(await handler(args));
+        call?.finish("ok");
+        return result;
       } catch (error) {
-        if (error instanceof CheeseToolError) return toolFailure(error.appError);
+        if (error instanceof CheeseToolError) {
+          call?.finish("error", error.appError.message);
+          return toolFailure(error.appError);
+        }
+        const message = error instanceof Error ? error.message : String(error);
+        call?.finish("error", message);
         return toolFailure({
           code: "tool_error",
           title: `${config.title} failed`,
-          message: error instanceof Error ? error.message : String(error),
+          message,
         });
       }
     },

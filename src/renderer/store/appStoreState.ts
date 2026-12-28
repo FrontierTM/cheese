@@ -1,3 +1,4 @@
+import { createEmptyBotServiceSnapshot, sanitizeBotServiceSnapshot } from "@shared/contracts/bots";
 import type {
   AppPreferences,
   Bootstrap,
@@ -13,6 +14,7 @@ import {
 import { sanitizeFilterProfilesState } from "@shared/filters/filterProfiles";
 import { sanitizeHiddenPacketTypesState } from "@shared/filters/hiddenPackets";
 import { createEmptyInterceptSnapshot, sanitizeInterceptSnapshot } from "@shared/intercept";
+import { createDefaultMcpUsage, sanitizeMcpUsage } from "@shared/mcp/usage";
 import { emptyScriptsSnapshot } from "@shared/scripts";
 import {
   createDefaultLogSettings,
@@ -122,6 +124,8 @@ export function buildBootstrapState(
     preferences: normalizePreferences(data.preferences),
     logStatus: sanitizeLogStatus(data.logStatus),
     mcpStatus: sanitizeMcpStatus(data.mcpStatus),
+    mcpUsage: sanitizeMcpUsage(data.mcpUsage),
+    bots: sanitizeBotServiceSnapshot(data.bots),
     transferRequests: [],
     proxy,
     packets,
@@ -168,6 +172,8 @@ export function createInitialAppState(): AppStoreState {
     preferences: normalizePreferences(DEFAULT_APP_PREFERENCES),
     logStatus: { resolvedDirectory: "", filePath: null, lastError: null },
     mcpStatus: createDefaultMcpStatus(),
+    mcpUsage: createDefaultMcpUsage(),
+    bots: createEmptyBotServiceSnapshot(),
     transferRequests: [],
     proxy: STOPPED_PROXY,
     packets: [],

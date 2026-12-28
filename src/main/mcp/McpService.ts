@@ -12,6 +12,7 @@ import {
   originValidationResponse,
   requireBearerAuth,
 } from "@modelcontextprotocol/server";
+import type { McpUsageSnapshot } from "@shared/mcp/usage";
 import {
   createDefaultMcpStatus,
   isValidMcpAuthToken,
@@ -23,6 +24,7 @@ import {
 } from "@shared/settings/mcp";
 import type { AppService } from "@/main/app/AppService";
 import { createCheeseMcpServer } from "./createCheeseMcpServer";
+import { McpUsageTracker } from "./McpUsageTracker";
 
 type BunHttpServer = ReturnType<typeof Bun.serve>;
 
@@ -32,6 +34,8 @@ export interface McpServiceOptions {
   backend: AppService;
   now?: () => number;
   onError?: (error: Error) => void;
+  /** Fired on every request or call state transition for live UI usage. */
+  onUsageChanged?: (usage: McpUsageSnapshot) => void;
 }
 
 function createStaticTokenVerifier(expectedToken: string): OAuthTokenVerifier {
@@ -75,11 +79,21 @@ export class McpService {
   private handler: McpHttpHandler | null = null;
   private activeConfig: McpSettings | null = null;
   private status: McpStatus = createDefaultMcpStatus();
+  private readonly usage: McpUsageTracker;
 
-  constructor(private readonly options: McpServiceOptions) {}
+  constructor(private readonly options: McpServiceOptions) {
+    this.usage = new McpUsageTracker({
+      now: options.now,
+      onChange: (usage) => options.onUsageChanged?.(usage),
+    });
+  }
 
   getStatus(): McpStatus {
     return structuredClone(this.status);
+  }
+
+  getUsage(): McpUsageSnapshot {
+    return this.usage.snapshot();
   }
 
   private async stopListener(): Promise<void> {
@@ -101,6 +115,7 @@ export class McpService {
         // Best-effort cleanup of per-request MCP instances.
       }
     }
+    this.usage.reset();
   }
 
   /**
@@ -120,6 +135,7 @@ export class McpService {
 
     if (!isValidMcpAuthToken(next.authToken)) {
       if (hasListener) await this.stopListener();
+      else this.usage.reset();
       this.activeConfig = next;
       const message = "The MCP auth token is missing or invalid. Generate a new token in Settings.";
       this.status = {
@@ -145,11 +161,14 @@ export class McpService {
     if (hasListener) await this.stopListener();
 
     try {
-      const handler = createMcpHandler(() => createCheeseMcpServer(this.options.backend), {
-        legacy: "stateless",
-        responseMode: "auto",
-        onerror: (error) => this.options.onError?.(error),
-      });
+      const handler = createMcpHandler(
+        () => createCheeseMcpServer(this.options.backend, this.usage),
+        {
+          legacy: "stateless",
+          responseMode: "auto",
+          onerror: (error) => this.options.onError?.(error),
+        },
+      );
       const gate = requireBearerAuth({
         verifier: createStaticTokenVerifier(next.authToken),
         requiredScopes: ["cheese"],
@@ -161,12 +180,29 @@ export class McpService {
           return Response.json({ error: "not_found" }, { status: 404 });
         }
         const rejectedHost = hostHeaderValidationResponse(request, localhostAllowedHostnames());
-        if (rejectedHost) return rejectedHost;
+        if (rejectedHost) {
+          this.usage.recordRejectedRequest();
+          return rejectedHost;
+        }
         const rejectedOrigin = originValidationResponse(request, localhostAllowedOrigins());
-        if (rejectedOrigin) return rejectedOrigin;
+        if (rejectedOrigin) {
+          this.usage.recordRejectedRequest();
+          return rejectedOrigin;
+        }
         const auth = await gate(request);
-        if (auth instanceof Response) return auth;
-        return handler.fetch(request, { authInfo: auth });
+        if (auth instanceof Response) {
+          this.usage.recordRejectedRequest();
+          return auth;
+        }
+        const requestHandle = this.usage.beginRequest();
+        try {
+          const response = await handler.fetch(request, { authInfo: auth });
+          requestHandle.finish(response.ok ? "ok" : "error");
+          return response;
+        } catch (error) {
+          requestHandle.finish("error");
+          throw error;
+        }
       };
 
       let server: BunHttpServer;
@@ -202,6 +238,7 @@ export class McpService {
 
   private applyFailure(error: unknown, next: McpSettings): McpApplyResult {
     const message = describeListenError(error, next.port);
+    this.usage.reset();
     this.activeConfig = next;
     this.status = {
       status: "error",

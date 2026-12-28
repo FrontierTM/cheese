@@ -366,6 +366,47 @@ const scenarios = {
     await waitForText("Follow tail");
     await clickNav("Settings");
     await waitForText("App preferences");
+    await waitForText("MCP live usage");
+  },
+  async "settings-live"() {
+    await load("live");
+    await waitForText("Follow tail");
+    await clickNav("Settings");
+    await waitForText("MCP live usage");
+    await evaluate(`(() => {
+      const now = Date.now();
+      window.__previewEmit("mcpUsageChanged", { usage: {
+        requests: 65, activeRequests: 0, failedRequests: 1, rejectedRequests: 2,
+        lastRequestAt: now, calls: 40, activeCalls: 0, failedCalls: 1, lastCallAt: now,
+        byName: {
+          "tool:get_overview": { calls: 8, errors: 0, lastCalledAt: now - 6000, lastDurationMs: 4 },
+          "tool:get_bot_state": { calls: 8, errors: 0, lastCalledAt: now, lastDurationMs: 6 },
+          "tool:search_packets": { calls: 6, errors: 0, lastCalledAt: now - 9000, lastDurationMs: 12 }
+        },
+        recent: [
+          { id: 40, kind: "tool", name: "get_bot_state", status: "ok", startedAt: now - 6, completedAt: now, durationMs: 6, error: null },
+          { id: 39, kind: "tool", name: "get_bot_state", status: "ok", startedAt: now - 4000, completedAt: now - 3900, durationMs: 100, error: null },
+          { id: 38, kind: "tool", name: "bot_screenshot", status: "ok", startedAt: now - 9000, completedAt: now - 8300, durationMs: 700, error: null }
+        ]
+      }});
+      window.__previewEmit("botsChanged", { snapshot: {
+        total: 1, active: 1, ready: 1,
+        bots: [{
+          id: "bot-1", label: "Probe", username: "CheeseMcpBot", host: "play.example.com", port: 25565,
+          requestedVersion: "1.21.4", version: "1.21.4", auth: "offline", state: "ready",
+          connected: true, spawned: true, kicked: false, error: null, authPrompt: null,
+          createdAt: now - 42000, connectedAt: now - 41000, spawnedAt: now - 39500, endedAt: null,
+          lastActivityAt: now, position: { x: 129.1, y: 72, z: -63.5 }, dimension: "overworld",
+          health: 19, food: 14, ping: 38, warnings: []
+        }],
+        recentActivity: [{
+          id: 6, botId: "bot-1", username: "CheeseMcpBot", kind: "action",
+          message: "Held forward for 1500 ms", timestamp: now, status: "ok"
+        }]
+      }});
+    })()`);
+    await sleep(500);
+    await waitForText("Held forward for 1500 ms");
   },
   async "empty-stats"() {
     await load("empty");

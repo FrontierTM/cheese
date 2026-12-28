@@ -19,6 +19,7 @@ export default {
             sourcemap: isDev ? "inline" : false,
             external: [
                 "mineflayer",
+                "mineflayer-pathfinder",
                 "mineflayer-headless-render",
                 "minecraft-data",
                 "minecraft-assets",

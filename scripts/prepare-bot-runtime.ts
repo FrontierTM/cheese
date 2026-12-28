@@ -24,6 +24,7 @@ import { join, relative, resolve, sep } from "node:path";
 const FORMAT_VERSION = 2;
 const ROOT_PACKAGES = [
   "mineflayer",
+  "mineflayer-pathfinder",
   "mineflayer-headless-render",
   "minecraft-data",
   "minecraft-assets",

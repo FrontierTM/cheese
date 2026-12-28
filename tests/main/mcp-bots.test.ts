@@ -154,6 +154,9 @@ describe("MCP Mineflayer bot tools", () => {
         "bot_chat",
         "bot_look",
         "bot_control",
+        "bot_walk_to",
+        "bot_follow",
+        "bot_stop",
         "bot_click_slot",
         "bot_close_window",
         "bot_screenshot",
@@ -165,6 +168,9 @@ describe("MCP Mineflayer bot tools", () => {
       expect(stateTool?.annotations?.readOnlyHint).toBe(true);
       const chatTool = tools.tools.find((tool) => tool.name === "bot_chat");
       expect(chatTool?.annotations?.readOnlyHint).toBe(false);
+      const walkTool = tools.tools.find((tool) => tool.name === "bot_walk_to");
+      expect(walkTool?.annotations?.readOnlyHint).toBe(false);
+      expect(walkTool?.annotations?.destructiveHint).toBe(false);
 
       const launched = await callTool<{
         bot: { id: string; state: string; version: string; connected: boolean; spawned: boolean };
@@ -314,6 +320,13 @@ describe("MCP Mineflayer bot tools", () => {
       });
       expect(released.controls).toEqual([]);
       expect(fixture.controlStates.forward).toBe(false);
+
+      const unavailableNavigation = await client.callTool({
+        name: "bot_walk_to",
+        arguments: { id: botId, x: 6, y: 64, z: 8 },
+      });
+      expect(unavailableNavigation.isError).toBe(true);
+      expect(errorCode(unavailableNavigation)).toBe("bot_navigation_unavailable");
 
       const clicked = await callTool<{ clicked: boolean; menu: { slots: unknown[] } }>(
         client,
@@ -478,11 +491,9 @@ describe("MCP Mineflayer bot tools", () => {
 
       const disconnected = await callTool<{
         disconnected: boolean;
-        remaining: number;
         bot: { state: string };
       }>(client, "disconnect_bot", { id: botId, reason: "test finished" });
       expect(disconnected.disconnected).toBe(true);
-      expect(disconnected.remaining).toBe(0);
       expect(disconnected.bot.state).toBe("disconnected");
       expect(fixture.quitReasons).toContain("test finished");
 
@@ -551,6 +562,23 @@ describe("MCP Mineflayer bot tools", () => {
         version: "1.20.4",
       });
 
+      const tooMany = await client.callTool({
+        name: "launch_bot",
+        arguments: {
+          host: "127.0.0.1",
+          port: 25567,
+          username: "SecondBot",
+          version: "1.20.4",
+        },
+      });
+      expect(tooMany.isError).toBe(true);
+      expect(errorCode(tooMany)).toBe("bot_already_running");
+      expect(toolText(tooMany)).toContain("Only one Mineflayer bot is allowed per Cheese window");
+      expect(toolText(tooMany)).toContain(savedLaunch.bot.id);
+      expect(fixtures.length).toBe(1);
+
+      await callTool(client, "disconnect_bot", { id: savedLaunch.bot.id });
+
       app.setMode("fail");
       const failedRaw = await client.callTool({
         name: "launch_bot",
@@ -566,32 +594,31 @@ describe("MCP Mineflayer bot tools", () => {
       expect(errorCode(failedRaw)).toBe("bot_launch_failed");
       expect(toolText(failedRaw)).toContain("ECONNREFUSED");
 
-      // Clear the failed session, then verify the four-active-bot cap with manual spawns.
       const failedList = await callTool<{ bots: Array<{ id: string; state: string }> }>(
         client,
         "list_bots",
       );
       const failedBot = failedList.bots.find((bot) => bot.state === "error");
       expect(failedBot).toBeDefined();
-      await callTool(client, "disconnect_bot", { id: failedBot!.id });
 
+      // A terminal bot does not block a new launch; the old session is replaced.
       app.setMode("manual");
-      const manualIds: string[] = [];
-      for (let index = 0; index < 3; index += 1) {
-        const manual = await callTool<{ bot: { id: string; state: string } }>(
-          client,
-          "launch_bot",
-          {
-            host: "127.0.0.1",
-            port: 25568 + index,
-            username: `Manual${index}`,
-            version: "1.20.4",
-            wait_for_spawn: false,
-          },
-        );
-        expect(manual.bot.state).toBe("connecting");
-        manualIds.push(manual.bot.id);
-      }
+      const manual = await callTool<{ bot: { id: string; state: string } }>(client, "launch_bot", {
+        host: "127.0.0.1",
+        port: 25568,
+        username: "Manual0",
+        version: "1.20.4",
+        wait_for_spawn: false,
+      });
+      expect(manual.bot.state).toBe("connecting");
+      const afterReplace = await callTool<{
+        total: number;
+        bots: Array<{ id: string; state: string }>;
+      }>(client, "list_bots");
+      expect(afterReplace.total).toBe(1);
+      expect(afterReplace.bots[0]).toMatchObject({ id: manual.bot.id, state: "connecting" });
+      expect(afterReplace.bots.some((bot) => bot.state === "error")).toBe(false);
+
       const overflow = await client.callTool({
         name: "launch_bot",
         arguments: {
@@ -603,13 +630,14 @@ describe("MCP Mineflayer bot tools", () => {
         },
       });
       expect(overflow.isError).toBe(true);
-      expect(errorCode(overflow)).toBe("too_many_bots");
+      expect(errorCode(overflow)).toBe("bot_already_running");
+      expect(toolText(overflow)).toContain(manual.bot.id);
 
       const pending = await callTool<{ bot: { id: string; state: string } }>(
         client,
         "get_bot_state",
         {
-          id: manualIds[0],
+          id: manual.bot.id,
         },
       );
       expect(pending.bot.state).toBe("connecting");
@@ -624,8 +652,8 @@ describe("MCP Mineflayer bot tools", () => {
         client,
         "list_bots",
       );
-      expect(finalList).toMatchObject({ total: 4, active: 4, ready: 1 });
-      expect(fixtures.length).toBe(5);
+      expect(finalList).toMatchObject({ total: 1, active: 1, ready: 0 });
+      expect(fixtures.length).toBe(3);
     } finally {
       await client.close();
       await service.dispose();

@@ -110,7 +110,8 @@
   }
 
   .app-titlebar-controls,
-  .app-titlebar-controls button {
+  .app-titlebar-controls button,
+  .app-titlebar-action {
     /*noinspection CssUnknownProperty*/
     -webkit-app-region: no-drag;
     /*noinspection CssUnknownProperty*/

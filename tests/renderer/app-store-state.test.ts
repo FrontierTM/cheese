@@ -1,8 +1,10 @@
 import { describe, expect, test } from "bun:test";
+import { createEmptyBotServiceSnapshot } from "@shared/contracts/bots";
 import type { Account, Bootstrap, ConnectionSettings } from "@shared/contracts/models";
 import { DEFAULT_WIKI_URL } from "@shared/contracts/models";
 import { createDefaultCaptureDetailLevels } from "@shared/filters/captureDetail";
 import { createEmptyInterceptSnapshot } from "@shared/intercept";
+import { createDefaultMcpUsage } from "@shared/mcp/usage";
 import { emptyScriptsSnapshot } from "@shared/scripts";
 import { createDefaultLogSettings } from "@shared/settings/logging";
 import { createDefaultMcpStatus, DEFAULT_MCP_SETTINGS } from "@shared/settings/mcp";
@@ -48,6 +50,8 @@ function bootstrap(overrides: Partial<Bootstrap> = {}): Bootstrap {
     },
     logStatus: { resolvedDirectory: "", filePath: null, lastError: null },
     mcpStatus: createDefaultMcpStatus(),
+    mcpUsage: createDefaultMcpUsage(),
+    bots: createEmptyBotServiceSnapshot(),
     proxy: { status: "stopped", sessionActive: false },
     packets: [],
     captureGeneration: 0,
@@ -81,6 +85,8 @@ describe("app store state helpers", () => {
     expect(state.preferences.ui).toEqual({ scale: 1, monitorListWidth: null });
     expect(state.preferences.mcp).toEqual(DEFAULT_MCP_SETTINGS);
     expect(state.mcpStatus).toEqual(createDefaultMcpStatus());
+    expect(state.mcpUsage).toEqual(createDefaultMcpUsage());
+    expect(state.bots).toEqual(createEmptyBotServiceSnapshot());
     expect(state.contentSearch.status).toBe("idle");
     expect(state.packetMatches.status).toBe("idle");
   });
@@ -193,6 +199,35 @@ describe("app store state helpers", () => {
     expect(state.settingsSync).toEqual({ status: "idle" });
     expect(state.microsoftAuthEvent).toBeNull();
     expect(state.addAccountOpen).toBe(false);
+  });
+
+  test("buildBootstrapState carries live MCP usage and bot snapshots", () => {
+    const state = buildBootstrapState(
+      bootstrap({
+        mcpUsage: {
+          ...createDefaultMcpUsage(),
+          requests: 7,
+          calls: 2,
+          activeCalls: 1,
+          recent: [
+            {
+              id: 2,
+              kind: "tool",
+              name: "get_overview",
+              status: "running",
+              startedAt: 100,
+              completedAt: null,
+              durationMs: null,
+              error: null,
+            },
+          ],
+        },
+      }),
+    );
+    expect(state.mcpUsage.requests).toBe(7);
+    expect(state.mcpUsage.activeCalls).toBe(1);
+    expect(state.mcpUsage.recent[0]?.name).toBe("get_overview");
+    expect(state.bots).toEqual(createEmptyBotServiceSnapshot());
   });
 
   test("buildBootstrapState keeps the home view for a stopped proxy and custom wiki url", () => {

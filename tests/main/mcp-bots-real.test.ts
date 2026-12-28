@@ -37,7 +37,7 @@ function textComponent(text: string) {
   return nbt.comp({ text: nbt.string(text) });
 }
 
-async function startRealBotServer(version: string) {
+async function startRealBotServer(version: string, options: { withPlayer?: boolean } = {}) {
   const registry = mineflayerRequire("prismarine-registry")(version);
   const chunk = buildFlatChunk(registry);
   const light = chunk.dumpLight();
@@ -218,6 +218,31 @@ async function startRealBotServer(version: string) {
               location: { x: 8, y: 65, z: 8 },
               angle: 0,
             });
+            if (options.withPlayer) {
+              const playerUuid = "22222222-3333-4444-8555-666666666666";
+              client.write("player_info", {
+                action: { _value: 1, add_player: true },
+                data: [
+                  {
+                    uuid: playerUuid,
+                    player: { name: "Follower", properties: [] },
+                  },
+                ],
+              });
+              client.write("spawn_entity", {
+                entityId: 60,
+                objectUUID: playerUuid,
+                type: registry.entitiesByName.player.internalId,
+                x: 11.5,
+                y: 64,
+                z: 8.5,
+                pitch: 0,
+                yaw: 0,
+                headPitch: 0,
+                objectData: 0,
+                velocity: { x: 0, y: 0, z: 0 },
+              });
+            }
           } catch {
             // The test may have disconnected already.
           }
@@ -250,6 +275,11 @@ function toolText(result: Awaited<ReturnType<Client["callTool"]>>): string {
   const block = result.content.find((entry) => entry.type === "text");
   if (block?.type !== "text") throw new Error("Tool result had no text block");
   return block.text;
+}
+
+function errorCode(result: Awaited<ReturnType<Client["callTool"]>>): string {
+  const parsed = JSON.parse(toolText(result)) as { error?: { code?: string } };
+  return parsed.error?.code ?? "";
 }
 
 async function callTool<T = Record<string, any>>(
@@ -423,16 +453,203 @@ describe("MCP bots against a real Mineflayer connection", () => {
       }
       expect(mock.activity.chats).toContain("Hello from Cheese MCP");
 
-      const disconnected = await callTool<{ disconnected: boolean; remaining: number }>(
-        client,
-        "disconnect_bot",
-        { id: botId },
-      );
-      expect(disconnected).toMatchObject({ disconnected: true, remaining: 0 });
+      const disconnected = await callTool<{ disconnected: boolean }>(client, "disconnect_bot", {
+        id: botId,
+      });
+      expect(disconnected).toMatchObject({ disconnected: true });
       for (let attempt = 0; attempt < 40 && mock.activity.disconnects === 0; attempt += 1) {
         await delay(50);
       }
       expect(mock.activity.connections).toBe(1);
+    } finally {
+      await client.close();
+      await service.dispose();
+      mock.close();
+    }
+  }, 30_000);
+
+  test("walks with A* pathfinding, follows a player, stops, and rejects unknown follow targets", async () => {
+    const root = makeTempDir("mcp-real-walk");
+    cleanups.push(root);
+    const mock = await startRealBotServer("1.20.4", { withPlayer: true });
+    const service = new AppService({
+      dataDir: `${root}/data`,
+      downloadsDir: `${root}/downloads`,
+      emit: () => undefined,
+      configWatchIntervalMs: 0,
+    });
+    const port = await getFreePort();
+    const token = generateMcpAuthToken();
+    const enabled = await service.updatePreferences({
+      ...service.getPreferences(),
+      mcp: { enabled: true, port, authToken: token },
+    });
+    expect(enabled.ok).toBe(true);
+    if (!enabled.ok) return;
+    const url = enabled.data.mcpStatus.url!;
+    const client = new Client({ name: "cheese-mcp-walk-test", version: "1.0.0" });
+    const transport = new StreamableHTTPClientTransport(new URL(url), {
+      authProvider: { token: async () => token },
+    });
+    await client.connect(transport);
+    try {
+      const launched = await callTool<{ bot: { id: string; state: string } }>(
+        client,
+        "launch_bot",
+        {
+          host: "127.0.0.1",
+          port: mock.port,
+          username: "WalkerBot",
+          version: "1.20.4",
+          spawn_timeout_ms: 15000,
+        },
+      );
+      expect(launched.bot.state).toBe("ready");
+      const botId = launched.bot.id;
+      await delay(350);
+
+      const initial = await callTool<{
+        bot: { position: { x: number; y: number; z: number } };
+        navigation: { status: string };
+        controls: string[];
+      }>(client, "get_bot_state", { id: botId });
+      expect(initial.navigation.status).toBe("idle");
+      expect(initial.controls).toEqual([]);
+
+      const targetX = Math.round(initial.bot.position.x) - 3;
+      const targetY = Math.floor(initial.bot.position.y);
+      const targetZ = Math.round(initial.bot.position.z);
+      const walked = await callTool<{
+        arrived: boolean;
+        timedOut: boolean;
+        stopped: boolean;
+        navigation: {
+          status: string;
+          goal: { kind: string; x: number; y: number; z: number; range: number };
+          pathStatus: string | null;
+          pathLength: number | null;
+        };
+        position: { x: number; y: number; z: number };
+      }>(client, "bot_walk_to", {
+        id: botId,
+        x: targetX,
+        y: targetY,
+        z: targetZ,
+        range: 0.5,
+        parkour: false,
+        sprint: true,
+        timeout_ms: 15000,
+      });
+      expect(walked.arrived).toBe(true);
+      expect(walked.timedOut).toBe(false);
+      expect(walked.stopped).toBe(false);
+      expect(walked.navigation.status).toBe("arrived");
+      expect(walked.navigation.goal).toMatchObject({
+        kind: "near",
+        x: targetX,
+        y: targetY,
+        z: targetZ,
+        range: 0.5,
+      });
+      expect(walked.navigation.pathStatus).toBe("success");
+      expect(
+        Math.hypot(
+          walked.position.x - initial.bot.position.x,
+          walked.position.z - initial.bot.position.z,
+        ),
+      ).toBeGreaterThan(2);
+
+      const started = await callTool<{
+        navigation: { status: string; goal: { kind: string } };
+      }>(client, "bot_walk_to", {
+        id: botId,
+        x: initial.bot.position.x,
+        y: targetY,
+        z: initial.bot.position.z,
+        range: 1,
+        wait: false,
+        timeout_ms: 5000,
+      });
+      expect(started.navigation.status).toBe("walking");
+      expect(started.navigation.goal.kind).toBe("near");
+
+      const stopped = await callTool<{
+        stopped: boolean;
+        navigation: { status: string };
+        controls: string[];
+      }>(client, "bot_stop", { id: botId });
+      expect(stopped.stopped).toBe(true);
+      expect(stopped.navigation.status).toBe("stopped");
+      expect(stopped.controls).toEqual([]);
+      const afterStop = await callTool<{
+        navigation: { status: string };
+        controls: string[];
+      }>(client, "get_bot_state", { id: botId });
+      expect(afterStop.navigation.status).toBe("stopped");
+      expect(afterStop.controls).toEqual([]);
+
+      const followed = await callTool<{
+        target: { username: string | null; entityId: number };
+        navigation: {
+          status: string;
+          goal: { kind: string; username: string | null; range: number };
+        };
+        position: { x: number; z: number };
+      }>(client, "bot_follow", {
+        id: botId,
+        username: "Follower",
+        range: 2,
+        parkour: false,
+      });
+      expect(followed.target.username).toBe("Follower");
+      expect(followed.navigation.status).toBe("following");
+      expect(followed.navigation.goal).toMatchObject({
+        kind: "follow",
+        username: "Follower",
+        range: 2,
+      });
+      await delay(600);
+      const stoppedFollow = await callTool<{ stopped: boolean; navigation: { status: string } }>(
+        client,
+        "bot_stop",
+        { id: botId },
+      );
+      expect(stoppedFollow.stopped).toBe(true);
+      expect(stoppedFollow.navigation.status).toBe("stopped");
+
+      const badFollow = await client.callTool({
+        name: "bot_follow",
+        arguments: { id: botId, username: "NoSuchPlayer" },
+      });
+      expect(badFollow.isError).toBe(true);
+      expect(errorCode(badFollow)).toBe("player_not_found");
+
+      const restarted = await callTool<{ navigation: { status: string } }>(client, "bot_walk_to", {
+        id: botId,
+        x: initial.bot.position.x,
+        y: targetY,
+        z: initial.bot.position.z,
+        range: 1,
+        wait: false,
+        timeout_ms: 5000,
+      });
+      expect(restarted.navigation.status).toBe("walking");
+      await callTool(client, "bot_control", {
+        id: botId,
+        control: "sneak",
+        state: true,
+        duration_ms: 150,
+      });
+      const afterManualControl = await callTool<{
+        navigation: { status: string };
+        controls: string[];
+      }>(client, "get_bot_state", { id: botId });
+      expect(afterManualControl.navigation.status).toBe("stopped");
+
+      const disconnected = await callTool<{ disconnected: boolean }>(client, "disconnect_bot", {
+        id: botId,
+      });
+      expect(disconnected).toMatchObject({ disconnected: true });
     } finally {
       await client.close();
       await service.dispose();

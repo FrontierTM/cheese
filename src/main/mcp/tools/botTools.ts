@@ -22,6 +22,7 @@ import type {
   ScreenshotResult,
 } from "@/main/bots/types";
 import {
+  beginTrackedCall,
   CheeseToolError,
   IDEMPOTENT_WRITE_ANNOTATIONS,
   READ_ONLY_ANNOTATIONS,
@@ -34,9 +35,7 @@ const botIdField = z
   .string()
   .min(1)
   .optional()
-  .describe(
-    "Bot id from list_bots (for example bot-1). Omit to use the most recently launched ready bot.",
-  );
+  .describe("Bot id from list_bots (for example bot-1). Omit to use the current window bot.");
 
 const hudOptionsSchema = z
   .object({
@@ -116,9 +115,11 @@ function registerBotImageTool<Shape extends z.ZodRawShape>(
       annotations: config.annotations,
     },
     async (args) => {
+      const call = beginTrackedCall(server, "tool", name);
       try {
         const result = await handler(args as z.infer<z.ZodObject<Shape>>);
         const { image, ...metadata } = result;
+        call?.finish("ok");
         return {
           content: [
             {
@@ -133,6 +134,7 @@ function registerBotImageTool<Shape extends z.ZodRawShape>(
           ],
         };
       } catch (error) {
+        call?.finish("error", error instanceof Error ? error.message : String(error));
         return imageToolFailure(config.title, error);
       }
     },
@@ -184,6 +186,20 @@ const saveFields = {
     .describe("Absolute folder for saved images; defaults to Downloads/Cheese."),
 };
 
+const movementOptionFields = {
+  sprint: z
+    .boolean()
+    .default(true)
+    .describe("Allow sprinting on clear straight stretches (default true)."),
+  parkour: z.boolean().default(true).describe("Allow parkour jumps across gaps (default true)."),
+  allow_dig: z
+    .boolean()
+    .default(false)
+    .describe(
+      "Allow the pathfinder to break blocks in the way. This modifies the server world, so it is off by default.",
+    ),
+};
+
 export function registerBotTools(server: McpServer, backend: AppService): void {
   registerJsonTool(
     server,
@@ -191,7 +207,7 @@ export function registerBotTools(server: McpServer, backend: AppService): void {
     {
       title: "Launch a Mineflayer bot",
       description:
-        "Launch an exclusive Mineflayer bot in the Cheese main process and connect it to a Minecraft Java server. The bot's packet-derived world and HUD are available to get_bot_state, get_bot_hud, bot_screenshot, and bot_panorama. Supports offline usernames or saved Cheese accounts (offline accounts and cached Microsoft sign-ins). By default waits for spawn; if the server is slow it returns timedOut with the bot still connecting.",
+        "Launch an exclusive Mineflayer bot in the Cheese main process and connect it to a Minecraft Java server. Only one bot is allowed per Cheese window; disconnect the current bot before launching another. The bot's packet-derived world and HUD are available to get_bot_state, get_bot_hud, bot_screenshot, and bot_panorama. Supports offline usernames or saved Cheese accounts (offline accounts and cached Microsoft sign-ins). By default waits for spawn; if the server is slow it returns timedOut with the bot still connecting.",
       inputSchema: z.object({
         host: z.string().min(1).describe("Minecraft server hostname or IP address."),
         port: z.number().int().min(1).max(65535).default(25565).describe("Minecraft server port."),
@@ -274,9 +290,9 @@ export function registerBotTools(server: McpServer, backend: AppService): void {
     server,
     "list_bots",
     {
-      title: "List Mineflayer bots",
+      title: "List the Mineflayer bot",
       description:
-        "List bots launched through this Cheese MCP session with their lifecycle state, endpoint, version, position, vitals, ping, last error, auth prompt, and render warnings.",
+        "List the bot launched in this Cheese window with its lifecycle state, endpoint, version, position, vitals, ping, last error, auth prompt, and render warnings.",
       inputSchema: z.object({}),
       annotations: READ_ONLY_ANNOTATIONS,
     },
@@ -289,7 +305,7 @@ export function registerBotTools(server: McpServer, backend: AppService): void {
     {
       title: "Get bot state and HUD snapshot",
       description:
-        "Return one bot's connection info, position, nearby entities, held movement controls, packet-derived HUD data (boss bars, scoreboard, chat, action bar, title/subtitle, tab list, hotbar, inventory window/menu, effects), and renderer asset status. Everything is read from the live packet stream; no Minecraft client screenshot is involved.",
+        "Return the bot's connection info, position, navigation status, nearby entities, held movement controls, packet-derived HUD data (boss bars, scoreboard, chat, action bar, title/subtitle, tab list, hotbar, inventory window/menu, effects), and renderer asset status. Everything is read from the live packet stream; no Minecraft client screenshot is involved.",
       inputSchema: z.object({ id: botIdField }),
       annotations: READ_ONLY_ANNOTATIONS,
     },
@@ -357,9 +373,9 @@ export function registerBotTools(server: McpServer, backend: AppService): void {
     server,
     "disconnect_bot",
     {
-      title: "Disconnect a bot",
+      title: "Disconnect the bot",
       description:
-        "Disconnect one Mineflayer bot, release its renderer cache, and remove it from the active bot list. Other bots are unaffected.",
+        "Disconnect the current window's Mineflayer bot, release its renderer cache, and clear it so another bot can be launched.",
       inputSchema: z.object({
         id: botIdField,
         reason: z.string().max(200).optional().describe("Optional quit reason sent to the server."),
@@ -464,7 +480,7 @@ export function registerBotTools(server: McpServer, backend: AppService): void {
     {
       title: "Hold or release bot movement controls",
       description:
-        "Set a Mineflayer movement control (forward, back, left, right, jump, sneak, sprint) on or off. Optionally hold it for a duration and release automatically. Controls are cleared when the bot disconnects.",
+        "Set a Mineflayer movement control (forward, back, left, right, jump, sneak, sprint) on or off. Optionally hold it for a duration and release automatically. Manual controls stop any active pathfinding walk/follow first. Use bot_walk_to for obstacle-aware navigation instead of holding forward. Controls are cleared when the bot disconnects.",
       inputSchema: z.object({
         id: botIdField,
         control: z.enum(BOT_CONTROL_NAMES),
@@ -482,6 +498,125 @@ export function registerBotTools(server: McpServer, backend: AppService): void {
     ({ id, control, state, duration_ms }) => {
       try {
         return backend.getBotService().setControl(id, control, state, duration_ms);
+      } catch (error) {
+        throw toCheeseError(error);
+      }
+    },
+  );
+
+  registerJsonTool(
+    server,
+    "bot_walk_to",
+    {
+      title: "Walk the bot to coordinates",
+      description:
+        "Use A* pathfinding to walk the bot to x, y, z, routing around obstacles, climbing steps, jumping gaps, and optionally sprinting. Stops any active walk or follow first. By default waits for arrival; if timeout_ms elapses the bot stops and returns timedOut with its current position. Digging and towers are disabled unless allow_dig is true.",
+      inputSchema: z.object({
+        id: botIdField,
+        x: z.number().min(-30_000_000).max(30_000_000).describe("Target X coordinate."),
+        y: z.number().min(-4096).max(4096).describe("Target Y coordinate."),
+        z: z.number().min(-30_000_000).max(30_000_000).describe("Target Z coordinate."),
+        range: z
+          .number()
+          .min(0)
+          .max(32)
+          .default(1)
+          .describe("How close to the target counts as arrived, in blocks (default 1)."),
+        ...movementOptionFields,
+        wait: z
+          .boolean()
+          .default(true)
+          .describe(
+            "Wait for arrival (default true). Set false to return immediately while walking.",
+          ),
+        timeout_ms: z
+          .number()
+          .int()
+          .min(1000)
+          .max(120000)
+          .default(30000)
+          .describe("Maximum wait in milliseconds when wait is true (default 30000)."),
+      }),
+      annotations: WRITE_ANNOTATIONS,
+    },
+    async (args) => {
+      try {
+        return await backend.getBotService().walkTo(args.id, {
+          x: args.x,
+          y: args.y,
+          z: args.z,
+          range: args.range,
+          sprint: args.sprint,
+          parkour: args.parkour,
+          allowDig: args.allow_dig,
+          wait: args.wait,
+          timeoutMs: args.timeout_ms,
+        });
+      } catch (error) {
+        throw toCheeseError(error);
+      }
+    },
+  );
+
+  registerJsonTool(
+    server,
+    "bot_follow",
+    {
+      title: "Follow a player or entity",
+      description:
+        "Use dynamic A* pathfinding to follow a visible player (by username) or entity (by entity_id from get_bot_state). Recalculates the route as the target moves. Use bot_stop to stop following.",
+      inputSchema: z.object({
+        id: botIdField,
+        username: z
+          .string()
+          .min(1)
+          .max(32)
+          .optional()
+          .describe("Player username to follow (must be tracked and visible)."),
+        entity_id: z
+          .number()
+          .int()
+          .optional()
+          .describe("Entity id from get_bot_state near the bot to follow instead of a player."),
+        range: z
+          .number()
+          .min(0)
+          .max(16)
+          .default(2)
+          .describe("Follow distance in blocks (default 2)."),
+        ...movementOptionFields,
+      }),
+      annotations: WRITE_ANNOTATIONS,
+    },
+    (args) => {
+      try {
+        return backend.getBotService().follow(args.id, {
+          ...(args.username !== undefined ? { username: args.username } : {}),
+          ...(args.entity_id !== undefined ? { entityId: args.entity_id } : {}),
+          range: args.range,
+          sprint: args.sprint,
+          parkour: args.parkour,
+          allowDig: args.allow_dig,
+        });
+      } catch (error) {
+        throw toCheeseError(error);
+      }
+    },
+  );
+
+  registerJsonTool(
+    server,
+    "bot_stop",
+    {
+      title: "Stop bot movement",
+      description:
+        "Stop active pathfinding (walk or follow) immediately and release held movement controls. Returns the bot's navigation status and position.",
+      inputSchema: z.object({ id: botIdField }),
+      annotations: IDEMPOTENT_WRITE_ANNOTATIONS,
+    },
+    ({ id }) => {
+      try {
+        return backend.getBotService().stopNavigation(id);
       } catch (error) {
         throw toCheeseError(error);
       }

@@ -98,6 +98,17 @@ export function formatDateTime(timestamp: number): string {
   return DATE_TIME_FORMATTER.format(date);
 }
 
+/** Compact live-updating age for recent activity timestamps. */
+export function formatRelativeTime(timestamp: number, now = Date.now()): string {
+  if (!Number.isFinite(timestamp) || timestamp <= 0) return "—";
+  const elapsed = Math.max(0, now - timestamp);
+  if (elapsed < 1000) return "just now";
+  if (elapsed < 60_000) return `${Math.floor(elapsed / 1000)}s ago`;
+  if (elapsed < 3_600_000) return `${Math.floor(elapsed / 60_000)}m ago`;
+  if (elapsed < 86_400_000) return `${Math.floor(elapsed / 3_600_000)}h ago`;
+  return formatDateTime(timestamp);
+}
+
 export function formatEndpoint(host: string, port: number): string {
   const safeHost = host.trim() || "—";
   const bracketed =

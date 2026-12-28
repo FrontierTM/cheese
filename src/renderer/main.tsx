@@ -27,6 +27,8 @@ initRpc({
   scriptsChanged: (payload) => useAppStore.getState().handleScriptsChanged(payload),
   scriptLogs: (payload) => useAppStore.getState().handleScriptLogs(payload),
   interceptChanged: (payload) => useAppStore.getState().handleInterceptChanged(payload),
+  mcpUsageChanged: (payload) => useAppStore.getState().handleMcpUsageChanged(payload),
+  botsChanged: (payload) => useAppStore.getState().handleBotsChanged(payload),
 });
 
 const container = document.getElementById("root");

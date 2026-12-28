@@ -1,10 +1,12 @@
 import type { CodecCatalogEntry, PayloadCodecDefinition } from "@shared/codecs";
+import type { BotServiceSnapshot } from "@shared/contracts/bots";
 import type {
   InterceptPausedPacket,
   InterceptRule,
   InterceptRuleInput,
   InterceptSnapshot,
 } from "@shared/intercept";
+import type { McpUsageSnapshot } from "@shared/mcp/usage";
 import type {
   ScriptDefinition,
   ScriptLogEntry,
@@ -414,6 +416,8 @@ export type BunMessages = {
   scriptsChanged: { snapshot: ScriptsSnapshot };
   scriptLogs: { entries: ScriptLogEntry[] };
   interceptChanged: { snapshot: InterceptSnapshot };
+  mcpUsageChanged: { usage: McpUsageSnapshot };
+  botsChanged: { snapshot: BotServiceSnapshot };
 };
 
 export type WebviewMessages = Record<string, never>;

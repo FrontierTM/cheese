@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { EventEmitter } from "node:events";
 import { BotSession } from "@/main/bots/BotSession";
 import { collectNearbyEntities, serializeWindow } from "@/main/bots/botState";
 import { HudPainter, textCharsForWidth, wrapMotdLines } from "@/main/bots/hud/HudPainter";
@@ -261,6 +262,16 @@ describe("packet-derived HUD rendering", () => {
     expect(new ItemIconResolver().resolve("diamond_sword")).not.toBeNull();
   });
 
+  test("parses hex MOTD colors and hides unknown scoreboard formatting codes", () => {
+    const parsed = parseMotd("\u00a7#ff55ffEU \u00a7lPractice\u00a7v\u00a7?");
+    expect(parsed.map((entry) => entry.char).join("")).toBe("EU Practice");
+    expect(parsed[0]?.style.color).toBe("#FF55FF");
+    expect(parsed.find((entry) => entry.char === "P")?.style).toMatchObject({
+      color: "#FF55FF",
+      bold: true,
+    });
+  });
+
   test("serializes nearby entities and windows for HUD and state tools", () => {
     const fixture = createFakeMineflayerBot({ withExtraEntities: true });
     const nearby = collectNearbyEntities(fixture.bot);
@@ -276,5 +287,46 @@ describe("packet-derived HUD rendering", () => {
       hotbarStart: 54,
     });
     expect(menu?.slots[0]).toMatchObject({ name: "diamond", count: 3 });
+  });
+
+  test("answers login cookie requests and replays stored cookies", () => {
+    const fixture = createFakeMineflayerBot();
+    const writes: Array<{ name: string; data: Record<string, unknown> }> = [];
+    const client = Object.assign(new EventEmitter(), {
+      write: (name: string, data: Record<string, unknown>) => writes.push({ name, data }),
+    });
+    (fixture.bot as unknown as { _client: typeof client })._client = client;
+    const session = new BotSession({
+      id: "bot-1",
+      label: "Cookie bot",
+      host: "127.0.0.1",
+      port: 25565,
+      username: "ProbeBot",
+      auth: "offline",
+      requestedVersion: "1.21.4",
+      viewDistance: 4,
+      bot: fixture.bot,
+      now: () => FIXED_TIME,
+    });
+
+    client.emit("cookie_request", { cookie: "xelib:transfer_cookie" });
+    expect(writes).toEqual([
+      {
+        name: "cookie_response",
+        data: { key: "xelib:transfer_cookie", value: null },
+      },
+    ]);
+
+    const stored = Buffer.from("transfer-value");
+    client.emit("store_cookie", { key: "xelib:transfer_cookie", value: stored });
+    client.emit("cookie_request", { cookie: "xelib:transfer_cookie" });
+    expect(writes[1]).toEqual({
+      name: "cookie_response",
+      data: { key: "xelib:transfer_cookie", value: stored },
+    });
+
+    session.dispose();
+    client.emit("cookie_request", { cookie: "xelib:transfer_cookie" });
+    expect(writes).toHaveLength(2);
   });
 });

@@ -54,6 +54,11 @@ export function parseMotd(input: string, baseColor = DEFAULT_TEXT_COLOR): Styled
     const char = text[index]!;
     if (char === "\u00a7" && index + 1 < text.length) {
       const code = text[index + 1]!.toLowerCase();
+      if (code === "#" && /^[0-9a-fA-F]{6}$/.test(text.slice(index + 2, index + 8))) {
+        style = defaultStyle(`#${text.slice(index + 2, index + 8).toUpperCase()}`);
+        index += 7;
+        continue;
+      }
       const color = MINECRAFT_COLORS[code];
       if (color) {
         style = defaultStyle(color);
@@ -76,6 +81,10 @@ export function parseMotd(input: string, baseColor = DEFAULT_TEXT_COLOR): Styled
         index += 1;
         continue;
       }
+      // Unknown formatting codes are zero-width in the client; servers use them
+      // as invisible suffixes to make scoreboard lines unique.
+      index += 1;
+      continue;
     }
     if (char === "\n") {
       chars.push({ char: "\n", style });

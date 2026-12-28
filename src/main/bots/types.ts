@@ -1,16 +1,15 @@
 import type { EventEmitter } from "node:events";
+import type { BotAuthMode, BotInfo, Point3 } from "@shared/contracts/bots";
 
-export type BotLifecycleState = "connecting" | "spawning" | "ready" | "disconnected" | "error";
-
-export type BotAuthMode = "offline" | "microsoft";
+export type {
+  BotAuthMode,
+  BotInfo,
+  BotLifecycleState,
+  BotServiceSnapshot,
+  Point3,
+} from "@shared/contracts/bots";
 
 export type BotControlName = "forward" | "back" | "left" | "right" | "jump" | "sneak" | "sprint";
-
-export interface Point3 {
-  x: number;
-  y: number;
-  z: number;
-}
 
 /**
  * The subset of a Mineflayer bot that Cheese touches. Keeping this structural
@@ -182,36 +181,77 @@ export interface NearbyEntity {
   position: Point3;
 }
 
-export interface BotInfo {
-  id: string;
-  label: string | null;
-  username: string;
-  host: string;
-  port: number;
-  requestedVersion: string;
-  version: string | null;
-  auth: BotAuthMode;
-  state: BotLifecycleState;
-  connected: boolean;
-  spawned: boolean;
-  kicked: boolean;
+export type BotNavigationStatus =
+  "idle" | "walking" | "following" | "arrived" | "stopped" | "error";
+
+export type BotNavigationPathStatus = "success" | "partial" | "noPath" | "timeout";
+
+export type BotNavigationGoal =
+  | {
+      kind: "near";
+      x: number;
+      y: number;
+      z: number;
+      range: number;
+    }
+  | {
+      kind: "follow";
+      username: string | null;
+      entityId: number;
+      range: number;
+    };
+
+export interface BotNavigationSnapshot {
+  status: BotNavigationStatus;
+  goal: BotNavigationGoal | null;
+  startedAt: number | null;
+  updatedAt: number | null;
+  pathStatus: BotNavigationPathStatus | null;
+  pathLength: number | null;
+  /** Direct distance in blocks from the bot to the goal target, when known. */
+  distance: number | null;
   error: string | null;
-  authPrompt: {
-    userCode: string;
-    verificationUri: string;
-    expiresInSeconds: number;
-  } | null;
-  createdAt: number;
-  connectedAt: number | null;
-  spawnedAt: number | null;
-  endedAt: number | null;
-  lastActivityAt: number;
-  position: Point3 | null;
-  dimension: string | null;
-  health: number | null;
-  food: number | null;
-  ping: number | null;
-  warnings: string[];
+}
+
+export interface BotWalkInput {
+  x: number;
+  y: number;
+  z: number;
+  range: number;
+  sprint: boolean;
+  parkour: boolean;
+  allowDig: boolean;
+  wait: boolean;
+  timeoutMs: number;
+}
+
+export interface BotWalkResult {
+  arrived: boolean;
+  timedOut: boolean;
+  stopped: boolean;
+  navigation: BotNavigationSnapshot;
+}
+
+export interface BotFollowInput {
+  username?: string;
+  entityId?: number;
+  range: number;
+  sprint: boolean;
+  parkour: boolean;
+  allowDig: boolean;
+}
+
+export interface BotFollowResult {
+  target: {
+    username: string | null;
+    entityId: number;
+  };
+  navigation: BotNavigationSnapshot;
+}
+
+export interface BotStopResult {
+  stopped: boolean;
+  navigation: BotNavigationSnapshot;
 }
 
 export interface BotSnapshot {
@@ -219,6 +259,7 @@ export interface BotSnapshot {
   hud: BotHudState;
   nearbyEntities: NearbyEntity[];
   controls: BotControlName[];
+  navigation: BotNavigationSnapshot;
   render: BotRenderSummary;
 }
 
@@ -229,13 +270,6 @@ export interface BotRenderSummary {
   assetsSource: string;
   entitiesIncluded: boolean;
   warnings: string[];
-}
-
-export interface BotServiceSnapshot {
-  total: number;
-  active: number;
-  ready: number;
-  bots: BotInfo[];
 }
 
 export interface LaunchBotInput {

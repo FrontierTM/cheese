@@ -1,4 +1,5 @@
 import type { CodecCatalogEntry, CodecFieldSpec } from "@shared/codecs";
+import type { BotServiceSnapshot } from "@shared/contracts/bots";
 import type {
   ActionResult,
   AppError,
@@ -28,6 +29,7 @@ import {
   readInterceptJson,
   readInterceptRuleInput,
 } from "@shared/intercept";
+import type { McpUsageSnapshot } from "@shared/mcp/usage";
 import {
   emptyScriptsSnapshot,
   SCRIPT_EXAMPLE,
@@ -406,6 +408,182 @@ const MCP_STATUS = {
   startedAt: now - 30_000,
 };
 
+const EMPTY_MCP_USAGE: McpUsageSnapshot = {
+  requests: 0,
+  activeRequests: 0,
+  failedRequests: 0,
+  rejectedRequests: 0,
+  lastRequestAt: null,
+  calls: 0,
+  activeCalls: 0,
+  failedCalls: 0,
+  lastCallAt: null,
+  byName: {},
+  recent: [],
+};
+
+const MCP_USAGE: McpUsageSnapshot = {
+  requests: 64,
+  activeRequests: 1,
+  failedRequests: 1,
+  rejectedRequests: 2,
+  lastRequestAt: now - 400,
+  calls: 39,
+  activeCalls: 1,
+  failedCalls: 1,
+  lastCallAt: now - 400,
+  byName: {
+    "tool:get_overview": { calls: 8, errors: 0, lastCalledAt: now - 6000, lastDurationMs: 4 },
+    "tool:get_bot_state": { calls: 7, errors: 0, lastCalledAt: now - 400, lastDurationMs: null },
+    "tool:search_packets": { calls: 6, errors: 0, lastCalledAt: now - 9000, lastDurationMs: 12 },
+    "tool:bot_screenshot": { calls: 4, errors: 0, lastCalledAt: now - 2300, lastDurationMs: 700 },
+    "tool:launch_bot": { calls: 2, errors: 0, lastCalledAt: now - 42_000, lastDurationMs: 820 },
+    "resource:overview": { calls: 3, errors: 1, lastCalledAt: now - 11_000, lastDurationMs: 35 },
+  },
+  recent: [
+    {
+      id: 39,
+      kind: "tool",
+      name: "get_bot_state",
+      status: "running",
+      startedAt: now - 400,
+      completedAt: null,
+      durationMs: null,
+      error: null,
+    },
+    {
+      id: 38,
+      kind: "tool",
+      name: "bot_screenshot",
+      status: "ok",
+      startedAt: now - 3000,
+      completedAt: now - 2300,
+      durationMs: 700,
+      error: null,
+    },
+    {
+      id: 37,
+      kind: "tool",
+      name: "bot_chat",
+      status: "ok",
+      startedAt: now - 5200,
+      completedAt: now - 5200,
+      durationMs: 3,
+      error: null,
+    },
+    {
+      id: 36,
+      kind: "tool",
+      name: "search_packets",
+      status: "error",
+      startedAt: now - 9000,
+      completedAt: now - 8980,
+      durationMs: 20,
+      error: "Enter a valid search query before running it.",
+    },
+    {
+      id: 35,
+      kind: "resource",
+      name: "overview",
+      status: "ok",
+      startedAt: now - 11_000,
+      completedAt: now - 10_965,
+      durationMs: 35,
+      error: null,
+    },
+  ],
+};
+
+const EMPTY_BOTS_SNAPSHOT: BotServiceSnapshot = {
+  total: 0,
+  active: 0,
+  ready: 0,
+  bots: [],
+  recentActivity: [],
+};
+
+const BOTS_SNAPSHOT: BotServiceSnapshot = {
+  total: 1,
+  active: 1,
+  ready: 1,
+  bots: [
+    {
+      id: "bot-1",
+      label: "Probe",
+      username: "CheeseMcpBot",
+      host: "play.example.com",
+      port: 25565,
+      requestedVersion: "1.21.4",
+      version: "1.21.4",
+      auth: "offline",
+      state: "ready",
+      connected: true,
+      spawned: true,
+      kicked: false,
+      error: null,
+      authPrompt: null,
+      createdAt: now - 42_000,
+      connectedAt: now - 41_000,
+      spawnedAt: now - 39_500,
+      endedAt: null,
+      lastActivityAt: now - 2300,
+      position: { x: 128.4, y: 72, z: -64.2 },
+      dimension: "overworld",
+      health: 17,
+      food: 14,
+      ping: 42,
+      warnings: [],
+    },
+  ],
+  recentActivity: [
+    {
+      id: 5,
+      botId: "bot-1",
+      username: "CheeseMcpBot",
+      kind: "render",
+      message: "Rendered screenshot 640×360 PNG",
+      timestamp: now - 2300,
+      status: "ok",
+    },
+    {
+      id: 4,
+      botId: "bot-1",
+      username: "CheeseMcpBot",
+      kind: "action",
+      message: "Aimed camera to yaw 135°, pitch 12.5°",
+      timestamp: now - 4200,
+      status: "ok",
+    },
+    {
+      id: 3,
+      botId: "bot-1",
+      username: "CheeseMcpBot",
+      kind: "action",
+      message: "Chat: chunk borders fixed",
+      timestamp: now - 5200,
+      status: "ok",
+    },
+    {
+      id: 2,
+      botId: "bot-1",
+      username: "CheeseMcpBot",
+      kind: "state",
+      message: "Spawned on play.example.com:25565 (Java 1.21.4)",
+      timestamp: now - 39_500,
+      status: "ok",
+    },
+    {
+      id: 1,
+      botId: "bot-1",
+      username: "CheeseMcpBot",
+      kind: "launch",
+      message: "Launched on play.example.com:25565 as CheeseMcpBot (Java 1.21.4)",
+      timestamp: now - 42_000,
+      status: "ok",
+    },
+  ],
+};
+
 let scriptSequence = 1;
 
 function createPreviewScripts(): ScriptsSnapshot {
@@ -691,6 +869,8 @@ function buildBootstrap(): Bootstrap {
     preferences: PREVIEW_PREFERENCES,
     logStatus: LOG_STATUS,
     mcpStatus: MCP_STATUS,
+    mcpUsage: state === "empty" ? EMPTY_MCP_USAGE : MCP_USAGE,
+    bots: state === "empty" ? EMPTY_BOTS_SNAPSHOT : BOTS_SNAPSHOT,
     proxy: listening
       ? {
           status: "listening",

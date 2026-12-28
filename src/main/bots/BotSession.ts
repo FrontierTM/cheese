@@ -1,5 +1,6 @@
 import { EventEmitter } from "node:events";
 import { Vec3 } from "vec3";
+import { BotNavigator } from "./BotNavigator";
 import {
   chatText,
   collectHudState,
@@ -21,10 +22,16 @@ import type {
   BotAuthMode,
   BotChatMessage,
   BotControlName,
+  BotFollowInput,
+  BotFollowResult,
   BotHudState,
   BotInfo,
   BotLookInput,
+  BotNavigationSnapshot,
+  BotStopResult,
   BotTitleState,
+  BotWalkInput,
+  BotWalkResult,
   MineflayerBot,
 } from "./types";
 
@@ -67,9 +74,11 @@ export class BotSession extends EventEmitter {
   private readonly info: BotInfo;
   private readonly botListeners: Array<[string, (...args: any[]) => void]> = [];
   private readonly rawClientListeners: Array<[string, (...args: any[]) => void]> = [];
+  private readonly cookies = new Map<string, Buffer>();
   private readonly chatHistory: BotChatMessage[] = [];
   private readonly controls = new Set<BotControlName>();
   private readonly controlTimers = new Map<BotControlName, ReturnType<typeof setTimeout>>();
+  private readonly navigator: BotNavigator;
   private actionBar: BotActionBarState | null = null;
   private titleState: BotTitleState | null = null;
   private titleTimes = { fadeInTicks: 10, stayTicks: 70, fadeOutTicks: 20 };
@@ -111,6 +120,9 @@ export class BotSession extends EventEmitter {
       ping: null,
       warnings: [],
     };
+    this.navigator = new BotNavigator(this.bot, this.now, (snapshot) =>
+      this.emit("navigation", snapshot),
+    );
     this.attachListeners();
     this.attachRawPacketCapture();
   }
@@ -142,6 +154,41 @@ export class BotSession extends EventEmitter {
     };
     on.call(client, "packet", handler);
     this.rawClientListeners.push(["packet", handler]);
+
+    /**
+     * Servers using cookie-based transfer (for example XeBungee) send a
+     * login cookie_request and stall the handshake until the client answers.
+     * Mineflayer/minecraft-protocol never answers it, so do it here with an
+     * empty value or the most recent value stored by the server.
+     */
+    const onCookieRequest = (packet: Record<string, any> | undefined) => {
+      const cookie = packet?.cookie;
+      if (typeof cookie !== "string" || typeof client.write !== "function") return;
+      try {
+        client.write("cookie_response", {
+          key: cookie,
+          value: this.cookies.get(cookie) ?? null,
+        });
+      } catch {
+        // Best-effort: the connection may already be closing.
+      }
+    };
+    const onStoreCookie = (packet: Record<string, any> | undefined) => {
+      const key = packet?.key;
+      const value = packet?.value;
+      if (typeof key !== "string" || value === undefined || value === null) return;
+      try {
+        this.cookies.set(key, Buffer.from(value));
+      } catch {
+        // Ignore malformed cookie payloads from the server.
+      }
+    };
+    on.call(client, "cookie_request", onCookieRequest);
+    on.call(client, "store_cookie", onStoreCookie);
+    this.rawClientListeners.push(
+      ["cookie_request", onCookieRequest],
+      ["store_cookie", onStoreCookie],
+    );
   }
 
   private applyObjectData(entityId: number, objectData: number): void {
@@ -351,6 +398,7 @@ export class BotSession extends EventEmitter {
     }
     this.info.state = !this.manualDisconnect && this.info.error ? "error" : "disconnected";
     this.touch(now);
+    this.navigator.handleBotEnded();
     this.emit("state");
     this.emit("closed");
   }
@@ -416,6 +464,33 @@ export class BotSession extends EventEmitter {
 
   getControls(): BotControlName[] {
     return [...this.controls].sort();
+  }
+
+  getNavigationState(): BotNavigationSnapshot {
+    return this.navigator.getSnapshot();
+  }
+
+  async walkTo(input: BotWalkInput): Promise<BotWalkResult> {
+    this.requireReady("walk");
+    this.clearControlState(true);
+    const result = await this.navigator.walkTo(input);
+    this.touch();
+    return result;
+  }
+
+  follow(input: BotFollowInput): BotFollowResult {
+    this.requireReady("follow a target");
+    this.clearControlState(true);
+    const result = this.navigator.follow(input);
+    this.touch();
+    return result;
+  }
+
+  stopNavigation(): BotStopResult {
+    this.clearControlState(true);
+    const result = this.navigator.stop();
+    this.touch();
+    return result;
   }
 
   private requireReady(action: string): void {
@@ -534,6 +609,10 @@ export class BotSession extends EventEmitter {
         `Control “${controlInput}” is not one of ${BOT_CONTROL_NAMES.join(", ")}.`,
       );
     }
+    const navigation = this.navigator.getSnapshot();
+    if (navigation.status === "walking" || navigation.status === "following") {
+      this.navigator.stop();
+    }
     const control = controlInput;
     if (state && typeof this.bot.setControlState !== "function") {
       throw new BotError(
@@ -616,6 +695,7 @@ export class BotSession extends EventEmitter {
 
   requestDisconnect(reason = "Disconnected from Cheese MCP"): void {
     this.manualDisconnect = true;
+    this.navigator.stop();
     this.clearControlState(true);
     try {
       if (typeof this.bot.quit === "function") this.bot.quit(reason);
@@ -640,6 +720,7 @@ export class BotSession extends EventEmitter {
 
   dispose(): void {
     this.manualDisconnect = true;
+    this.navigator.dispose();
     this.clearControlState(true);
     this.detachListeners();
     try {

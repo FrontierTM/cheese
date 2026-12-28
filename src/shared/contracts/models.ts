@@ -501,6 +501,8 @@ export interface Bootstrap {
   preferences: AppPreferences;
   logStatus: LogStatus;
   mcpStatus: McpStatus;
+  mcpUsage: import("@shared/mcp/usage").McpUsageSnapshot;
+  bots: import("@shared/contracts/bots").BotServiceSnapshot;
   proxy: ProxyState;
   packets: PacketSummary[];
   captureGeneration: number;

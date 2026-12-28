@@ -1,25 +1,28 @@
 import { join } from "node:path";
+import {
+  BOT_ACTIVITY_LIMIT,
+  type BotActivityEntry,
+  type BotActivityKind,
+  type BotActivityStatus,
+} from "@shared/contracts/bots";
 import type { Account } from "@shared/contracts/models";
 import { isValidUsername } from "@shared/validation/validation";
 import { BotRenderer, type RenderSessionData } from "./BotRenderer";
 import { BotSession } from "./BotSession";
 import { collectNearbyEntities, describeBotLifecycle, serializeWindow } from "./botState";
-import {
-  BOT_DEFAULT_VIEW_DISTANCE,
-  MINECRAFT_BOT_DEFAULT_VERSION,
-  MINECRAFT_BOT_MAX_ACTIVE,
-  MINECRAFT_BOT_MAX_SESSIONS,
-} from "./constants";
+import { BOT_DEFAULT_VIEW_DISTANCE, MINECRAFT_BOT_DEFAULT_VERSION } from "./constants";
 import { BotError } from "./errors";
 import type {
   BotAuthMode,
   BotControlName,
   BotFactory,
+  BotFollowInput,
   BotInfo,
   BotLifecycleState,
   BotLookInput,
   BotServiceSnapshot,
   BotSnapshot,
+  BotWalkInput,
   BotWindowSnapshot,
   InstallAssetsResult,
   LaunchBotInput,
@@ -54,6 +57,8 @@ export interface BotServiceOptions {
   getPreferredVersion: () => string | undefined;
   botFactory?: BotFactory;
   bedrockSamplesPath?: string | null;
+  /** Fired whenever a bot changes state, acts, renders, or disconnects. */
+  onChanged?: (snapshot: BotServiceSnapshot) => void;
 }
 
 export interface LaunchBotResult {
@@ -64,6 +69,15 @@ export interface LaunchBotResult {
 
 function isActiveState(state: BotLifecycleState): boolean {
   return state === "connecting" || state === "spawning" || state === "ready";
+}
+
+function previewMessage(text: string, limit = 78): string {
+  const normalized = text.replace(/\s+/g, " ").trim();
+  return normalized.length > limit ? `${normalized.slice(0, limit - 3)}...` : normalized;
+}
+
+function formatCoordinate(value: number): string {
+  return String(Math.round(value * 100) / 100);
 }
 
 function describeLaunchFailure(info: BotInfo): BotError {
@@ -83,9 +97,13 @@ function describeLaunchFailure(info: BotInfo): BotError {
 }
 
 export class BotService {
-  private readonly sessions = new Map<string, BotSession>();
+  private session: BotSession | null = null;
+  private lastBotState: BotLifecycleState | null = null;
   private readonly renderer: BotRenderer;
   private readonly now: () => number;
+  private readonly recentActivity: BotActivityEntry[] = [];
+  private activitySequence = 1;
+  private heartbeat: ReturnType<typeof setInterval> | null = null;
   private nextId = 1;
   private disposed = false;
 
@@ -109,6 +127,145 @@ export class BotService {
     }
   }
 
+  private recordActivity(input: {
+    botId: string;
+    username: string;
+    kind: BotActivityKind;
+    message: string;
+    status?: BotActivityStatus;
+  }): void {
+    this.recentActivity.unshift({
+      id: this.activitySequence++,
+      botId: input.botId,
+      username: input.username,
+      kind: input.kind,
+      message: input.message.slice(0, 300),
+      timestamp: this.now(),
+      status: input.status ?? "ok",
+    });
+    if (this.recentActivity.length > BOT_ACTIVITY_LIMIT) {
+      this.recentActivity.length = BOT_ACTIVITY_LIMIT;
+    }
+  }
+
+  private notifyChanged(): void {
+    if (this.disposed) return;
+    this.options.onChanged?.(this.snapshot());
+  }
+
+  private hasActiveSession(): boolean {
+    return this.session !== null && isActiveState(this.session.getInfo().state);
+  }
+
+  private ensureHeartbeat(): void {
+    if (!this.options.onChanged || this.heartbeat) return;
+    if (!this.hasActiveSession()) return;
+    this.heartbeat = setInterval(() => {
+      if (this.disposed || !this.hasActiveSession()) {
+        this.stopHeartbeat();
+        return;
+      }
+      // Keep live position, vitals, and ping fresh even without packet events.
+      this.notifyChanged();
+    }, 1000);
+    this.heartbeat.unref?.();
+  }
+
+  private stopHeartbeat(): void {
+    if (!this.heartbeat) return;
+    clearInterval(this.heartbeat);
+    this.heartbeat = null;
+  }
+
+  private handleSessionState(session: BotSession): void {
+    if (this.session !== session) return;
+    const info = session.getInfo();
+    const previous = this.lastBotState;
+    if (previous !== info.state) {
+      this.lastBotState = info.state;
+      const base = { botId: info.id, username: info.username };
+      switch (info.state) {
+        case "spawning":
+          this.recordActivity({ ...base, kind: "state", message: "Logged in to the server" });
+          break;
+        case "ready":
+          this.recordActivity({
+            ...base,
+            kind: "state",
+            message: `Spawned on ${info.host}:${info.port} (Java ${info.version ?? info.requestedVersion})`,
+          });
+          break;
+        case "error":
+          this.recordActivity({
+            ...base,
+            kind: "error",
+            status: "error",
+            message: info.error ? `Error: ${info.error}` : "Bot entered an error state",
+          });
+          break;
+        case "disconnected":
+          this.recordActivity({
+            ...base,
+            kind: "disconnect",
+            message: `Disconnected from ${info.host}:${info.port}`,
+          });
+          break;
+        default:
+          break;
+      }
+    }
+    if (isActiveState(info.state)) this.ensureHeartbeat();
+    else if (!this.hasActiveSession()) this.stopHeartbeat();
+    this.notifyChanged();
+  }
+
+  private handleSessionNavigation(session: BotSession): void {
+    if (this.session !== session) return;
+    const navigation = session.getNavigationState();
+    const base = { botId: session.id, username: session.getInfo().username };
+    const goal = navigation.goal;
+    if (navigation.status === "walking" && goal?.kind === "near") {
+      this.recordActivity({
+        ...base,
+        kind: "action",
+        message: `Walking to ${formatCoordinate(goal.x)}, ${formatCoordinate(goal.y)}, ${formatCoordinate(goal.z)} (within ${formatCoordinate(goal.range)} blocks)`,
+      });
+    } else if (navigation.status === "following" && goal?.kind === "follow") {
+      this.recordActivity({
+        ...base,
+        kind: "action",
+        message: `Following ${goal.username ?? `entity ${goal.entityId}`} (within ${formatCoordinate(goal.range)} blocks)`,
+      });
+    } else if (navigation.status === "arrived") {
+      const destination =
+        goal?.kind === "near"
+          ? ` at ${formatCoordinate(goal.x)}, ${formatCoordinate(goal.y)}, ${formatCoordinate(goal.z)}`
+          : "";
+      this.recordActivity({
+        ...base,
+        kind: "state",
+        message: `Arrived${destination}`,
+      });
+    } else if (navigation.status === "stopped") {
+      this.recordActivity({
+        ...base,
+        kind: navigation.error ? "error" : "action",
+        status: navigation.error ? "error" : "ok",
+        message: navigation.error ? `Stopped: ${navigation.error}` : "Stopped walking",
+      });
+    } else if (navigation.status === "error") {
+      this.recordActivity({
+        ...base,
+        kind: "error",
+        status: "error",
+        message: navigation.error ?? "Navigation failed",
+      });
+    } else {
+      return;
+    }
+    this.notifyChanged();
+  }
+
   async getSupportedVersions(): Promise<string[]> {
     const mineflayer = await loadMineflayer();
     return [...mineflayer.testedVersions];
@@ -130,39 +287,36 @@ export class BotService {
 
   async installRenderAssets(): Promise<InstallAssetsResult> {
     this.ensureUsable();
-    const result = await this.renderer.installAssets();
-    for (const botId of this.sessions.keys()) this.renderer.releaseBot(botId);
-    return result;
-  }
-
-  private countActive(): number {
-    let active = 0;
-    for (const session of this.sessions.values()) {
-      if (isActiveState(session.getInfo().state)) active += 1;
-    }
-    return active;
-  }
-
-  private pruneSessions(): void {
-    if (this.sessions.size <= MINECRAFT_BOT_MAX_SESSIONS) return;
-    const terminal = [...this.sessions.values()]
-      .filter((session) => session.isTerminal())
-      .sort((left, right) => left.getInfo().createdAt - right.getInfo().createdAt);
-    while (this.sessions.size > MINECRAFT_BOT_MAX_SESSIONS && terminal.length > 0) {
-      const session = terminal.shift()!;
-      this.sessions.delete(session.id);
-      session.dispose();
+    try {
+      const result = await this.renderer.installAssets();
+      if (this.session) this.renderer.releaseBot(this.session.id);
+      this.recordActivity({
+        botId: "mcp",
+        username: "Cheese",
+        kind: "action",
+        message: result.alreadyPresent
+          ? "Bot render assets already installed"
+          : "Bot render assets installed",
+      });
+      this.notifyChanged();
+      return result;
+    } catch (error) {
+      this.recordActivity({
+        botId: "mcp",
+        username: "Cheese",
+        kind: "error",
+        status: "error",
+        message: `Install bot render assets failed: ${
+          error instanceof Error ? error.message : String(error)
+        }`,
+      });
+      this.notifyChanged();
+      throw error;
     }
   }
 
   private nextBotId(): string {
-    let id = `bot-${this.nextId}`;
-    while (this.sessions.has(id)) {
-      this.nextId += 1;
-      id = `bot-${this.nextId}`;
-    }
-    this.nextId += 1;
-    return id;
+    return `bot-${this.nextId++}`;
   }
 
   private resolveAccount(accountId: string | undefined): Account | null {
@@ -230,14 +384,17 @@ export class BotService {
     waitOptions: { waitForSpawn?: boolean; spawnTimeoutMs?: number } = {},
   ): Promise<LaunchBotResult> {
     this.ensureUsable();
-    const active = this.countActive();
-    if (active >= MINECRAFT_BOT_MAX_ACTIVE) {
-      throw new BotError(
-        "too_many_bots",
-        "Too many active bots",
-        `Cheese already has ${active} active Mineflayer bots (limit ${MINECRAFT_BOT_MAX_ACTIVE}).`,
-        "Call list_bots and disconnect one with disconnect_bot before launching another.",
-      );
+    if (this.session) {
+      const current = this.session.getInfo();
+      if (isActiveState(current.state)) {
+        throw new BotError(
+          "bot_already_running",
+          "A bot is already running",
+          `Only one Mineflayer bot is allowed per Cheese window. Bot ${current.id} (${current.username}) is ${describeBotLifecycle(current.state)}.`,
+          "Call list_bots, disconnect the current bot with disconnect_bot, then launch another.",
+          { botId: current.id, username: current.username, state: current.state },
+        );
+      }
     }
 
     const host = input.host.trim();
@@ -339,12 +496,31 @@ export class BotService {
       now: this.now,
     });
     pendingSession.current = session;
+    session.on("state", () => this.handleSessionState(session));
+    session.on("hud", () => this.notifyChanged());
+    session.on("navigation", () => this.handleSessionNavigation(session));
     if (authPrompt) session.setAuthPrompt(authPrompt);
     session.on("closed", () => {
       this.renderer.releaseBot(id);
     });
-    this.sessions.set(id, session);
-    this.pruneSessions();
+    const previousSession = this.session;
+    this.session = session;
+    this.lastBotState = "connecting";
+    if (previousSession) {
+      // Replace a retained terminal session; active sessions are rejected above.
+      this.renderer.releaseBot(previousSession.id);
+      previousSession.dispose();
+    }
+    this.recordActivity({
+      botId: id,
+      username: identity.username,
+      kind: "launch",
+      message: `Launched on ${host}:${input.port} as ${identity.username} (Java ${requestedVersion})${
+        authPrompt ? " — waiting for Microsoft sign-in" : ""
+      }`,
+    });
+    this.notifyChanged();
+    this.ensureHeartbeat();
 
     let timedOut = false;
     let warning: string | null = null;
@@ -368,14 +544,13 @@ export class BotService {
   }
 
   snapshot(): BotServiceSnapshot {
-    const bots = [...this.sessions.values()]
-      .map((session) => this.withRenderWarnings(session))
-      .sort((left, right) => left.createdAt - right.createdAt);
+    const bots = this.session ? [this.withRenderWarnings(this.session)] : [];
     return {
       total: bots.length,
       active: bots.filter((bot) => isActiveState(bot.state)).length,
       ready: bots.filter((bot) => bot.state === "ready").length,
       bots,
+      recentActivity: this.recentActivity.map((entry) => ({ ...entry })),
     };
   }
 
@@ -389,34 +564,21 @@ export class BotService {
   }
 
   private resolveSession(botId?: string): BotSession {
+    if (this.session && (!botId || this.session.id === botId)) return this.session;
     if (botId) {
-      const session = this.sessions.get(botId);
-      if (!session) {
-        throw new BotError(
-          "bot_not_found",
-          "Bot not found",
-          `No bot with id “${botId}” exists.`,
-          "Call list_bots to see launched bots, or omit id to use the most recent one.",
-        );
-      }
-      return session;
-    }
-    const sessions = [...this.sessions.values()].sort(
-      (left, right) => right.getInfo().createdAt - left.getInfo().createdAt,
-    );
-    const selected =
-      sessions.find((session) => session.getInfo().state === "ready") ??
-      sessions.find((session) => !session.isTerminal()) ??
-      sessions[0];
-    if (!selected) {
       throw new BotError(
         "bot_not_found",
-        "No bots are running",
-        "No Mineflayer bot has been launched in this Cheese session.",
-        "Call launch_bot with host, port, and username or accountId first.",
+        "Bot not found",
+        `No bot with id “${botId}” exists.`,
+        "Call list_bots to see the current bot, or omit id to use it.",
       );
     }
-    return selected;
+    throw new BotError(
+      "bot_not_found",
+      "No bot is running",
+      "No Mineflayer bot has been launched in this Cheese window.",
+      "Call launch_bot with host, port, and username or accountId first.",
+    );
   }
 
   private requireReadySession(botId?: string, action = "render"): BotSession {
@@ -447,6 +609,7 @@ export class BotService {
       hud: session.getHudState(),
       nearbyEntities: info.state === "ready" ? collectNearbyEntities(session.bot) : [],
       controls: session.getControls(),
+      navigation: session.getNavigationState(),
       render: summary,
     };
   }
@@ -456,26 +619,93 @@ export class BotService {
     return { botId: session.id, hud: session.getHudState() };
   }
 
-  disconnectBot(botId?: string, reason?: string): { bot: BotInfo; remaining: number } {
+  disconnectBot(botId?: string, reason?: string): { bot: BotInfo } {
     const session = this.resolveSession(botId);
+    const username = session.getInfo().username;
+    const previousState = session.getInfo().state;
     session.requestDisconnect(reason?.trim() || "Disconnected from Cheese MCP");
     this.renderer.releaseBot(session.id);
     const bot = session.getInfo();
     session.dispose();
-    this.sessions.delete(session.id);
-    return { bot, remaining: this.sessions.size };
+    this.session = null;
+    this.lastBotState = null;
+    this.stopHeartbeat();
+    if (previousState === "disconnected") {
+      this.recordActivity({
+        botId: bot.id,
+        username,
+        kind: "disconnect",
+        message: "Removed disconnected bot session from Cheese",
+      });
+    }
+    this.notifyChanged();
+    return { bot };
   }
 
   chat(botId: string | undefined, message: string, whisperTo?: string) {
     const session = this.resolveSession(botId);
+    const username = session.getInfo().username;
     const result = session.chat(message, whisperTo);
+    this.recordActivity({
+      botId: session.id,
+      username,
+      kind: "action",
+      message: result.whisperTo
+        ? `Whispered ${result.whisperTo}: ${previewMessage(result.message)}`
+        : `Chat: ${previewMessage(result.message)}`,
+    });
+    this.notifyChanged();
     return { botId: session.id, ...result };
   }
 
   async look(botId: string | undefined, input: BotLookInput) {
     const session = this.resolveSession(botId);
+    const username = session.getInfo().username;
     const rotation = await session.look(input);
+    const target = input.lookAt
+      ? `at ${input.lookAt.x}, ${input.lookAt.y}, ${input.lookAt.z}`
+      : `to yaw ${rotation.yawDegrees}°, pitch ${rotation.pitchDegrees}°`;
+    this.recordActivity({
+      botId: session.id,
+      username,
+      kind: "action",
+      message: `Aimed camera ${target}`,
+    });
+    this.notifyChanged();
     return { botId: session.id, rotation };
+  }
+
+  async walkTo(botId: string | undefined, input: BotWalkInput) {
+    const session = this.resolveSession(botId);
+    const result = await session.walkTo(input);
+    return {
+      botId: session.id,
+      username: session.getInfo().username,
+      position: session.getInfo().position,
+      ...result,
+    };
+  }
+
+  follow(botId: string | undefined, input: BotFollowInput) {
+    const session = this.resolveSession(botId);
+    const result = session.follow(input);
+    return {
+      botId: session.id,
+      username: session.getInfo().username,
+      position: session.getInfo().position,
+      ...result,
+    };
+  }
+
+  stopNavigation(botId?: string) {
+    const session = this.resolveSession(botId);
+    const result = session.stopNavigation();
+    return {
+      botId: session.id,
+      controls: session.getControls(),
+      position: session.getInfo().position,
+      ...result,
+    };
   }
 
   setControl(
@@ -485,7 +715,17 @@ export class BotService {
     durationMs?: number,
   ): { botId: string; controls: BotControlName[] } {
     const session = this.resolveSession(botId);
+    const username = session.getInfo().username;
     const controls = session.setControl(control, state, durationMs);
+    this.recordActivity({
+      botId: session.id,
+      username,
+      kind: "action",
+      message: state
+        ? `Held ${control}${durationMs ? ` for ${durationMs} ms` : ""}`
+        : `Released ${control}`,
+    });
+    this.notifyChanged();
     return { botId: session.id, controls };
   }
 
@@ -503,7 +743,15 @@ export class BotService {
     menu: BotWindowSnapshot | null;
   }> {
     const session = this.resolveSession(botId);
+    const username = session.getInfo().username;
     await session.clickSlot(slot, mouseButton, mode);
+    this.recordActivity({
+      botId: session.id,
+      username,
+      kind: "action",
+      message: `Clicked slot ${slot} (button ${mouseButton}, mode ${mode})`,
+    });
+    this.notifyChanged();
     return {
       botId: session.id,
       clicked: true,
@@ -516,7 +764,17 @@ export class BotService {
 
   closeWindow(botId?: string): { botId: string; closed: boolean } {
     const session = this.resolveSession(botId);
-    return { botId: session.id, closed: session.closeWindow() };
+    const closed = session.closeWindow();
+    if (closed) {
+      this.recordActivity({
+        botId: session.id,
+        username: session.getInfo().username,
+        kind: "action",
+        message: "Closed the open window",
+      });
+      this.notifyChanged();
+    }
+    return { botId: session.id, closed };
   }
 
   private renderDataFor(session: BotSession): RenderSessionData {
@@ -541,6 +799,15 @@ export class BotService {
       viewDistance: input.viewDistance ?? session.viewDistance,
     });
     session.setWarnings(result.warnings);
+    this.recordActivity({
+      botId: session.id,
+      username: data.username,
+      kind: "render",
+      message: `Rendered screenshot ${result.width}×${result.height} ${result.format.toUpperCase()}${
+        result.savedTo ? " (saved to disk)" : ""
+      }`,
+    });
+    this.notifyChanged();
     return result;
   }
 
@@ -555,17 +822,26 @@ export class BotService {
       viewDistance: input.viewDistance ?? session.viewDistance,
     });
     session.setWarnings(result.warnings);
+    this.recordActivity({
+      botId: session.id,
+      username: data.username,
+      kind: "render",
+      message: `Rendered panorama ${result.faces} faces (${result.width}×${result.height} ${result.format.toUpperCase()})`,
+    });
+    this.notifyChanged();
     return result;
   }
 
   async dispose(): Promise<void> {
     if (this.disposed) return;
     this.disposed = true;
-    for (const session of this.sessions.values()) {
-      this.renderer.releaseBot(session.id);
-      session.dispose();
+    this.stopHeartbeat();
+    if (this.session) {
+      this.renderer.releaseBot(this.session.id);
+      this.session.dispose();
+      this.session = null;
     }
-    this.sessions.clear();
+    this.lastBotState = null;
     mineflayerPromise = null;
   }
 }

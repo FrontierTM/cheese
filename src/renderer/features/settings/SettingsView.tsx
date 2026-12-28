@@ -22,7 +22,9 @@ import { STATS_CARD } from "@/renderer/features/monitor/stats/StatsUi";
 import { formatEndpoint } from "@/renderer/lib/text/format";
 import { cn } from "@/renderer/lib/ui/cn";
 import { useAppStore } from "@/renderer/store/appStore";
+import { BotActivityCard } from "./BotActivityCard";
 import { LoggingSettingsCard } from "./LoggingSettingsCard";
+import { McpLiveUsageCard } from "./McpLiveUsageCard";
 import { McpSettingsCard } from "./McpSettingsCard";
 
 const TRANSFER_OPTIONS: readonly {
@@ -86,6 +88,8 @@ export function SettingsView() {
   const preferences = useAppStore((state) => state.preferences);
   const logStatus = useAppStore((state) => state.logStatus);
   const mcpStatus = useAppStore((state) => state.mcpStatus);
+  const mcpUsage = useAppStore((state) => state.mcpUsage);
+  const bots = useAppStore((state) => state.bots);
   const settings = useAppStore((state) => state.settings);
   const accounts = useAppStore((state) => state.accounts);
   const proxy = useAppStore((state) => state.proxy);
@@ -108,12 +112,16 @@ export function SettingsView() {
       : selectedAccount.username
     : "No account selected";
 
-  const summaryLine = [
+  const mcpSummary =
     mcpStatus.status === "listening"
-      ? "MCP listening"
+      ? `MCP listening · ${mcpUsage.calls} ${mcpUsage.calls === 1 ? "call" : "calls"}${
+          bots.active > 0 ? ` · ${bots.active} bot${bots.active === 1 ? "" : "s"} active` : ""
+        }`
       : mcpStatus.status === "error"
         ? "MCP error"
-        : "MCP off",
+        : "MCP off";
+  const summaryLine = [
+    mcpSummary,
     logging.fileEnabled ? "File logging on" : "File logging off",
     `Transfers: ${transferPolicyLabel(preferences.transferRedirects)}`,
     `Chat signing: ${chatPolicyLabel(preferences.chatSigning)}`,
@@ -178,7 +186,7 @@ export function SettingsView() {
           sectionLabel="Settings overview"
           title="Settings"
           meta={summaryLine}
-          description="Preferences for the MCP server, transfers, chat signing, interface scale, and packet logging. Saved to preferences.json as you edit."
+          description="Live MCP and bot activity, preferences for the MCP server, transfers, chat signing, interface scale, and packet logging. Saved to preferences.json as you edit."
           actions={
             <>
               <span
@@ -219,6 +227,11 @@ export function SettingsView() {
             </>
           }
         />
+
+        <div className="grid items-start gap-4 xl:grid-cols-2">
+          <McpLiveUsageCard />
+          <BotActivityCard />
+        </div>
 
         <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,0.95fr)_minmax(0,1.05fr)]">
           <div className="flex min-w-0 flex-col gap-4">

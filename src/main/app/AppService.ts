@@ -18,6 +18,7 @@ import {
 } from "@shared/contracts/models";
 import type { BunMessages } from "@shared/contracts/rpc";
 import type { InterceptSnapshot } from "@shared/intercept";
+import type { McpUsageSnapshot } from "@shared/mcp/usage";
 import type {
   ScriptSendPacketRequest,
   ScriptSendPacketResult,
@@ -216,8 +217,13 @@ export class AppService {
       getPreferredVersion: () => this.appSettings.getSettings().version,
       botFactory: options.botFactory,
       bedrockSamplesPath: options.botRenderAssetsPath ?? null,
+      onChanged: (snapshot) => this.emit("botsChanged", { snapshot }),
     });
-    this.mcp = new McpService({ backend: this, now: this.now });
+    this.mcp = new McpService({
+      backend: this,
+      now: this.now,
+      onUsageChanged: (usage) => this.emit("mcpUsageChanged", { usage }),
+    });
     // Starting is synchronous when no previous listener exists; the promise
     // resolves right away and failures are reflected in mcpStatus.
     void this.mcp.applySettings(this.appSettings.getPreferences().mcp);
@@ -245,6 +251,10 @@ export class AppService {
 
   getMcpStatus(): McpStatus {
     return this.mcp.getStatus();
+  }
+
+  getMcpUsage(): McpUsageSnapshot {
+    return this.mcp.getUsage();
   }
 
   getFilterFileSnapshot(): FilterFileSnapshot {
@@ -294,6 +304,8 @@ export class AppService {
       preferences: this.getPreferences(),
       logStatus: this.getLogStatus(),
       mcpStatus: this.getMcpStatus(),
+      mcpUsage: this.getMcpUsage(),
+      bots: this.getBotsSnapshot(),
       proxy: this.getProxyState(),
       packets: this.getPackets(),
       captureGeneration: this.packetStore.currentGeneration,

@@ -1,4 +1,5 @@
 import type { CodecCatalogEntry, PayloadCodecDefinition } from "@shared/codecs";
+import type { BotServiceSnapshot } from "@shared/contracts/bots";
 import type {
   CaptureExportInput,
   CaptureExportResult,
@@ -37,6 +38,7 @@ import type {
   InterceptRuleInput,
   InterceptSnapshot,
 } from "@shared/intercept";
+import type { McpUsageSnapshot } from "@shared/mcp/usage";
 import type { ScriptDefinition, ScriptRecord, ScriptsSnapshot } from "@shared/scripts";
 import type { LogStatus } from "@shared/settings/logging";
 import type { McpStatus } from "@shared/settings/mcp";
@@ -126,6 +128,8 @@ export interface AppStoreState {
   preferences: AppPreferences;
   logStatus: LogStatus;
   mcpStatus: McpStatus;
+  mcpUsage: McpUsageSnapshot;
+  bots: BotServiceSnapshot;
   transferRequests: TransferRequest[];
   proxy: ProxyState;
   packets: PacketSummary[];
@@ -394,6 +398,8 @@ export interface AppStoreActions {
   handleScriptsChanged: (payload: BunMessages["scriptsChanged"]) => void;
   handleScriptLogs: (payload: BunMessages["scriptLogs"]) => void;
   handleInterceptChanged: (payload: BunMessages["interceptChanged"]) => void;
+  handleMcpUsageChanged: (payload: BunMessages["mcpUsageChanged"]) => void;
+  handleBotsChanged: (payload: BunMessages["botsChanged"]) => void;
 }
 
 export interface AppStore extends AppStoreState, AppStoreActions {}

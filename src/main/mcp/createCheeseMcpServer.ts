@@ -4,6 +4,7 @@ import { z } from "zod";
 import type { AppService } from "@/main/app/AppService";
 import { computeCaptureStats } from "@/renderer/lib/stats/statsCompute";
 import { buildSearchSyntaxMarkdown } from "./searchSyntax";
+import { registerBotTools } from "./tools/botTools";
 import { registerExportTools } from "./tools/exportTools";
 import { registerFilterTools } from "./tools/filterTools";
 import { registerPacketTools } from "./tools/packetTools";
@@ -11,13 +12,15 @@ import { registerScriptTools } from "./tools/scriptTools";
 import { registerWorkspaceTools } from "./tools/workspaceTools";
 
 export const MCP_SERVER_NAME = "cheese";
-export const MCP_SERVER_VERSION = "0.2.0";
+export const MCP_SERVER_VERSION = "0.3.0";
 
 export const MCP_INSTRUCTIONS = [
   "Cheese is a local Minecraft: Java Edition packet workbench. This MCP server exposes the live capture, proxy, filters, codecs, event scripts, settings, and exports.",
   "Start with get_overview, then use get_search_syntax and search_packets (or list_packets) to find packets.",
   "Inspect packets with get_packet, get_packet_json, get_packet_hex, get_packet_field_map, get_packet_wiki, and get_packet_matches.",
   "Automate live traffic with event scripts: read get_script_api_reference, then list_scripts, get_script, save_script, set_script_enabled, get_script_logs, and delete_script. Scripts have Node.js access (require, process, fs, fetch) and can drop, rewrite, or send live packets.",
+  "Launch exclusive Mineflayer bots with launch_bot (host, port, username or saved accountId, optional version), inspect them with list_bots, get_bot_state, and get_bot_hud, and drive them with bot_chat, bot_look, bot_control, bot_click_slot, bot_close_window, and disconnect_bot.",
+  "Render the bot's packet-derived game view without a Minecraft client screenshot: bot_screenshot returns PNG/JPEG MCP image content with the world plus in-game HUD (scoreboard, boss bars, chat, action bar, title/subtitle, hotbar, hearts/armor/hunger/air/XP, tab list, menus, effects). bot_panorama renders a multi-face panorama. get_bot_render_info reports engine and asset status; install_bot_render_assets fetches optional player/mob models.",
   "Analyze traffic with get_stats. Export single packets with save_packet, packet data with export_packets, captures with export_capture, and a complete backup bundle with export_everything.",
   "Read tools are safe; write/destructive tools change live app state (settings, capture, filters, proxy, accounts, scripts) and should only be used when the user asks for that change.",
 ].join(" ");
@@ -47,6 +50,7 @@ export function createCheeseMcpServer(backend: AppService): McpServer {
   registerPacketTools(server, backend);
   registerFilterTools(server, backend);
   registerScriptTools(server, backend);
+  registerBotTools(server, backend);
   registerExportTools(server, backend);
 
   server.registerResource(
@@ -69,6 +73,7 @@ export function createCheeseMcpServer(backend: AppService): McpServer {
           generation: bootstrap.captureGeneration,
         },
         settings: bootstrap.settings,
+        bots: backend.getBotsSnapshot(),
         preferences: {
           ...bootstrap.preferences,
           mcp: { ...bootstrap.preferences.mcp, authToken: "[redacted]" },
@@ -121,6 +126,29 @@ export function createCheeseMcpServer(backend: AppService): McpServer {
       mimeType: "application/json",
     },
     async (uri) => jsonResource(uri, scriptApiReference()),
+  );
+
+  server.registerResource(
+    "bots",
+    "cheese://bots",
+    {
+      title: "Cheese Mineflayer bots",
+      description:
+        "Live bots, connection state, HUD/render warnings, renderer engine status, and optional asset pack availability as JSON.",
+      mimeType: "application/json",
+    },
+    async (uri) => {
+      const renderInfo = await backend.getBotService().getRenderInfo();
+      return jsonResource(uri, {
+        ...backend.getBotsSnapshot(),
+        render: {
+          engine: renderInfo.engine.id,
+          library: renderInfo.engine.library,
+          assets: renderInfo.assets,
+          supportedBotVersions: renderInfo.supportedBotVersions,
+        },
+      });
+    },
   );
 
   server.registerResource(
@@ -219,6 +247,49 @@ export function createCheeseMcpServer(backend: AppService): McpServer {
         },
       ],
     }),
+  );
+
+  server.registerPrompt(
+    "monitor_bot",
+    {
+      title: "Monitor and render a bot",
+      description:
+        "Guide launching or checking a Mineflayer bot, inspecting its live HUD state, and returning a packet-rendered screenshot.",
+      argsSchema: z.object({
+        goal: z
+          .string()
+          .optional()
+          .describe("What to observe or do with the bot, for example check chat."),
+        botId: z
+          .string()
+          .optional()
+          .describe("Optional bot id; omit to use the most recent ready bot."),
+      }),
+    },
+    ({ goal, botId }) => {
+      const target = goal?.trim()
+        ? `Goal: ${goal.trim()}.`
+        : "Goal: inspect the bot's current view and HUD.";
+      const botArg = botId ? `{ id: "${botId}" }` : "{}";
+      return {
+        description: "Inspect a Mineflayer bot and render its packet-derived game view.",
+        messages: [
+          {
+            role: "user",
+            content: {
+              type: "text",
+              text: [
+                target,
+                "Start with list_bots. If no bot is launched, call launch_bot with the server host, port, and a username or saved accountId, then wait for state ready.",
+                `Call get_bot_state with ${botArg} to read position, vitals, nearby entities, scoreboards, boss bars, chat, action bar, title, tab list, hotbar, effects, and any open menu.`,
+                `Call bot_screenshot with ${botArg} (include_hud: true) to get the rendered PNG/JPEG image content; add showTabList for the tab list overlay and save: true to write it to disk. Use bot_panorama for a wide world view.`,
+                "Use get_bot_render_info if entities look missing; install_bot_render_assets fetches the optional bedrock-samples pack. Only act on the live server with bot_chat, bot_look, bot_control, bot_click_slot, or bot_close_window when the goal requires it.",
+              ].join("\n"),
+            },
+          },
+        ],
+      };
+    },
   );
 
   server.registerPrompt(

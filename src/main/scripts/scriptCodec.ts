@@ -1,25 +1,11 @@
+import { CHEESE_VALUE_TAG, readProtodefLong } from "@shared/protocol/values";
 import { isRecord } from "@shared/validation/guards";
 
-const TAG = "$cheese";
-
-/**
- * NMP decodes 64-bit integers as array subclasses whose valueOf() is a BigInt
- * (protodef Long). Present them to scripts as real BigInts so arithmetic and
- * comparisons behave like JavaScript numbers of arbitrary precision.
- */
-function readLongBigInt(value: unknown): bigint | null {
-  if (!Array.isArray(value)) return null;
-  try {
-    const primitive = (value as { valueOf(): unknown }).valueOf();
-    return typeof primitive === "bigint" ? primitive : null;
-  } catch {
-    return null;
-  }
-}
+const TAG = CHEESE_VALUE_TAG;
 
 function tagValue(_key: string, value: unknown): unknown {
   if (typeof value === "bigint") return { [TAG]: "bigint", v: value.toString() };
-  const longValue = readLongBigInt(value);
+  const longValue = readProtodefLong(value);
   if (longValue !== null) return { [TAG]: "bigint", v: longValue.toString() };
   if (value instanceof Uint8Array) {
     return {

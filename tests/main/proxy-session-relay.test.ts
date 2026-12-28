@@ -1,7 +1,10 @@
 import { describe, expect, test } from "bun:test";
 import type { ProtocolClient } from "@/main/protocol/catalog";
 import { ProxySessionRelay } from "@/main/proxy/controllers/proxySessionRelay";
-import type { CaptureRecordInput } from "@/main/proxy/controllers/proxySessionTypes";
+import type {
+  CaptureRecordInput,
+  PacketGateDecision,
+} from "@/main/proxy/controllers/proxySessionTypes";
 
 function fakeClient(writes: string[]): ProtocolClient {
   return {
@@ -109,6 +112,55 @@ describe("ProxySessionRelay", () => {
     });
     relay.forwardToLocal(Buffer.from("0a", "hex"), "play", "set_time", {});
     expect(writes).toEqual(["0a"]);
+  });
+
+  test("awaits an async gate and records gate rewrites with intercept provenance", async () => {
+    const writes: string[] = [];
+    const captured: CaptureRecordInput[] = [];
+    const settled: Array<(decision: PacketGateDecision) => void> = [];
+    const relay = new ProxySessionRelay({
+      version: "1.20.4",
+      capture: (record) => captured.push(record),
+      local: fakeClient(writes),
+      upstream: () => undefined,
+      gatePacket: (input) =>
+        input.name === "keep_alive"
+          ? new Promise<PacketGateDecision>((resolve) => settled.push(resolve))
+          : { action: "allow" },
+    });
+
+    relay.forwardToLocal(Buffer.from("0a", "hex"), "play", "keep_alive", { keepAliveId: 1n });
+    relay.forwardToLocal(Buffer.from("0b", "hex"), "play", "set_time", { time: 5n });
+    expect(writes).toEqual(["0b"]);
+    expect(captured).toHaveLength(1);
+
+    settled[0]?.({ action: "replace", raw: Buffer.from("ff", "hex"), data: { keepAliveId: 2n } });
+    await Promise.resolve();
+
+    expect(writes).toEqual(["0b", "ff"]);
+    expect(captured).toHaveLength(2);
+    expect(captured[1]).toMatchObject({
+      direction: "incoming",
+      name: "keep_alive",
+      data: { keepAliveId: 2n },
+      provenance: { kind: "proxy_rewritten", reason: "intercept_rewritten" },
+    });
+    expect(captured[1]?.raw).toEqual(Buffer.from("ff", "hex"));
+  });
+
+  test("allows a packet when an async gate rejects", async () => {
+    const writes: string[] = [];
+    const relay = new ProxySessionRelay({
+      version: "1.20.4",
+      capture: () => {},
+      local: fakeClient(writes),
+      upstream: () => undefined,
+      gatePacket: () => Promise.reject(new Error("gate failed")),
+    });
+    relay.forwardToLocal(Buffer.from("0c", "hex"), "play", "set_time", {});
+    expect(writes).toEqual([]);
+    await Promise.resolve();
+    expect(writes).toEqual(["0c"]);
   });
 
   test("forwards to upstream only when connected and captures outgoing packets", () => {

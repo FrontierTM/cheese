@@ -9,6 +9,11 @@ import {
   type FilterFileSnapshot,
 } from "@shared/contracts/models";
 import { sanitizeFilterFileState } from "@shared/filters/filterConfig";
+import {
+  createDefaultInterceptConfig,
+  type InterceptConfig,
+  sanitizeInterceptConfig,
+} from "@shared/intercept";
 import { readScriptRecord, type ScriptRecord } from "@shared/scripts";
 import {
   createDefaultLogSettings,
@@ -369,5 +374,33 @@ export class ScriptStore {
     const validated = scriptsFileSchema.parse({ scripts: [...scripts] });
     this.conf.set("scripts", validated.scripts);
     return [...scripts];
+  }
+}
+
+/** Intercept pause rules and enable toggle, stored in `intercept.json`. */
+export class InterceptStore {
+  private readonly conf: Conf<{ config: unknown }>;
+
+  constructor(dataDir: string) {
+    mkdirSync(dataDir, { recursive: true });
+    this.conf = new Conf<{ config: unknown }>({
+      cwd: dataDir,
+      configName: "intercept",
+      defaults: { config: createDefaultInterceptConfig() },
+    });
+  }
+
+  load(): InterceptConfig {
+    try {
+      return sanitizeInterceptConfig(this.conf.get("config"));
+    } catch {
+      return createDefaultInterceptConfig();
+    }
+  }
+
+  save(config: InterceptConfig): InterceptConfig {
+    const sanitized = sanitizeInterceptConfig(config);
+    this.conf.set("config", sanitized);
+    return sanitized;
   }
 }

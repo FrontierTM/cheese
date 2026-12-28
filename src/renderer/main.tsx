@@ -26,6 +26,7 @@ initRpc({
   titleBarOverlay: (payload) => setTitleBarOverlayState(payload),
   scriptsChanged: (payload) => useAppStore.getState().handleScriptsChanged(payload),
   scriptLogs: (payload) => useAppStore.getState().handleScriptLogs(payload),
+  interceptChanged: (payload) => useAppStore.getState().handleInterceptChanged(payload),
 });
 
 const container = document.getElementById("root");

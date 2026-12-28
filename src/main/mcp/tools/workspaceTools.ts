@@ -57,7 +57,7 @@ export function registerWorkspaceTools(server: McpServer, backend: AppService): 
     {
       title: "Get Cheese overview",
       description:
-        "Summarize the live workspace: proxy state, capture size, accounts, filters, codecs, logging, preferences, and MCP server status. Start here before searching or exporting.",
+        "Summarize the live workspace: proxy state, capture size, accounts, filters, codecs, scripts, Mineflayer bots, logging, preferences, and MCP server status. Start here before searching or exporting.",
       inputSchema: z.object({}),
       annotations: READ_ONLY_ANNOTATIONS,
     },
@@ -65,6 +65,7 @@ export function registerWorkspaceTools(server: McpServer, backend: AppService): 
       const bootstrap = backend.getBootstrap();
       const stats = computeCaptureStats(bootstrap.packets);
       const customCodecs = bootstrap.codecs.filter((codec) => codec.source === "custom");
+      const bots = backend.getBotsSnapshot();
       return {
         app: { name: "Cheese", generator: CAPTURE_GENERATOR },
         proxy: bootstrap.proxy,
@@ -104,6 +105,7 @@ export function registerWorkspaceTools(server: McpServer, backend: AppService): 
           ...bootstrap.preferences,
           mcp: { ...bootstrap.preferences.mcp, authToken: "[redacted]" },
         },
+        bots: { total: bots.total, active: bots.active, ready: bots.ready },
         mcpServer: backend.getMcpStatus(),
         wikiUrl: bootstrap.wikiUrl,
       };

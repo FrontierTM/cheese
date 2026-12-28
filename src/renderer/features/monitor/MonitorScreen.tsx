@@ -2,6 +2,8 @@ import { useCallback, useRef, useState } from "react";
 import { useMediaQuery } from "usehooks-ts";
 import { CodecsView } from "@/renderer/features/codecs/CodecsView";
 import { FiltersView } from "@/renderer/features/filters/FiltersView";
+import { InterceptView } from "@/renderer/features/intercept/InterceptView";
+import { InterceptDetailPanel } from "@/renderer/features/monitor/detail/InterceptDetailPanel";
 import { PacketDetailPanel } from "@/renderer/features/monitor/detail/PacketDetailPanel";
 import { EntitiesView } from "@/renderer/features/monitor/entities/EntitiesView";
 import { PacketList } from "@/renderer/features/monitor/packets/PacketList";
@@ -24,7 +26,8 @@ import { useMonitorRuntime } from "./useMonitorRuntime";
 /**
  * Monitor stage: the navbar toggles between the packet workbench (resizable
  * packet list beside the detail panel, default 45/55), the traffic stats
- * dashboard, the entities page, filters, codecs, and settings. Below 900px CSS
+ * dashboard, the entities page, filters, codecs, scripts, intercept settings,
+ * and settings. Below 900px CSS
  * pixels the list and detail become a single column: the list, or the detail
  * of the selected packet with a back button.
  */
@@ -32,7 +35,9 @@ export function MonitorScreen() {
   useMonitorRuntime();
   const wide = useMediaQuery("(min-width: 900px)");
   const monitorView = useAppStore((state) => state.monitorView);
-  const hasSelection = useAppStore((state) => state.selectedPacketId !== null);
+  const selectedPacketId = useAppStore((state) => state.selectedPacketId);
+  const selectedInterceptId = useAppStore((state) => state.selectedInterceptId);
+  const hasSelection = selectedPacketId !== null || selectedInterceptId !== null;
   const persistedWidth = useAppStore((state) => state.preferences.ui.monitorListWidth);
   const saveUiPreferences = useAppStore((state) => state.saveUiPreferences);
 
@@ -86,6 +91,7 @@ export function MonitorScreen() {
       {monitorView === "filters" ? <FiltersView /> : null}
       {monitorView === "codecs" ? <CodecsView /> : null}
       {monitorView === "scripts" ? <ScriptsView /> : null}
+      {monitorView === "intercept" ? <InterceptView /> : null}
       {monitorView === "settings" ? <SettingsView /> : null}
       {monitorView === "packets" ? (
         <div className="min-h-0 flex-1 p-3">
@@ -124,7 +130,11 @@ export function MonitorScreen() {
                   id="monitor-detail-panel"
                   className="flex min-h-0 min-w-0 flex-1 flex-col bg-surface"
                 >
-                  <PacketDetailPanel stacked={!wide} />
+                  {selectedInterceptId !== null ? (
+                    <InterceptDetailPanel stacked={!wide} />
+                  ) : (
+                    <PacketDetailPanel stacked={!wide} />
+                  )}
                 </div>
               ) : null}
             </div>

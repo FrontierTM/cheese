@@ -15,7 +15,7 @@ import { fail, ok } from "@/main/actionResult";
 import { readSettingsShape } from "@/main/app/settings/settingsInput";
 import type { TransferRequestBroker } from "@/main/app/transfer/transferRequests";
 import type { Logger } from "@/main/logging/logger";
-import type { PacketInterceptor } from "@/main/proxy/controllers/proxySessionTypes";
+import type { PacketGate, PacketInterceptor } from "@/main/proxy/controllers/proxySessionTypes";
 import {
   ProxyBindError,
   ProxyServer,
@@ -42,6 +42,7 @@ export interface ProxyLifecycleServiceOptions {
   capture: (record: CaptureRecordInput) => void;
   decodeCustomPayload: CustomPayloadDecoder;
   interceptPacket?: PacketInterceptor;
+  gatePacket?: PacketGate;
   onSessionStarted: (session: SessionStartInfo) => void;
   onSessionEnded: () => void;
   onProxyError: (error: AppError) => void;
@@ -216,6 +217,7 @@ export class ProxyLifecycleService {
         capture: (record) => this.options.capture(record),
         decodeCustomPayload: (input) => this.options.decodeCustomPayload(input),
         interceptPacket: this.options.interceptPacket,
+        gatePacket: this.options.gatePacket,
         joinServer,
         authorizeTransfer: (details) =>
           this.options.transferRequests.authorize(

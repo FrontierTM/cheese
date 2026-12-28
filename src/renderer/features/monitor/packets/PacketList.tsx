@@ -16,6 +16,7 @@ import { splitFilteredPackets } from "@/renderer/lib/packets/packets";
 import { cn } from "@/renderer/lib/ui/cn";
 import { useAppStore } from "@/renderer/store/appStore";
 import { FollowTailButton } from "./FollowTailButton";
+import { InterceptRow } from "./InterceptRow";
 import {
   ListEmptyAll,
   ListEmptyHidden,
@@ -23,10 +24,18 @@ import {
   ListSearching,
 } from "./PacketListStates";
 import { PacketRow } from "./PacketRow";
-import { buildHighlightMap, LIST_GRID, ROW_HEIGHT, ROW_ID_PREFIX } from "./packetListModel";
+import {
+  buildHighlightMap,
+  buildMonitorListEntries,
+  INTERCEPT_ROW_ID_PREFIX,
+  LIST_GRID,
+  ROW_HEIGHT,
+  ROW_ID_PREFIX,
+} from "./packetListModel";
 
 export function PacketList() {
   const packets = useAppStore((state) => state.packets);
+  const interceptQueue = useAppStore((state) => state.intercept.queue);
   const filters = useAppStore((state) => state.monitorFilters);
   const appliedSearchQuery = useAppStore((state) => state.appliedSearchQuery);
   const contentSearch = useAppStore((state) => state.contentSearch);
@@ -34,9 +43,11 @@ export function PacketList() {
   const filterEvaluation = useAppStore((state) => state.filterEvaluation);
   const hiddenPacketTypes = useAppStore((state) => state.hiddenPacketTypes);
   const selectedPacketId = useAppStore((state) => state.selectedPacketId);
+  const selectedInterceptId = useAppStore((state) => state.selectedInterceptId);
   const detailCache = useAppStore((state) => state.detailCache);
   const packetPreviews = useAppStore((state) => state.packetPreviews);
   const selectPacket = useAppStore((state) => state.selectPacket);
+  const selectInterceptPacket = useAppStore((state) => state.selectInterceptPacket);
   const ensurePacketPreviews = useAppStore((state) => state.ensurePacketPreviews);
   const setMonitorFilters = useAppStore((state) => state.setMonitorFilters);
   const followTail = useAppStore((state) => state.followTail);
@@ -74,13 +85,21 @@ export function PacketList() {
     [savedFilters, filterEvaluation.results],
   );
 
-  const listPackets = visible;
-  const newestVisibleId = listPackets[0]?.id ?? null;
+  // Held intercept packets stay pinned above captured traffic and ignore
+  // search/hidden filters so a paused packet can never disappear.
+  const entries = useMemo(
+    () => buildMonitorListEntries(interceptQueue, visible),
+    [interceptQueue, visible],
+  );
+  const newestEntryKey = entries[0]?.key ?? null;
 
   const scrollRef = useRef<HTMLDivElement | null>(null);
-  const getItemKey = useCallback((index: number) => listPackets[index]?.id ?? index, [listPackets]);
+  const getItemKey = useCallback(
+    (index: number) => entries[index]?.key ?? String(index),
+    [entries],
+  );
   const virtualizer = useVirtualizer({
-    count: listPackets.length,
+    count: entries.length,
     getScrollElement: () => scrollRef.current,
     estimateSize: () => ROW_HEIGHT,
     overscan: 12,
@@ -88,33 +107,55 @@ export function PacketList() {
     anchorTo: anchorModeForFollowTail(followTail),
   });
 
-  const selectedVisible =
-    selectedPacketId !== null && listPackets.some((packet) => packet.id === selectedPacketId);
+  const selectedIndex =
+    selectedInterceptId !== null
+      ? entries.findIndex(
+          (entry) => entry.kind === "intercept" && entry.item.id === selectedInterceptId,
+        )
+      : selectedPacketId !== null
+        ? entries.findIndex(
+            (entry) => entry.kind === "packet" && entry.packet.id === selectedPacketId,
+          )
+        : -1;
+  const selectedVisible = selectedIndex >= 0;
+  const selectedEntry = selectedVisible ? entries[selectedIndex] : undefined;
+  const activeDescendant =
+    selectedEntry?.kind === "intercept"
+      ? `${INTERCEPT_ROW_ID_PREFIX}${selectedEntry.item.id}`
+      : selectedEntry?.kind === "packet"
+        ? `${ROW_ID_PREFIX}${selectedEntry.packet.id}`
+        : undefined;
 
   // When the list mounts with a selection already set (Stats/Filters jumps to a
   // packet), bring that row into view once and pause following when it is not
   // the newest row. Later selections keep the existing scroll rules.
-  const initialSelectedId = useRef(selectedPacketId);
+  const initialSelection = useRef({
+    interceptId: selectedInterceptId,
+    packetId: selectedPacketId,
+  });
   const skipNextFollowScroll = useRef(false);
   // biome-ignore lint/correctness/useExhaustiveDependencies: only the selection present at mount is scrolled to
   useEffect(() => {
-    const targetId = initialSelectedId.current;
-    if (targetId === null) return;
-    const index = listPackets.findIndex((packet) => packet.id === targetId);
+    const { interceptId, packetId } = initialSelection.current;
+    const index = entries.findIndex((entry) =>
+      interceptId !== null
+        ? entry.kind === "intercept" && entry.item.id === interceptId
+        : entry.kind === "packet" && entry.packet.id === packetId,
+    );
     if (index < 0) return;
     skipNextFollowScroll.current = true;
-    if (index > 0) setFollowTail(false);
+    if (index > 0 || interceptId !== null) setFollowTail(false);
     virtualizer.scrollToIndex(index, { align: "center" });
   }, []);
 
   // Follow-tail jumps to the newest row whenever following turns on or the
-  // newest visible packet changes (new capture, filter, or deletion).
+  // newest visible entry changes (new capture, held packet, filter, or deletion).
   useEffect(() => {
     const skip = skipNextFollowScroll.current;
     skipNextFollowScroll.current = false;
-    if (!followTail || newestVisibleId === null || skip) return;
+    if (!followTail || newestEntryKey === null || skip) return;
     virtualizer.scrollToOffset(0, { behavior: "auto" });
-  }, [followTail, newestVisibleId, virtualizer]);
+  }, [followTail, newestEntryKey, virtualizer]);
 
   const handleScroll = (event: ReactUIEvent<HTMLDivElement>) => {
     if (followTail && hasScrolledAwayFromNewest(event.currentTarget.scrollTop)) {
@@ -128,26 +169,26 @@ export function PacketList() {
   }, [virtualizer]);
 
   const handleSelectIndex = (index: number) => {
-    const packet = listPackets[index];
-    if (!packet) return;
-    if (index > 0) setFollowTail(false);
-    selectPacket(packet.id);
+    const entry = entries[index];
+    if (!entry) return;
+    if (entry.kind === "intercept") {
+      setFollowTail(false);
+      selectInterceptPacket(entry.item.id);
+    } else {
+      if (index > 0) setFollowTail(false);
+      selectPacket(entry.packet.id);
+    }
     virtualizer.scrollToIndex(index, { align: "auto" });
   };
 
   const handleKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
-    if (listPackets.length === 0) return;
-    const currentIndex =
-      selectedPacketId === null
-        ? -1
-        : listPackets.findIndex((packet) => packet.id === selectedPacketId);
+    if (entries.length === 0) return;
+    const currentIndex = selectedIndex;
 
     switch (event.key) {
       case "ArrowDown": {
         event.preventDefault();
-        handleSelectIndex(
-          currentIndex < 0 ? 0 : Math.min(listPackets.length - 1, currentIndex + 1),
-        );
+        handleSelectIndex(currentIndex < 0 ? 0 : Math.min(entries.length - 1, currentIndex + 1));
         break;
       }
       case "ArrowUp": {
@@ -162,7 +203,7 @@ export function PacketList() {
       }
       case "End": {
         event.preventDefault();
-        handleSelectIndex(listPackets.length - 1);
+        handleSelectIndex(entries.length - 1);
         break;
       }
       default:
@@ -172,8 +213,11 @@ export function PacketList() {
 
   const virtualItems = virtualizer.getVirtualItems();
   const visiblePreviewKey = virtualItems
-    .map((item) => listPackets[item.index]?.id)
-    .filter((id): id is number => id !== undefined)
+    .map((item) => {
+      const entry = entries[item.index];
+      return entry?.kind === "packet" ? entry.packet.id : null;
+    })
+    .filter((id): id is number => id !== null)
     .join(",");
   useEffect(() => {
     if (!visiblePreviewKey) return;
@@ -195,17 +239,17 @@ export function PacketList() {
         <span className="sr-only">Hide packet type</span>
       </div>
 
-      {packets.length === 0 ? (
+      {packets.length === 0 && interceptQueue.length === 0 ? (
         <ListEmptyAll />
-      ) : contentPending && listPackets.length === 0 ? (
+      ) : contentPending && entries.length === 0 ? (
         <ListSearching query={appliedSearchQuery.trim()} />
-      ) : listPackets.length === 0 && hiddenMatches.length > 0 ? (
+      ) : entries.length === 0 && hiddenMatches.length > 0 ? (
         <ListEmptyHidden
           count={hiddenMatches.length}
           onShowAll={() => void clearHiddenPacketTypes()}
           onReset={() => setMonitorFilters({ direction: "all", query: "" })}
         />
-      ) : listPackets.length === 0 ? (
+      ) : entries.length === 0 ? (
         <ListEmptyNoMatches
           error={contentError?.message}
           onReset={() => setMonitorFilters({ direction: "all", query: "" })}
@@ -214,12 +258,8 @@ export function PacketList() {
         <div
           ref={scrollRef}
           role="listbox"
-          aria-label="Captured packets"
-          aria-activedescendant={
-            selectedVisible && selectedPacketId !== null
-              ? `${ROW_ID_PREFIX}${selectedPacketId}`
-              : undefined
-          }
+          aria-label="Packets"
+          aria-activedescendant={activeDescendant}
           tabIndex={0}
           onKeyDown={handleKeyDown}
           onScroll={handleScroll}
@@ -231,27 +271,40 @@ export function PacketList() {
             role="presentation"
           >
             {virtualItems.map((item) => {
-              const packet = listPackets[item.index];
-              if (!packet) return null;
+              const entry = entries[item.index];
+              if (!entry) return null;
               return (
                 <div
                   key={item.key}
                   className="absolute left-0 top-0 w-full"
                   style={{ height: ROW_HEIGHT, transform: `translateY(${item.start}px)` }}
                 >
-                  <PacketRow
-                    packet={packet}
-                    preview={packetPreviews[packet.id]}
-                    selected={packet.id === selectedPacketId}
-                    highlight={highlightMap.get(packet.id)}
-                    contentResult={contentResults?.[packet.id]}
-                    validation={detailCache[packet.id]?.validation}
-                    onSelect={(id) => {
-                      selectPacket(id);
-                      scrollRef.current?.focus({ preventScroll: true });
-                    }}
-                    onHideType={(target) => void hidePacketType(target)}
-                  />
+                  {entry.kind === "intercept" ? (
+                    <InterceptRow
+                      item={entry.item}
+                      selected={selectedInterceptId === entry.item.id}
+                      onSelect={(id) => {
+                        selectInterceptPacket(id);
+                        scrollRef.current?.focus({ preventScroll: true });
+                      }}
+                    />
+                  ) : (
+                    <PacketRow
+                      packet={entry.packet}
+                      preview={packetPreviews[entry.packet.id]}
+                      selected={
+                        selectedInterceptId === null && entry.packet.id === selectedPacketId
+                      }
+                      highlight={highlightMap.get(entry.packet.id)}
+                      contentResult={contentResults?.[entry.packet.id]}
+                      validation={detailCache[entry.packet.id]?.validation}
+                      onSelect={(id) => {
+                        selectPacket(id);
+                        scrollRef.current?.focus({ preventScroll: true });
+                      }}
+                      onHideType={(target) => void hidePacketType(target)}
+                    />
+                  )}
                 </div>
               );
             })}

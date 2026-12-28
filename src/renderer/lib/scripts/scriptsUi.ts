@@ -8,6 +8,7 @@ import {
   type ScriptRuntimeStatus,
   type ScriptsSnapshot,
 } from "@shared/scripts";
+import { suggestNumberedName } from "@/renderer/lib/text/names";
 
 export interface ScriptDraft {
   /** null while composing a brand-new script. */
@@ -66,13 +67,10 @@ export function scriptDraftFromRecord(record: ScriptRecord): ScriptDraft {
 
 /** Unique starter name that fits the shared name limit. */
 export function suggestScriptName(existing: readonly Pick<ScriptRecord, "name">[]): string {
-  const taken = new Set(existing.map((script) => script.name.toLowerCase()));
-  for (let index = 1; index <= 999; index += 1) {
-    const base = index === 1 ? "Untitled script" : `Untitled script ${index}`;
-    const candidate = base.slice(0, MAX_SCRIPT_NAME_LENGTH);
-    if (!taken.has(candidate.toLowerCase())) return candidate;
-  }
-  return "Untitled script";
+  return suggestNumberedName(
+    "Untitled script".slice(0, MAX_SCRIPT_NAME_LENGTH),
+    existing.map((script) => script.name),
+  );
 }
 
 export function newScriptDraft(existing: readonly Pick<ScriptRecord, "name">[]): ScriptDraft {

@@ -16,6 +16,19 @@ import type {
   VersionCatalog,
 } from "@shared/contracts/models";
 import {
+  createDefaultInterceptConfig,
+  formatInterceptJson,
+  type InterceptConfig,
+  type InterceptPausedPacket,
+  type InterceptQueueItem,
+  type InterceptRule,
+  type InterceptRuleInput,
+  type InterceptSnapshot,
+  interceptConfigMatchesPacket,
+  readInterceptJson,
+  readInterceptRuleInput,
+} from "@shared/intercept";
+import {
   emptyScriptsSnapshot,
   SCRIPT_EXAMPLE,
   type ScriptDefinition,
@@ -475,6 +488,185 @@ function cloneScriptsSnapshot(): ScriptsSnapshot {
   return structuredClone(previewScripts);
 }
 
+interface PreviewHeldPacket {
+  item: InterceptQueueItem;
+  json: string;
+  rawHex: string;
+}
+
+let previewInterceptState: { config: InterceptConfig; held: PreviewHeldPacket[] } | null = null;
+let previewRuleSequence = 1;
+
+function previewInterceptSnapshot(): InterceptSnapshot {
+  const state = ensurePreviewInterceptState();
+  const queue = structuredClone(state.held.map((entry) => entry.item));
+  return {
+    config: structuredClone(state.config),
+    queue,
+    pausedId: queue[0]?.status === "paused" ? queue[0].id : null,
+  };
+}
+
+function ensurePreviewInterceptState(): {
+  config: InterceptConfig;
+  held: PreviewHeldPacket[];
+} {
+  if (previewInterceptState) return previewInterceptState;
+  const base = createDefaultInterceptConfig();
+  if (variant() !== "intercept") {
+    previewInterceptState = { config: base, held: [] };
+    return previewInterceptState;
+  }
+
+  const config: InterceptConfig = {
+    enabled: true,
+    rules: [
+      {
+        id: "rule-chat",
+        name: "Chat and commands",
+        description: "Pause chat and command packets for editing.",
+        enabled: true,
+        direction: "both",
+        state: "play",
+        patterns: ["*chat*", "chat_command"],
+        createdAt: now - 120_000,
+        updatedAt: now - 60_000,
+      },
+      {
+        id: "rule-keepalive",
+        name: "Keep-alives",
+        description: "Example of a narrower disabled rule.",
+        enabled: false,
+        direction: "incoming",
+        state: "play",
+        patterns: ["keep_alive"],
+        createdAt: now - 90_000,
+        updatedAt: now - 90_000,
+      },
+    ],
+  };
+
+  const held: PreviewHeldPacket[] = [
+    {
+      item: {
+        id: "preview-held-1",
+        status: "paused",
+        version: "1.21.4",
+        state: "play",
+        direction: "outgoing",
+        packetId: 0x07,
+        name: "chat_command",
+        length: 46,
+        timestamp: now - 1500,
+      },
+      json: formatInterceptJson({
+        command: "msg Alex chunk borders fixed",
+        timestamp: 1870834528891n,
+        salt: 3918800291144n,
+      }),
+      rawHex: `07${"00".repeat(45)}`,
+    },
+    {
+      item: {
+        id: "preview-held-2",
+        status: "queued",
+        version: "1.21.4",
+        state: "play",
+        direction: "incoming",
+        packetId: 0x3c,
+        name: "player_chat",
+        length: 358,
+        timestamp: now - 1400,
+      },
+      json: formatInterceptJson({
+        senderName: "Alex",
+        message: "chunk borders fixed after relog",
+        timestamp: 1870834528891n,
+      }),
+      rawHex: `3c${"01".repeat(357)}`,
+    },
+    {
+      item: {
+        id: "preview-held-3",
+        status: "queued",
+        version: "1.21.4",
+        state: "play",
+        direction: "incoming",
+        packetId: 0x26,
+        name: "keep_alive",
+        length: 17,
+        timestamp: now - 1300,
+      },
+      json: formatInterceptJson({ keepAliveId: 1870834521044n }),
+      rawHex: `26${"00".repeat(16)}`,
+    },
+  ];
+
+  previewInterceptState = { config, held };
+  return previewInterceptState;
+}
+
+function previewAdvanceInterceptQueue(): void {
+  const state = ensurePreviewInterceptState();
+  for (let index = 0; index < state.held.length; index += 1) {
+    const entry = state.held[index]!;
+    entry.item.status = "queued";
+  }
+  while (state.held.length > 0) {
+    const head = state.held[0]!;
+    if (interceptConfigMatchesPacket(state.config, head.item)) {
+      head.item.status = "paused";
+      break;
+    }
+    state.held.shift();
+  }
+}
+
+function previewPausedPacket(id: string): InterceptPausedPacket | null {
+  const state = ensurePreviewInterceptState();
+  const head = state.held[0];
+  if (head?.item.status !== "paused" || head.item.id !== id) return null;
+  return { ...head.item, json: head.json, rawHex: head.rawHex };
+}
+
+function previewResolvePaused(id: string): boolean {
+  if (!previewPausedPacket(id)) return false;
+  const state = ensurePreviewInterceptState();
+  state.held.shift();
+  previewAdvanceInterceptQueue();
+  return true;
+}
+
+function previewSaveRule(
+  input: InterceptRuleInput,
+  originalId: string | null,
+): ActionResult<{ rule: InterceptRule; snapshot: InterceptSnapshot }> {
+  const state = ensurePreviewInterceptState();
+  const read = readInterceptRuleInput(input);
+  if (!read.ok) return previewFail("invalid_intercept_rule", "Invalid pause rule", read.error);
+  const timestamp = Date.now();
+  const existing = originalId
+    ? state.config.rules.find((rule) => rule.id === originalId)
+    : undefined;
+  if (originalId && !existing) {
+    return previewFail(
+      "intercept_rule_not_found",
+      "Pause rule not found",
+      "That pause rule no longer exists.",
+    );
+  }
+  const rule: InterceptRule = {
+    ...read.value,
+    id: existing?.id ?? `rule-preview-${previewRuleSequence++}`,
+    createdAt: existing?.createdAt ?? timestamp,
+    updatedAt: timestamp,
+  };
+  state.config.rules = existing
+    ? state.config.rules.map((entry) => (entry.id === rule.id ? rule : entry))
+    : [...state.config.rules, rule];
+  return ok({ rule: structuredClone(rule), snapshot: previewInterceptSnapshot() });
+}
+
 function variant(): string {
   return new URLSearchParams(window.location.search).get("state") ?? "live";
 }
@@ -537,6 +729,7 @@ function buildBootstrap(): Bootstrap {
     codecs: state === "empty" ? CODECS.filter((codec) => codec.builtin) : CODECS,
     scripts:
       state === "empty" || state === "home" ? emptyScriptsSnapshot() : cloneScriptsSnapshot(),
+    intercept: previewInterceptSnapshot(),
   };
 }
 
@@ -930,6 +1123,104 @@ function handleRequest(method: string, params: unknown): unknown {
       previewScripts.logs =
         scriptId === null ? [] : previewScripts.logs.filter((entry) => entry.scriptId !== scriptId);
       return ok({ snapshot: cloneScriptsSnapshot() });
+    }
+    case "setInterceptEnabled": {
+      if (typeof input.enabled !== "boolean") {
+        return previewFail(
+          "invalid_intercept",
+          "Invalid intercept setting",
+          "Intercept enabled state must be true or false.",
+        );
+      }
+      const state = ensurePreviewInterceptState();
+      state.config.enabled = input.enabled;
+      if (!input.enabled) state.held = [];
+      return ok({ snapshot: previewInterceptSnapshot() });
+    }
+    case "saveInterceptRule": {
+      const originalId = typeof input.originalId === "string" ? input.originalId : null;
+      return previewSaveRule(input.rule as InterceptRuleInput, originalId);
+    }
+    case "deleteInterceptRule": {
+      const state = ensurePreviewInterceptState();
+      const id = String(input.id ?? "");
+      if (!state.config.rules.some((rule) => rule.id === id)) {
+        return previewFail(
+          "intercept_rule_not_found",
+          "Pause rule not found",
+          "That pause rule no longer exists.",
+        );
+      }
+      state.config.rules = state.config.rules.filter((rule) => rule.id !== id);
+      return ok({ snapshot: previewInterceptSnapshot() });
+    }
+    case "setInterceptRuleEnabled": {
+      const state = ensurePreviewInterceptState();
+      const id = String(input.id ?? "");
+      const enabled = input.enabled === true;
+      const existing = state.config.rules.find((rule) => rule.id === id);
+      if (!existing) {
+        return previewFail(
+          "intercept_rule_not_found",
+          "Pause rule not found",
+          "That pause rule no longer exists.",
+        );
+      }
+      state.config.rules = state.config.rules.map((rule) =>
+        rule.id === id ? { ...rule, enabled, updatedAt: Date.now() } : rule,
+      );
+      return ok({ snapshot: previewInterceptSnapshot() });
+    }
+    case "getInterceptPacket": {
+      const packet = previewPausedPacket(String(input.id ?? ""));
+      if (!packet) {
+        return previewFail(
+          "intercept_packet_not_found",
+          "Packet is not paused",
+          "That packet is no longer waiting for review.",
+        );
+      }
+      return ok({ packet });
+    }
+    case "forwardInterceptPacket": {
+      const id = String(input.id ?? "");
+      if (!previewPausedPacket(id)) {
+        return previewFail(
+          "intercept_forward_failed",
+          "Could not forward packet",
+          "That packet is no longer paused.",
+        );
+      }
+      if (typeof input.dataJson === "string") {
+        const parsed = readInterceptJson(input.dataJson);
+        if (!parsed.ok) {
+          return previewFail("intercept_forward_failed", "Could not forward packet", parsed.error);
+        }
+        if (
+          typeof parsed.value !== "object" ||
+          parsed.value === null ||
+          Array.isArray(parsed.value)
+        ) {
+          return previewFail(
+            "intercept_forward_failed",
+            "Could not forward packet",
+            "Packet data must be a JSON object.",
+          );
+        }
+      }
+      previewResolvePaused(id);
+      return ok({ snapshot: previewInterceptSnapshot() });
+    }
+    case "dropInterceptPacket": {
+      const id = String(input.id ?? "");
+      if (!previewResolvePaused(id)) {
+        return previewFail(
+          "intercept_drop_failed",
+          "Could not drop packet",
+          "That packet is no longer paused.",
+        );
+      }
+      return ok({ snapshot: previewInterceptSnapshot() });
     }
     case "updatePreferences": {
       const preferences = input.preferences as AppPreferences;

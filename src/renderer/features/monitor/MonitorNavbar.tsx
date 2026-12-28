@@ -11,6 +11,7 @@ import {
   ListFilter,
   Server,
   Settings,
+  ShieldAlert,
 } from "lucide-react";
 import { useState } from "react";
 import { IconButton } from "@/renderer/components/ui/actions/IconButton";
@@ -33,6 +34,7 @@ const VIEW_ITEMS: { view: MonitorView; label: string; icon: LucideIcon }[] = [
   { view: "filters", label: "Filters", icon: ListFilter },
   { view: "codecs", label: "Codecs", icon: Braces },
   { view: "scripts", label: "Scripts", icon: FileCode2 },
+  { view: "intercept", label: "Intercept", icon: ShieldAlert },
   { view: "settings", label: "Settings", icon: Settings },
 ];
 
@@ -45,6 +47,7 @@ export function MonitorNavbar() {
   const applyProxy = useAppStore((state) => state.applyProxy);
   const pushToast = useAppStore((state) => state.pushToast);
   const openExternal = useAppStore((state) => state.openExternal);
+  const heldCount = useAppStore((state) => state.intercept.queue.length);
   const [stopping, setStopping] = useState(false);
 
   const listening = proxy.status === "listening";
@@ -130,13 +133,18 @@ export function MonitorNavbar() {
           {VIEW_ITEMS.map((item) => {
             const active = monitorView === item.view;
             const Icon = item.icon;
+            const heldBadge = item.view === "intercept" && heldCount > 0 ? heldCount : null;
             return (
               <button
                 key={item.view}
                 type="button"
                 aria-label={item.label}
                 aria-current={active ? "page" : undefined}
-                title={item.label}
+                title={
+                  heldBadge
+                    ? `${item.label} — ${heldBadge} ${heldBadge === 1 ? "packet" : "packets"} held`
+                    : item.label
+                }
                 onClick={() => setMonitorView(item.view)}
                 className={cn(
                   NAV_ITEM,
@@ -148,6 +156,14 @@ export function MonitorNavbar() {
                   aria-hidden="true"
                 />
                 <span className={NAV_LABEL}>{item.label}</span>
+                {heldBadge ? (
+                  <span
+                    aria-hidden="true"
+                    className="inline-flex h-4 min-w-4 items-center justify-center rounded bg-amber-400/15 px-1 font-mono text-micro font-medium leading-none tabular-nums text-amber-200"
+                  >
+                    {heldBadge}
+                  </span>
+                ) : null}
                 {active ? (
                   <span
                     aria-hidden="true"

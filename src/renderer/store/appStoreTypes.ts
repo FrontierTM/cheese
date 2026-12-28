@@ -31,6 +31,12 @@ import type {
   VersionCatalog,
 } from "@shared/contracts/models";
 import type { BunMessages } from "@shared/contracts/rpc";
+import type {
+  InterceptPausedPacket,
+  InterceptRule,
+  InterceptRuleInput,
+  InterceptSnapshot,
+} from "@shared/intercept";
 import type { ScriptDefinition, ScriptRecord, ScriptsSnapshot } from "@shared/scripts";
 import type { LogStatus } from "@shared/settings/logging";
 import type { McpStatus } from "@shared/settings/mcp";
@@ -45,9 +51,9 @@ export type AppStoreSet = (
 export type AppStoreGet = () => AppStore;
 
 export type AppView = "home" | "monitor";
-/** Sub-views inside the Monitor stage: packet workbench, stats, entities, filters, codecs, scripts, or settings. */
+/** Sub-views inside the Monitor stage: packet workbench, stats, entities, filters, codecs, scripts, intercept, or settings. */
 export type MonitorView =
-  "packets" | "stats" | "entities" | "filters" | "codecs" | "scripts" | "settings";
+  "packets" | "stats" | "entities" | "filters" | "codecs" | "scripts" | "intercept" | "settings";
 export type BootStatus = "loading" | "ready" | "error";
 export type ToastKind = "success" | "error" | "info";
 
@@ -127,6 +133,8 @@ export interface AppStoreState {
   wikiUrl: string;
 
   selectedPacketId: number | null;
+  /** Selected held packet (paused or queued) shown in Monitor's detail panel. */
+  selectedInterceptId: string | null;
   detailCache: Record<number, PacketDetail>;
   detailLoads: Record<number, DetailLoadState>;
   packetPreviews: Record<number, string>;
@@ -144,6 +152,7 @@ export interface AppStoreState {
   filterDraftSeed: FilterDraftSeed | null;
   codecs: CodecCatalogEntry[];
   scripts: ScriptsSnapshot;
+  intercept: InterceptSnapshot;
 
   /** Last query without blocking errors; drives list filtering, search, and matches. */
   appliedSearchQuery: string;
@@ -181,6 +190,7 @@ export interface AppStoreActions {
   closeCaptureTransfer: () => void;
 
   selectPacket: (id: number | null) => void;
+  selectInterceptPacket: (id: string | null) => void;
   loadPacketDetail: (id: number, force?: boolean) => Promise<void>;
   ensurePacketPreviews: (ids: number[]) => void;
   deletePacket: (id: number) => Promise<void>;
@@ -345,6 +355,23 @@ export interface AppStoreActions {
   ) => Promise<ActionResult<{ snapshot: ScriptsSnapshot }>>;
   clearScriptLogs: (scriptId?: string | null) => Promise<void>;
 
+  setInterceptEnabled: (enabled: boolean) => Promise<ActionResult<{ snapshot: InterceptSnapshot }>>;
+  saveInterceptRule: (
+    rule: InterceptRuleInput,
+    originalId: string | null,
+  ) => Promise<ActionResult<{ rule: InterceptRule; snapshot: InterceptSnapshot }>>;
+  deleteInterceptRule: (id: string) => Promise<ActionResult<{ snapshot: InterceptSnapshot }>>;
+  setInterceptRuleEnabled: (
+    id: string,
+    enabled: boolean,
+  ) => Promise<ActionResult<{ snapshot: InterceptSnapshot }>>;
+  loadInterceptedPacket: (id: string) => Promise<ActionResult<{ packet: InterceptPausedPacket }>>;
+  forwardInterceptPacket: (
+    id: string,
+    dataJson?: string | null,
+  ) => Promise<ActionResult<{ snapshot: InterceptSnapshot }>>;
+  dropInterceptPacket: (id: string) => Promise<ActionResult<{ snapshot: InterceptSnapshot }>>;
+
   setAddAccountOpen: (open: boolean) => void;
   pushToast: (input: ToastInput) => void;
   dismissToast: (id: number) => void;
@@ -366,6 +393,7 @@ export interface AppStoreActions {
   handleLogError: (payload: BunMessages["logError"]) => void;
   handleScriptsChanged: (payload: BunMessages["scriptsChanged"]) => void;
   handleScriptLogs: (payload: BunMessages["scriptLogs"]) => void;
+  handleInterceptChanged: (payload: BunMessages["interceptChanged"]) => void;
 }
 
 export interface AppStore extends AppStoreState, AppStoreActions {}

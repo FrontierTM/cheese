@@ -328,6 +328,13 @@ const rpc = BrowserView.defineRPC<CheeseRPC>({
       deleteScript: ({ id }) => service.deleteScript(id),
       setScriptEnabled: ({ id, enabled }) => service.setScriptEnabled(id, enabled),
       clearScriptLogs: ({ scriptId }) => service.clearScriptLogs(scriptId),
+      setInterceptEnabled: ({ enabled }) => service.setInterceptEnabled(enabled),
+      saveInterceptRule: ({ rule, originalId }) => service.saveInterceptRule(rule, originalId),
+      deleteInterceptRule: ({ id }) => service.deleteInterceptRule(id),
+      setInterceptRuleEnabled: ({ id, enabled }) => service.setInterceptRuleEnabled(id, enabled),
+      getInterceptPacket: ({ id }) => service.getInterceptPacket(id),
+      forwardInterceptPacket: ({ id, dataJson }) => service.forwardInterceptPacket(id, dataJson),
+      dropInterceptPacket: ({ id }) => service.dropInterceptPacket(id),
       copyText: ({ text }) => {
         if (typeof text !== "string" || text.length > 4_000_000) {
           return fail("invalid_clipboard", "Could not copy", "The text is too large to copy.");

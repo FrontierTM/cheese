@@ -1,5 +1,11 @@
 import type { CodecCatalogEntry, PayloadCodecDefinition } from "@shared/codecs";
 import type {
+  InterceptPausedPacket,
+  InterceptRule,
+  InterceptRuleInput,
+  InterceptSnapshot,
+} from "@shared/intercept";
+import type {
   ScriptDefinition,
   ScriptLogEntry,
   ScriptRecord,
@@ -327,6 +333,34 @@ export type BunRequests = {
     params: { scriptId?: string | null };
     response: ActionResult<{ snapshot: ScriptsSnapshot }>;
   };
+  setInterceptEnabled: {
+    params: { enabled: boolean };
+    response: ActionResult<{ snapshot: InterceptSnapshot }>;
+  };
+  saveInterceptRule: {
+    params: { rule: InterceptRuleInput; originalId: string | null };
+    response: ActionResult<{ rule: InterceptRule; snapshot: InterceptSnapshot }>;
+  };
+  deleteInterceptRule: {
+    params: { id: string };
+    response: ActionResult<{ snapshot: InterceptSnapshot }>;
+  };
+  setInterceptRuleEnabled: {
+    params: { id: string; enabled: boolean };
+    response: ActionResult<{ snapshot: InterceptSnapshot }>;
+  };
+  getInterceptPacket: {
+    params: { id: string };
+    response: ActionResult<{ packet: InterceptPausedPacket }>;
+  };
+  forwardInterceptPacket: {
+    params: { id: string; dataJson?: string | null };
+    response: ActionResult<{ snapshot: InterceptSnapshot }>;
+  };
+  dropInterceptPacket: {
+    params: { id: string };
+    response: ActionResult<{ snapshot: InterceptSnapshot }>;
+  };
   copyText: {
     params: { text: string };
     response: ActionResult<{ copied: true }>;
@@ -379,6 +413,7 @@ export type BunMessages = {
   titleBarOverlay: { hovered: boolean; pressed: boolean };
   scriptsChanged: { snapshot: ScriptsSnapshot };
   scriptLogs: { entries: ScriptLogEntry[] };
+  interceptChanged: { snapshot: InterceptSnapshot };
 };
 
 export type WebviewMessages = Record<string, never>;

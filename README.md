@@ -12,8 +12,11 @@ Cheese is a desktop Minecraft: Java Edition proxy and packet workbench. Your Min
 - Stats page with packet counts, bandwidth, timeline, protocol breakdowns, and largest packets.
 - Reveal custom payload contents with built-in codecs or your own field-by-field codecs.
 - Script on proxy events in JavaScript: inspect, drop, rewrite, or send packets during the live session from the Scripts page, with a live console, timeouts, and action limits. JavaScript, JSON, and packet search queries are syntax-highlighted in editors and previews.
+- Intercept live traffic like a proxy debugger: set pause rules on the Intercept page, see paused and queued packets highlighted at the top of Monitor, then click the paused packet to edit its JSON and Resume or Drop it.
 - Export and import captures as `.cheese` files, or export the capture as a ReplayMod `.mcpr` replay.
-- Built-in local MCP server (Streamable HTTP) with bearer auth and tools for search, packet inspection, stats, filters, codecs, scripts, proxy control, and complete exports.
+- Built-in local MCP server (Streamable HTTP) with bearer auth and tools for search, packet inspection, stats, filters, codecs, scripts, proxy control, complete exports, and exclusive Mineflayer bot control.
+- Launch Mineflayer bots from MCP and return packet-rendered PNG/JPEG game views with the full HUD — scoreboard, boss bars, chat, action bar, title/subtitle, hotbar, hearts/armor/hunger/air/XP, tab list, potion effects, and open container/inventory menus — without taking a screenshot from a Minecraft client.
+- Render every Minecraft entity type from packet state: entity nametags, block/item/text display entities, falling blocks, primed TNT, dropped items, projectiles, velocity/fuse-driven physics poses, boats, minecarts, item frames, paintings, and Bedrock mob/player models (with visible proxy bodies when the optional asset pack is absent).
 - Optional settings for the MCP port/token, transfer redirects, chat signing, interface scale, and file logging.
 
 ## Screenshots
@@ -57,7 +60,7 @@ pnpm test
 1. On the Home screen, add an account. Offline accounts just need a username; Microsoft accounts use a device code.
 2. Set the target server and port, pick your Minecraft version, and leave the listen address at `127.0.0.1:25565` unless you need something else.
 3. Press **Start listening**, then join your local address from Minecraft.
-4. Watch packets in Monitor. Click one to inspect it, search or filter the list, or switch to Stats, Entities, Filters, Codecs, Scripts, and Settings from the bar at the top.
+4. Watch packets in Monitor. Click one to inspect it, search or filter the list, or switch to Stats, Entities, Filters, Codecs, Scripts, Intercept, and Settings from the bar at the top.
 5. Press **Disconnect** when you are done. Packets stay in memory until the app closes, and you can reopen them from the Home screen.
 
 Some search examples:
@@ -112,6 +115,17 @@ Events: `packet`, `packet.incoming` (server to client), `packet.outgoing` (clien
 
 The API also includes `cheese.sendToServer(name, data, options?)`, `cheese.sendToClient(name, data, options?)`, `cheese.session()`, `cheese.proxyState()`, `console.log/info/warn/error/debug`, and `setTimeout`/`setInterval`/`setImmediate`/`queueMicrotask` (timers and immediates are cleared on reload or disable). Each event’s synchronous portion and timer callbacks get a 50 ms budget, top-level code gets 250 ms, and each event allows up to 16 sent packets and 20 log lines. Packet decisions (drop, modify, returned `false`) must happen synchronously before the first `await`; async work and Node callbacks continue after the handler returns, outside the budget, so handle their errors. Up to 32 scripts can be stored; the console keeps the last 250 lines. Sync errors and timeouts leave the affected packet unchanged and mark the script as errored until it is saved or re-enabled. Scripts can send during login, configuration, and play in the peer's current protocol state.
 
+## Intercept
+
+The **Intercept** page is the setup screen for interception: turn interception on or off and manage the pause rules. Intercepted packets are not shown there — they appear at the top of **Monitor** in amber and are edited in Monitor's detail panel. Interception is off until you turn on **Intercept on** on the Intercept page. Rules and the enable toggle are saved in `intercept.json` in the app-data folder; the queue itself lives in memory for the current session.
+
+- **Pause rules**: each rule has an enabled switch, direction (`both`, `incoming`, `outgoing`), protocol state (`any` or one state), and comma- or newline-separated packet-name globs (`*` matches any run, `?` matches one character, case-insensitive). A fresh install starts with an `All packets` rule enabled — narrow or disable it before turning interception on if you only want to pause specific traffic.
+- **Held packets in Monitor**: the paused head and every queued packet are pinned at the top of the Monitor list with amber `Paused` / `Queued` styling and in queue order. They ignore search, direction, and hidden-type filters so the paused packet cannot disappear while it blocks the session, and Monitor opens to the packet list when a new packet pauses. Captured traffic continues below them.
+- **Editing and Resume**: click a `Paused` row in Monitor to open its detail panel. The decoded packet data opens in an editable JSON editor; **Resume** (or Ctrl+Enter) forwards the edited packet, and **Drop** discards it. While the paused packet is unresolved, `Queued` rows only show their metadata and wait behind it. Resuming or dropping releases the packets behind it in arrival order until the next rule match pauses. Turning interception off forwards all held packets unchanged, and ending the session drops whatever is still held. The queue holds up to 2,000 packets.
+- **JSON editing**: 64-bit integers and byte fields keep their exact types through `$cheese` tags: `{ "$cheese": "bigint", "v": "123" }` and `{ "$cheese": "bytes", "v": "0a0b" }`. You can also type plain integer numbers/strings in fields that were originally BigInt/Long and hex strings in byte fields; those are converted before encoding. Resuming unchanged JSON forwards the original wire bytes without re-encoding. Invalid JSON or a codec error keeps the packet paused and shows the reason.
+
+Interception gates normal relayed traffic (configuration and play, plus relayed status/login packets). Packets Cheese generates internally — handshake, encryption, compression, login success, transfer redirects, chat-session updates, script-sent packets, and explicit resends — bypass the queue. Outgoing signed chat and commands are signed before interception, so editing them may fail signature checks on strict servers. For event-driven automation outside interactive interception, use the JavaScript engine on the **Scripts** page.
+
 ## MCP server
 
 Cheese can expose its live workspace to MCP clients through a built-in Streamable HTTP server. It is off by default. Open **Settings → MCP server**, enable it, and configure the loopback port (default `3847`) and bearer auth token. The endpoint is `http://127.0.0.1:<port>/mcp`; every request must send `Authorization: Bearer <token>`. **Copy client config** gives a ready-to-paste generic configuration:
@@ -136,17 +150,30 @@ Available tools (annotated read-only or destructive where appropriate):
 - **Search & packets**: `get_search_syntax`, `search_packets`, `list_packets`, `get_stats`, `get_packet`, `get_packet_detail`, `get_packet_previews`, `get_packet_json`, `get_packet_hex`, `get_packet_field_map`, `get_packet_wiki`, `get_packet_matches`, `delete_packet`, `clear_packets`, `save_packet`, `import_capture`.
 - **Filters, profiles & codecs**: `get_filter_config`, `evaluate_filters`, `create_filter`, `update_filter`, `delete_filter`, `set_filter_enabled`, `import_filters`, `save_recent_searches`, hidden packet type tools, capture detail level tools, filter profile tools, `list_codecs`, `import_codecs`, `save_codec`, `delete_codec`, `set_codec_enabled`.
 - **Scripts**: `get_script_api_reference`, `list_scripts`, `get_script`, `save_script`, `delete_script`, `set_script_enabled`, `get_script_logs`, `clear_script_logs`. `save_script` compile-checks the source, keeps a script disabled by default when creating it, and reloads it when it is enabled. Scripts have full Node.js access and `set_script_enabled` can start or stop scripts that modify live traffic, so use it deliberately.
+- **Bots & rendering**: `launch_bot` (launch an offline or saved-account Mineflayer bot), `list_bots`, `get_bot_state`, `get_bot_hud`, `get_bot_render_info`, `install_bot_render_assets`, `disconnect_bot`, `bot_chat`, `bot_look`, `bot_control`, `bot_click_slot`, `bot_close_window`, `bot_screenshot` (returns a PNG/JPEG MCP image with the world plus in-game HUD), and `bot_panorama` (wide multi-face world render).
 - **Exports**: `export_capture` (`.cheese` or ReplayMod `.mcpr`), `export_packets` (JSON, JSONL, or CSV with optional query scope), `export_stats`, `export_filters`, `export_codecs`, `export_text_file`, and `export_everything`.
 
 `export_everything` writes a timestamped `cheese-everything-<timestamp>/` folder containing the `.cheese` capture, a `.mcpr` replay when the capture is eligible, full `packets.jsonl` (decoded data and raw hex), `stats.json`/`stats.md`, importable `filters.json` and `codecs.json` plus `filter-config.json`, `scripts.json` (saved scripts and source), `settings.json`, redacted `preferences.json` (MCP token blanked) and `accounts.json` (auth cache keys stripped), `catalog.json`, `packet-types.json` for captured versions, log files, and a `manifest.json` with every file and size.
 
-MCP also exposes resources (`cheese://overview`, `cheese://filters`, `cheese://codecs`, `cheese://scripts`, `cheese://script-api`, `cheese://stats`, `cheese://search-syntax`) and prompts (`analyze_capture`, `find_and_export`, `write_script`). The auth token is stored in `preferences.json`; exports deliberately redact it.
+MCP also exposes resources (`cheese://overview`, `cheese://filters`, `cheese://codecs`, `cheese://scripts`, `cheese://script-api`, `cheese://stats`, `cheese://search-syntax`, `cheese://bots`) and prompts (`analyze_capture`, `find_and_export`, `write_script`, `monitor_bot`). The auth token is stored in `preferences.json`; exports deliberately redact it.
+
+## Bots and packet-rendered screenshots
+
+The embedded MCP server can launch up to four Mineflayer bots at once. Call `launch_bot` with the server `host`, `port`, and an offline `username` (or a saved `accountId`; cached Microsoft sign-ins are reused without exposing tokens). By default it waits for spawn, then returns the bot id.
+
+- **Inspect**: `list_bots`, `get_bot_state` (position, vitals, nearby entities, controls, renderer status), and `get_bot_hud` (health, armor, hunger, air, XP, hotbar/offhand, boss bars, scoreboards, chat, action bar, title/subtitle, tab list, open menu, effects).
+- **Act**: `bot_chat` (chat, `/commands`, or `whisper_to`), `bot_look` (yaw/pitch or `look_at` coordinates), `bot_control` (hold/release `forward`, `back`, `left`, `right`, `jump`, `sneak`, `sprint`, optionally for a duration), `bot_click_slot`, `bot_close_window`, and `disconnect_bot`.
+- **See**: `bot_screenshot` renders the bot's current view from its packet-derived prismarine world with the `mineflayer-headless-render` software rasterizer, overlays the HUD with `cheese-pixel-hud`, and returns the PNG or JPEG directly in the MCP result's `image` content block plus JSON metadata. No Minecraft client screenshot, GPU, WebGL, or native canvas is involved. Set `save: true` to also write the image to Downloads/Cheese (or an absolute `directory`). `include_hud: false` returns the world only; `hud` toggles individual surfaces such as chat, scoreboard, menus, tab list (`showTabList`), or the debug panel; `nametags` selects `vanilla` (players and custom-name-visible entities), `all` (label every entity), or `off`.
+- **Panorama**: `bot_panorama` renders 2–8 horizontal faces (default 4 across 360° starting north) into one wide image using the same world state, entities, and nametags.
+- **Entities**: every entity in `bot.entities` renders — Bedrock mobs/players when the optional Mojang `bedrock-samples` pack is installed, dedicated packet renderers for `block_display`, `item_display`, `text_display`, `falling_block`, TNT, dropped items, arrows/tridents, fireballs, orbs, boats, minecarts, item frames, paintings, fangs, crystals, lightning, clouds, and visible proxy bodies for anything without a model (including newer/unknown entity types). Entity metadata drives nametags (`custom_name`/`custom_name_visible`, player names, sneaking rules, MOTD colors, occlusion), display transforms/content, falling-block/TNT block states, and physics-driven poses (velocity-aligned projectiles, spinning dropped blocks, bobbing items/orbs, TNT fuse swell/flash). Call `install_bot_render_assets` (about a few MB via git sparse checkout) or set `BEDROCK_SAMPLES_PATH` for real player/mob models; without it, those render as simplified proxy bodies while all custom entity renderers, nametags, and HUD still work, and the result reports `entities.reason: "asset_pack_missing"` plus `proxies`/`rendered`/`nametags`/`displayEntities`/`physicsEntities`/`textDisplays` counts. `get_bot_render_info` lists the renderers and asset status.
+
+Bot versions follow Mineflayer's tested versions (1.8.8–26.1 in mineflayer 4.39.1); the default is the configured proxy version when supported, otherwise `1.21.4`. The renderer uses the Java 1.21.4 block/item asset set for every bot version. See [docs/bot-rendering.md](docs/bot-rendering.md) for the library comparison (prismarine-viewer, mineflayer-headless-render, mine-photo, mineflayer-panorama), HUD coverage, and architecture.
 
 ## Things to know
 
 - Each Cheese window handles one Minecraft session at a time. A second client connection is refused while the active session is connected.
 - The local listener does not authenticate or encrypt your Minecraft client. Keep it on `127.0.0.1` unless you know what you are doing.
-- Filters, hidden packet types, and stats only observe traffic. Only enabled scripts and packets you explicitly resend can drop, edit, or inject traffic; disabled scripts never run. Scripts have full Node.js access as your user, so only enable code you trust. See [Scripting](#scripting) for the API and limits.
+- Filters, hidden packet types, and stats only observe traffic. Only enabled scripts, active interception, and packets you explicitly resend can drop, edit, or inject traffic; disabled scripts never run and interception off never holds traffic. Scripts have full Node.js access as your user, so only enable code you trust. See [Scripting](#scripting) and [Intercept](#intercept) for the APIs and limits.
 - Supported versions run from 1.7 through 26.4.1 (whatever the bundled protocol data covers). Bedrock and classic 0.30c are not supported.
 - Captures are capped at 10,000 packets / 64 MiB in memory. Nothing is written to disk unless you save or export, or turn logging on.
 - Exports can contain decrypted chat and player data. Logging and the MCP server are off by default; the MCP server can modify live app state when a write tool is called.
@@ -155,10 +182,11 @@ MCP also exposes resources (`cheese://overview`, `cheese://filters`, `cheese://c
 ## Project layout
 
 ```
-src/main/      Bun/Electrobun process: proxy, accounts, capture, search, filters, codecs, scripts, storage, MCP server
+src/main/      Bun/Electrobun process: proxy, accounts, capture, search, filters, codecs, scripts, intercept, bots, storage, MCP server
 src/renderer/  React UI
 src/shared/    Shared types, validation, parsers, and protocol helpers
 assets/        Branding and app icons
+docs/          Design notes, including bot rendering research
 scripts/       Protocol generation, brand assets, release helpers
 tests/         Tests
 ```

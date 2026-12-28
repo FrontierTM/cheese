@@ -104,6 +104,7 @@ export class ProxySession {
       local,
       upstream: () => this.upstream,
       interceptPacket: options.interceptPacket,
+      gatePacket: options.gatePacket,
     });
     this.upstreamLink = new ProxyUpstreamLink({
       options,

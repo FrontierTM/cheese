@@ -100,7 +100,9 @@ export function createAppStoreRuntime(set: AppStoreSet, get: AppStoreGet): AppSt
         proxy,
         view,
         monitorView,
-        ...(proxy.status === "listening" ? {} : { transferRequests: [] }),
+        ...(proxy.status === "listening"
+          ? {}
+          : { transferRequests: [], selectedInterceptId: null }),
       };
     });
   };

@@ -77,6 +77,20 @@ export type PacketInterceptDecision =
 /** Hook invoked for every relayed packet before it is written to the target socket. */
 export type PacketInterceptor = (input: PacketInterceptInput) => PacketInterceptDecision;
 
+/** Input passed to the interrupt gate; identical to the script interceptor input. */
+export type PacketGateInput = PacketInterceptInput;
+
+/** Decision returned by the gate; async decisions hold the packet in the intercept queue. */
+export type PacketGateDecision = PacketInterceptDecision;
+
+/**
+ * Optional traffic gate invoked after script hooks and before a packet is
+ * written and captured. Returning a promise pauses forwarding until it settles.
+ */
+export type PacketGate = (
+  input: PacketGateInput,
+) => PacketGateDecision | Promise<PacketGateDecision>;
+
 export interface ProxySessionOptions {
   version: string;
   targetHost: string;
@@ -96,6 +110,9 @@ export interface ProxySessionOptions {
 
   /** Optional script packet interceptor; return allow to relay unchanged. */
   interceptPacket?: PacketInterceptor;
+
+  /** Optional interrupt gate; async decisions hold packets in FIFO order. */
+  gatePacket?: PacketGate;
 
   authorizeTransfer?(request: TransferAuthorizationDetails): Promise<TransferVerdict>;
 

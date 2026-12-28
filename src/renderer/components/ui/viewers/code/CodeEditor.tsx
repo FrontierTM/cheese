@@ -29,6 +29,8 @@ export interface CodeEditorProps {
   ariaDescribedBy?: string;
   readOnly?: boolean;
   disabled?: boolean;
+  /** Soft-wrap long lines at the editor width instead of scrolling horizontally. */
+  wrapLines?: boolean;
   maxLength?: number;
   autoFocus?: boolean;
   className?: string;
@@ -57,6 +59,7 @@ export function CodeEditor({
   ariaDescribedBy,
   readOnly = false,
   disabled = false,
+  wrapLines = false,
   maxLength,
   autoFocus = false,
   className,
@@ -115,8 +118,9 @@ export function CodeEditor({
       contentAttributes,
       keydownExtension,
       EditorState.tabSize.of(2),
+      ...(wrapLines ? [EditorView.lineWrapping] : []),
     ],
-    [language, contentAttributes, keydownExtension],
+    [language, contentAttributes, keydownExtension, wrapLines],
   );
 
   const basicSetup = useMemo(

@@ -34,8 +34,8 @@ export function createCaptureSlice({
   return {
     selectPacket: (id) => {
       if (id !== null && !get().packets.some((packet) => packet.id === id)) return;
-      if (get().selectedPacketId === id) return;
-      set({ selectedPacketId: id });
+      if (get().selectedPacketId === id && get().selectedInterceptId === null) return;
+      set({ selectedPacketId: id, selectedInterceptId: null });
 
       if (id !== null) {
         const state = get();

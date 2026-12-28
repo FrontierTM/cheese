@@ -34,6 +34,7 @@ export const PROVENANCE_REASON_LABELS: Record<PacketProvenanceReason, string> = 
   transfer_redirect: "Transfer redirect",
   script_sent: "Script packet",
   script_rewritten: "Script rewrite",
+  intercept_rewritten: "Intercept edit",
 };
 
 /** Short label for a detail-header badge; empty for relayed packets. */

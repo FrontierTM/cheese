@@ -12,6 +12,7 @@ import {
 } from "@shared/filters/captureDetail";
 import { sanitizeFilterProfilesState } from "@shared/filters/filterProfiles";
 import { sanitizeHiddenPacketTypesState } from "@shared/filters/hiddenPackets";
+import { createEmptyInterceptSnapshot, sanitizeInterceptSnapshot } from "@shared/intercept";
 import { emptyScriptsSnapshot } from "@shared/scripts";
 import {
   createDefaultLogSettings,
@@ -127,6 +128,7 @@ export function buildBootstrapState(
     captureGeneration: data.captureGeneration ?? 0,
     wikiUrl: data.wikiUrl?.trim() ? data.wikiUrl : DEFAULT_WIKI_URL,
     selectedPacketId: null,
+    selectedInterceptId: null,
     detailCache: {},
     detailLoads: {},
     packetPreviews: {},
@@ -142,6 +144,7 @@ export function buildBootstrapState(
     filterDraftSeed: null,
     codecs: Array.isArray(data.codecs) ? data.codecs : [],
     scripts: sanitizeScriptsSnapshot(data.scripts),
+    intercept: sanitizeInterceptSnapshot(data.intercept),
     appliedSearchQuery: "",
     contentSearch: EMPTY_CONTENT_SEARCH,
     packetMatches: EMPTY_PACKET_MATCHES,
@@ -172,6 +175,7 @@ export function createInitialAppState(): AppStoreState {
     wikiUrl: DEFAULT_WIKI_URL,
 
     selectedPacketId: null,
+    selectedInterceptId: null,
     detailCache: {},
     detailLoads: {},
     packetPreviews: {},
@@ -188,6 +192,7 @@ export function createInitialAppState(): AppStoreState {
     filterDraftSeed: null,
     codecs: [],
     scripts: emptyScriptsSnapshot(),
+    intercept: createEmptyInterceptSnapshot(),
 
     appliedSearchQuery: "",
     contentSearch: EMPTY_CONTENT_SEARCH,

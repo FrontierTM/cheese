@@ -32,6 +32,7 @@ const PROVENANCE_REASONS: readonly PacketProvenanceReason[] = [
   "transfer_redirect",
   "script_sent",
   "script_rewritten",
+  "intercept_rewritten",
 ];
 
 /* ------------------------------------------------------------------ */

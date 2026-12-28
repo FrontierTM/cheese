@@ -509,6 +509,36 @@ const scenarios = {
     await click(clickText("Save", "button"));
     await waitForText("Script created");
   },
+  async intercept() {
+    await load("intercept");
+    await waitForText("Follow tail");
+    await waitForText("Click to edit JSON");
+  },
+  async "intercept-detail"() {
+    await load("intercept");
+    await waitForText("Follow tail");
+    await click(
+      `[...document.querySelectorAll('[role="option"]')].find((el) => el.textContent?.includes("chat_command") && el.textContent?.includes("Paused"))`,
+    );
+    await waitForText("Paused in the proxy queue");
+    await waitForText("Resume");
+    await sleep(300);
+  },
+  async "intercept-settings"() {
+    await load("intercept");
+    await waitForText("Follow tail");
+    await clickNav("Intercept");
+    await waitForText("Choose which packets pause for review");
+    await waitForText("Pause rules");
+  },
+  async "intercept-rules"() {
+    await load("live");
+    await waitForText("Follow tail");
+    await clickNav("Intercept");
+    await waitForText("Pause rules");
+    await click(clickText("New rule", "button"));
+    await waitForText("New pause rule");
+  },
   async "scripts-save-error"() {
     await load("live");
     await waitForText("Follow tail");

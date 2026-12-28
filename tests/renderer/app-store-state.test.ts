@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import type { Account, Bootstrap, ConnectionSettings } from "@shared/contracts/models";
 import { DEFAULT_WIKI_URL } from "@shared/contracts/models";
 import { createDefaultCaptureDetailLevels } from "@shared/filters/captureDetail";
+import { createEmptyInterceptSnapshot } from "@shared/intercept";
 import { emptyScriptsSnapshot } from "@shared/scripts";
 import { createDefaultLogSettings } from "@shared/settings/logging";
 import { createDefaultMcpStatus, DEFAULT_MCP_SETTINGS } from "@shared/settings/mcp";
@@ -59,6 +60,7 @@ function bootstrap(overrides: Partial<Bootstrap> = {}): Bootstrap {
     activeProfileId: null,
     codecs: [],
     scripts: emptyScriptsSnapshot(),
+    intercept: createEmptyInterceptSnapshot(),
     ...overrides,
   };
 }
@@ -69,6 +71,8 @@ describe("app store state helpers", () => {
     expect(state.bootStatus).toBe("loading");
     expect(state.view).toBe("home");
     expect(state.monitorView).toBe("packets");
+    expect(state.selectedPacketId).toBeNull();
+    expect(state.selectedInterceptId).toBeNull();
     expect(state.proxy).toEqual({ status: "stopped", sessionActive: false });
     expect(state.captureGeneration).toBe(0);
     expect(state.preferences.transferRedirects).toBe("ask");

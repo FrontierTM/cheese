@@ -2,7 +2,7 @@ import type { AddressInfo } from "node:net";
 import { createServer, type Server, type Socket } from "node:net";
 import type { CustomPayloadDecoder } from "@shared/codecs";
 import type { AppError, PacketDirection, ProtocolState } from "@shared/contracts/models";
-import type { PacketInterceptor } from "./controllers/proxySessionTypes";
+import type { PacketGate, PacketInterceptor } from "./controllers/proxySessionTypes";
 import {
   type CaptureRecordInput,
   ProxySession,
@@ -47,6 +47,9 @@ export interface ProxyServerOptions {
 
   /** Optional script packet interceptor applied to every relayed packet. */
   interceptPacket?: PacketInterceptor;
+
+  /** Optional interrupt gate that can hold relayed packets in FIFO order. */
+  gatePacket?: PacketGate;
 
   authorizeTransfer?(request: TransferAuthorizationDetails): Promise<TransferVerdict>;
 
@@ -274,6 +277,7 @@ export class ProxyServer {
       decodeCustomPayload: this.options.decodeCustomPayload,
       joinServer: this.options.joinServer,
       interceptPacket: this.options.interceptPacket,
+      gatePacket: this.options.gatePacket,
       authorizeTransfer: this.options.authorizeTransfer,
       createTransferRedirect: (host, port, localAddress) =>
         this.createTransferRedirect(host, port, localAddress),

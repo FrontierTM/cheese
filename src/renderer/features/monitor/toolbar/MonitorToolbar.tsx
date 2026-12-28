@@ -55,6 +55,7 @@ const DIRECTIONS: {
 export function MonitorToolbar() {
   const filters = useAppStore((state) => state.monitorFilters);
   const packets = useAppStore((state) => state.packets);
+  const interceptQueue = useAppStore((state) => state.intercept.queue);
   const appliedSearchQuery = useAppStore((state) => state.appliedSearchQuery);
   const contentSearch = useAppStore((state) => state.contentSearch);
   const hiddenPacketTypes = useAppStore((state) => state.hiddenPacketTypes);
@@ -238,6 +239,17 @@ export function MonitorToolbar() {
                     >
                       · <span className="text-cheese-soft">{formatCount(contentHitPackets)}</span>{" "}
                       content
+                    </span>
+                  </>
+                ) : null}
+                {interceptQueue.length > 0 ? (
+                  <>
+                    {" "}
+                    <span
+                      className="text-amber-200"
+                      title="Held by interception and pinned at the top of the list"
+                    >
+                      · {formatCount(interceptQueue.length)} held
                     </span>
                   </>
                 ) : null}

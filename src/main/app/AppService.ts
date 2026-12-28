@@ -38,9 +38,12 @@ import { PacketInspectionService } from "@/main/app/packets/PacketInspectionServ
 import { ProxyLifecycleService } from "@/main/app/proxy/ProxyLifecycleService";
 import { AppSettingsService } from "@/main/app/settings/AppSettingsService";
 import { TransferRequestBroker } from "@/main/app/transfer/transferRequests";
+import { BotService } from "@/main/bots/BotService";
+import type { BotFactory, BotServiceSnapshot } from "@/main/bots/types";
 import { PacketStore, type PacketStoreEvent, type StoredPacket } from "@/main/capture/PacketStore";
 import { CodecManager } from "@/main/codecs/CodecManager";
 import { FilterService } from "@/main/filters/FilterService";
+import { InterceptService } from "@/main/intercept/InterceptService";
 import { McpService } from "@/main/mcp/McpService";
 import { getVersionCatalog } from "@/main/protocol/catalog";
 import type { SessionStartInfo } from "@/main/proxy/ProxyServer";
@@ -66,6 +69,10 @@ export interface AppServiceOptions {
   notifyDesktop?: (notification: { title: string; body: string }) => void;
   /** Poll interval for external `filters.json` edits; 0 disables hot reload. */
   configWatchIntervalMs?: number;
+  /** Injectable Mineflayer bot factory for tests; defaults to mineflayer.createBot. */
+  botFactory?: BotFactory;
+  /** Optional bedrock-samples checkout used for player/mob rendering in bot screenshots. */
+  botRenderAssetsPath?: string | null;
 }
 
 export class AppService {
@@ -86,8 +93,10 @@ export class AppService {
   private readonly transferRequests: TransferRequestBroker;
   private readonly proxyLifecycle: ProxyLifecycleService;
   private readonly scriptService: ScriptService;
+  private readonly interceptService: InterceptService;
   private readonly accountActions: AccountActionsService;
   private readonly captureTransfer: CaptureTransferService;
+  private readonly bots: BotService;
   private readonly mcp: McpService;
   /** Import applies atomically and returns the full snapshot in its RPC response. */
   private suppressPacketStoreEvents = false;
@@ -149,6 +158,11 @@ export class AppService {
       },
     });
     this.codecs = new CodecManager(options.dataDir, this.now);
+    this.interceptService = new InterceptService({
+      dataDir: options.dataDir,
+      now: this.now,
+      onChanged: (snapshot) => this.emit("interceptChanged", { snapshot }),
+    });
     this.proxyLifecycle = new ProxyLifecycleService({
       now: this.now,
       allowedVersions: this.catalog.versions,
@@ -161,6 +175,7 @@ export class AppService {
       capture: (record) => this.filterService.handleCapturedRecord(record),
       decodeCustomPayload: (input) => this.codecs.decode(input),
       interceptPacket: (input) => this.scriptService.interceptPacket(input),
+      gatePacket: (input) => this.interceptService.gate(input),
       onSessionStarted: (session) => this.handleSessionStarted(session),
       onSessionEnded: () => this.handleSessionEnded(),
       onProxyError: (error) => this.handleProxyError(error),
@@ -191,10 +206,28 @@ export class AppService {
       getSettings: () => this.appSettings.getSettings(),
       selectAccount: (accountId) => this.appSettings.selectAccount(accountId),
     });
+    this.bots = new BotService({
+      dataDir: options.dataDir,
+      downloadsDir: options.downloadsDir,
+      now: this.now,
+      getAccounts: () => this.accountService.list(),
+      getSelectedAccountId: () => this.appSettings.getSettings().selectedAccountId,
+      getPreferredVersion: () => this.appSettings.getSettings().version,
+      botFactory: options.botFactory,
+      bedrockSamplesPath: options.botRenderAssetsPath ?? null,
+    });
     this.mcp = new McpService({ backend: this, now: this.now });
     // Starting is synchronous when no previous listener exists; the promise
     // resolves right away and failures are reflected in mcpStatus.
     void this.mcp.applySettings(this.appSettings.getPreferences().mcp);
+  }
+
+  getBotService(): BotService {
+    return this.bots;
+  }
+
+  getBotsSnapshot(): BotServiceSnapshot {
+    return this.bots.snapshot();
   }
 
   getSettings(): ConnectionSettings {
@@ -272,6 +305,7 @@ export class AppService {
       activeProfileId: filterConfig.activeProfileId,
       codecs: this.codecs.catalog(),
       scripts: this.scriptService.snapshot(),
+      intercept: this.interceptService.snapshot(),
     };
   }
 
@@ -409,6 +443,7 @@ export class AppService {
     this.captureTransfer.sessionEnded(endedAt);
     this.logging.logSessionEnded(endedAt);
     this.transferRequests.cancelAll();
+    this.interceptService.sessionEnded();
     this.scriptService.sessionEnded();
   }
 
@@ -553,6 +588,39 @@ export class AppService {
   }
 
   /* ------------------------------------------------------------------ */
+  /* Interactive packet interception                                      */
+
+  /* ------------------------------------------------------------------ */
+
+  setInterceptEnabled(enabled: unknown) {
+    return this.interceptService.setEnabled(enabled);
+  }
+
+  saveInterceptRule(input: unknown, originalId: unknown = null) {
+    return this.interceptService.saveRule(input, originalId);
+  }
+
+  deleteInterceptRule(id: unknown) {
+    return this.interceptService.deleteRule(id);
+  }
+
+  setInterceptRuleEnabled(id: unknown, enabled: unknown) {
+    return this.interceptService.setRuleEnabled(id, enabled);
+  }
+
+  getInterceptPacket(id: unknown) {
+    return this.interceptService.getPausedPacket(id);
+  }
+
+  forwardInterceptPacket(id: unknown, dataJson?: unknown) {
+    return this.interceptService.forwardPacket(id, dataJson);
+  }
+
+  dropInterceptPacket(id: unknown) {
+    return this.interceptService.dropPacket(id);
+  }
+
+  /* ------------------------------------------------------------------ */
   /* Saved filters, profiles, hidden types, detail levels, alerts         */
 
   /* ------------------------------------------------------------------ */
@@ -630,9 +698,11 @@ export class AppService {
   }
 
   async dispose(): Promise<void> {
+    this.interceptService.dispose();
     this.scriptService.dispose();
     this.filterService.dispose();
     await this.mcp.dispose();
+    await this.bots.dispose();
     await this.stopListening();
     this.transferRequests.cancelAll();
     this.packetStore.dispose();

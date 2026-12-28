@@ -17,6 +17,13 @@ export default {
             entrypoint: "src/main/index.ts",
             minify: !isDev,
             sourcemap: isDev ? "inline" : false,
+            external: [
+                "mineflayer",
+                "mineflayer-headless-render",
+                "minecraft-data",
+                "minecraft-assets",
+                "pngjs",
+            ],
         },
         copy: {
             ...(isWindows
@@ -24,6 +31,8 @@ export default {
                 : {}),
             "dist/index.html": "views/renderer/index.html",
             "dist/assets": "views/renderer/assets",
+            // Externalized bot packages resolved next to the bundled main process.
+            ".hutch/bot-runtime/node_modules": "bun/node_modules",
         },
         watchIgnore: ["dist/**", "native/win-x64/**"],
         win: {

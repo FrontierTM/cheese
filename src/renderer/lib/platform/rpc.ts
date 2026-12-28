@@ -31,6 +31,7 @@ export interface RpcIncomingHandlers {
   titleBarOverlay: (payload: BunMessages["titleBarOverlay"]) => void;
   scriptsChanged: (payload: BunMessages["scriptsChanged"]) => void;
   scriptLogs: (payload: BunMessages["scriptLogs"]) => void;
+  interceptChanged: (payload: BunMessages["interceptChanged"]) => void;
 }
 
 type RawRequest = (
@@ -95,6 +96,7 @@ export function initRpc(handlers: RpcIncomingHandlers): void {
           titleBarOverlay: (payload) => handlers.titleBarOverlay(payload),
           scriptsChanged: (payload) => handlers.scriptsChanged(payload),
           scriptLogs: (payload) => handlers.scriptLogs(payload),
+          interceptChanged: (payload) => handlers.interceptChanged(payload),
         },
       },
     });

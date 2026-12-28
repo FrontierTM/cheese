@@ -199,6 +199,7 @@ export function createSessionSlice({
         monitorView: "packets",
         monitorFilters: filters ? { ...state.monitorFilters, ...filters } : state.monitorFilters,
         selectedPacketId: targetId,
+        selectedInterceptId: null,
       }));
 
       if (targetId !== null) {

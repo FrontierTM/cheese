@@ -16,12 +16,13 @@ const BROWSERS = [
   "C:/Program Files/Microsoft/Edge/Application/msedge.exe",
 ];
 
-const PREVIEW_URL = process.env.PREVIEW_URL ?? "http://127.0.0.1:5199";
+const PREVIEW_URL = process.env.PREVIEW_URL ?? "http://localhost:5199";
 
 const scenario = process.argv[2] ?? "monitor";
 const outputPath = resolve(process.argv[3] ?? `capture-${scenario}.png`);
 const width = Number(process.argv[4] ?? 1400);
 const height = Number(process.argv[5] ?? 900);
+const scale = Number(process.env.PREVIEW_SCALE ?? 1);
 
 const browserPath = BROWSERS.find((candidate) => existsSync(candidate));
 if (!browserPath) {
@@ -152,7 +153,7 @@ await send("Runtime.enable");
 await send("Emulation.setDeviceMetricsOverride", {
   width,
   height,
-  deviceScaleFactor: 1,
+  deviceScaleFactor: scale,
   mobile: false,
 });
 
@@ -161,6 +162,18 @@ const selectRow = (name) =>
   click(
     `[...document.querySelectorAll('[role="option"]')].find((el) => el.textContent?.includes(${JSON.stringify(name)}))`,
   );
+/** Scrolls a virtualized packet row into view before selecting it. */
+const selectRowVisible = async (name) => {
+  const found = await evaluate(`(() => {
+    const el = [...document.querySelectorAll('[role="option"]')].find((row) => row.textContent?.includes(${JSON.stringify(name)}));
+    if (!el) return false;
+    el.scrollIntoView({ block: "center" });
+    return true;
+  })()`);
+  if (!found) throw new Error(`Could not find row: ${name}`);
+  await sleep(350);
+  await selectRow(name);
+};
 const clickTab = (name) =>
   click(
     `[...document.querySelectorAll('[role="tab"]')].find((el) => el.textContent?.trim().startsWith(${JSON.stringify(name)}))`,
@@ -248,6 +261,30 @@ const scenarios = {
     await waitForText("Minecraft.Wiki");
     await click(clickAria("Show Hex and JSON in a linked split"));
     await sleep(350);
+  },
+  async "monitor-map-linked"() {
+    await load("live");
+    await waitForText("Follow tail");
+    await selectRowVisible("map_chunk");
+    await waitForText("Minecraft.Wiki");
+    await click(clickAria("Show Hex and JSON in a linked split"));
+    await sleep(400);
+  },
+  async "monitor-map-json"() {
+    await load("live");
+    await waitForText("Follow tail");
+    await selectRowVisible("map_chunk");
+    await waitForText("Minecraft.Wiki");
+    await clickTab("Json");
+    await sleep(300);
+  },
+  async "monitor-chat-linked"() {
+    await load("live");
+    await waitForText("Follow tail");
+    await selectRow("player_chat");
+    await waitForText("Minecraft.Wiki");
+    await click(clickAria("Show Hex and JSON in a linked split"));
+    await sleep(400);
   },
   async "monitor-hidden"() {
     await load("live");

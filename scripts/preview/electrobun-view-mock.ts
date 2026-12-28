@@ -6,6 +6,7 @@ import type {
   AppPreferences,
   Bootstrap,
   CaptureDetailLevels,
+  FieldSpan,
   HiddenPacketType,
   PacketDetail,
   PacketDirection,
@@ -90,6 +91,237 @@ function makeDetailLevels(): CaptureDetailLevels {
   };
 }
 
+/**
+ * Hand-built showcase payloads for the packets that appear in README
+ * screenshots. The bytes are plausible wire data (varints, UUID, big-endian
+ * longs, NBT string) so the Hex, Strings and decoded JSON views line up, and
+ * each field carries a real byte span for the linked Hex ↔ JSON hover/pin.
+ */
+interface ShowcasePayload {
+  raw: Uint8Array;
+  json: unknown;
+  spans: FieldSpan[];
+}
+
+function encodeVarInt(value: number): number[] {
+  let remaining = value >>> 0;
+  const bytes: number[] = [];
+  do {
+    let byte = remaining & 0x7f;
+    remaining >>>= 7;
+    if (remaining > 0) byte |= 0x80;
+    bytes.push(byte);
+  } while (remaining > 0);
+  return bytes;
+}
+
+function encodeUtf8(text: string): number[] {
+  return Array.from(new TextEncoder().encode(text));
+}
+
+function encodeMcString(text: string): number[] {
+  const bytes = encodeUtf8(text);
+  return [...encodeVarInt(bytes.length), ...bytes];
+}
+
+function encodeLongBE(value: bigint): number[] {
+  const bytes: number[] = [];
+  let remaining = value;
+  for (let index = 0; index < 8; index += 1) {
+    bytes.unshift(Number(remaining & 0xffn));
+    remaining >>= 8n;
+  }
+  return bytes;
+}
+
+function encodeNbtString(value: string): number[] {
+  const bytes = encodeUtf8(value);
+  return [0x08, 0x00, 0x00, (bytes.length >> 8) & 0xff, bytes.length & 0xff, ...bytes];
+}
+
+function pseudoRandomBytes(count: number, seed: number): number[] {
+  const bytes: number[] = [];
+  let state = seed >>> 0;
+  for (let index = 0; index < count; index += 1) {
+    state = (Math.imul(state, 1664525) + 1013904223) >>> 0;
+    bytes.push((state >>> 24) & 0xff);
+  }
+  return bytes;
+}
+
+const PLAYER_CHAT_MESSAGE = "chunk borders fixed after relog";
+const CHAT_MESSAGE_TEXT = "anyone else seeing chunk borders not load?";
+const PLAYER_CHAT_SIGNATURE = pseudoRandomBytes(256, 0x51f15e);
+
+function hexPreview(bytes: readonly number[], count: number): string {
+  return `0x${bytes
+    .slice(0, count)
+    .map((byte) => byte.toString(16).padStart(2, "0"))
+    .join("")}`;
+}
+
+const SHOWCASE_PAYLOADS: Record<"map_chunk" | "player_chat" | "chat_message", ShowcasePayload> = {
+  map_chunk: (() => {
+    const bytes: number[] = [];
+    const spans: FieldSpan[] = [];
+    const push = (...values: number[]) => {
+      bytes.push(...values);
+    };
+    const span = (path: FieldSpan["path"], start = bytes.length) => {
+      spans.push({ path, start, end: bytes.length });
+    };
+
+    push(0x27); // packet id
+    const headerStart = 1;
+    push(0x00, 0x00, 0x00, 0x0c); // x = 12
+    span(["x"], headerStart);
+    push(0xff, 0xff, 0xff, 0xfc); // z = -4
+    span(["z"]);
+
+    const heightmapsStart = bytes.length;
+    push(0x0a, 0x00, 0x00); // NBT compound with an empty name
+    push(0x0c, 0x00, 0x0f, ...encodeUtf8("MOTION_BLOCKING"));
+    push(0x00, 0x00, 0x00, 0x02, ...encodeLongBE(0n), ...encodeLongBE(0n));
+    span(["heightmaps", "MOTION_BLOCKING"]);
+    push(0x0c, 0x00, 0x0d, ...encodeUtf8("WORLD_SURFACE"));
+    push(0x00, 0x00, 0x00, 0x02, ...encodeLongBE(0n), ...encodeLongBE(0n));
+    span(["heightmaps", "WORLD_SURFACE"]);
+    push(0x00); // end compound
+    span(["heightmaps"], heightmapsStart);
+
+    push(0x66); // chunk data length (102 bytes)
+    const dataStart = bytes.length;
+    const data: number[] = [0x01, 0x00, 0x00, 0x00, 0x0f, 0x00, 0x00, 0x00, 0x00, 0x00];
+    for (let index = 0; index < 24; index += 1) {
+      data.push([0x00, 0x01, 0x00, 0x02, 0x00, 0x03][index % 6] ?? 0);
+    }
+    for (const byte of pseudoRandomBytes(60, 0x5ec710a)) data.push(byte & 0x1f);
+    data.push(0x01, 0x01, 0x04, 0x04, 0x04, 0x1b, 0x00, 0x00); // biome palette entries
+    span(["biomes"], dataStart + data.length - 8);
+    push(...data);
+
+    push(0x00); // block entities
+    span(["blockEntities"]);
+    push(0x01, ...encodeLongBE(0n)); // sky light mask
+    push(0x01, ...encodeLongBE(0n)); // block light mask
+    push(0x00, 0x00); // empty masks
+    push(0x00, 0x00); // light array counts
+
+    return {
+      raw: Uint8Array.from(bytes),
+      spans: [
+        { path: [], start: 0, end: bytes.length },
+        ...spans.sort((a, b) => a.start - b.start),
+      ],
+      json: {
+        x: 12,
+        z: -4,
+        heightmaps: { MOTION_BLOCKING: "0x00000000", WORLD_SURFACE: "0x00000000" },
+        biomes: [1, 1, 4, 4, 4, 27],
+        blockEntities: [],
+      },
+    };
+  })(),
+  player_chat: (() => {
+    const bytes: number[] = [];
+    const spans: FieldSpan[] = [];
+    const push = (...values: number[]) => {
+      bytes.push(...values);
+    };
+    const span = (path: FieldSpan["path"], start = bytes.length) => {
+      spans.push({ path, start, end: bytes.length });
+    };
+
+    const senderUuid = [
+      0x06, 0x9a, 0x79, 0xf4, 0x44, 0xe9, 0x47, 0x26, 0xa5, 0xbe, 0xfc, 0xa9, 0x0e, 0x38, 0xaa,
+      0xf5,
+    ];
+
+    push(0x3c); // packet id
+    push(0x04); // global message index
+    push(...senderUuid);
+    span(["senderUuid"]);
+    push(0x00); // message index
+    push(0x01, ...PLAYER_CHAT_SIGNATURE); // 256-byte signature present
+    span(["signature"]);
+    push(...encodeMcString(PLAYER_CHAT_MESSAGE));
+    span(["signedChatContent", "text"]);
+    push(...encodeLongBE(1870834528891n));
+    span(["timestamp"]);
+    push(...encodeLongBE(3918800291144n));
+    span(["salt"]);
+    push(0x00); // previous messages
+    push(0x00); // unsigned content absent
+    push(0x00); // filter type: pass through
+    push(0x00); // chat type: chat
+    push(...encodeNbtString('{"text":"Alex"}'));
+    span(["senderName"]);
+    push(0x00); // network target name absent
+
+    return {
+      raw: Uint8Array.from(bytes),
+      spans: [
+        { path: [], start: 0, end: bytes.length },
+        ...spans.sort((a, b) => a.start - b.start),
+      ],
+      json: {
+        signedChatContent: { text: PLAYER_CHAT_MESSAGE, type: "text" },
+        unsignedChatContent: null,
+        type: 0,
+        senderUuid: "069a79f4-44e9-4726-a5be-fca90e38aaf5",
+        senderName: "Alex",
+        senderTeamName: null,
+        timestamp: "1870834528891",
+        salt: "3918800291144",
+        signature: hexPreview(PLAYER_CHAT_SIGNATURE, 32),
+        messageCount: 0,
+      },
+    };
+  })(),
+  chat_message: (() => {
+    const bytes: number[] = [];
+    const spans: FieldSpan[] = [];
+    const push = (...values: number[]) => {
+      bytes.push(...values);
+    };
+    const span = (path: FieldSpan["path"], start = bytes.length) => {
+      spans.push({ path, start, end: bytes.length });
+    };
+
+    push(0x07); // packet id
+    push(...encodeMcString(CHAT_MESSAGE_TEXT));
+    span(["message"]);
+    push(...encodeLongBE(1870834528891n));
+    span(["timestamp"]);
+    push(...encodeLongBE(3918800291144n));
+    span(["salt"]);
+    push(0x00); // no signature (chat signing happens in the proxy)
+    push(0x00); // acknowledged messages
+
+    return {
+      raw: Uint8Array.from(bytes),
+      spans: [
+        { path: [], start: 0, end: bytes.length },
+        ...spans.sort((a, b) => a.start - b.start),
+      ],
+      json: {
+        message: CHAT_MESSAGE_TEXT,
+        timestamp: "1870834528891",
+        salt: "3918800291144",
+        signature: null,
+        messageCount: 0,
+      },
+    };
+  })(),
+};
+
+function showcasePayloadFor(packet: PacketSummary): ShowcasePayload | null {
+  if (packet.name === "map_chunk") return SHOWCASE_PAYLOADS.map_chunk;
+  if (packet.name === "player_chat") return SHOWCASE_PAYLOADS.player_chat;
+  if (packet.name === "chat_message") return SHOWCASE_PAYLOADS.chat_message;
+  return null;
+}
+
 const PACKET_SEEDS: Array<{
   name: string;
   packetId: number;
@@ -117,10 +349,15 @@ const PACKET_SEEDS: Array<{
     name: "chat_message",
     packetId: 0x07,
     direction: "outgoing",
-    length: 58,
+    length: SHOWCASE_PAYLOADS.chat_message.raw.length,
     provenance: REWRITTEN,
   },
-  { name: "player_chat", packetId: 0x3c, direction: "incoming", length: 358 },
+  {
+    name: "player_chat",
+    packetId: 0x3c,
+    direction: "incoming",
+    length: SHOWCASE_PAYLOADS.player_chat.raw.length,
+  },
   { name: "set_entity_metadata", packetId: 0x5c, direction: "incoming", length: 64 },
   { name: "entity_velocity", packetId: 0x5b, direction: "incoming", length: 27 },
   { name: "rel_entity_move", packetId: 0x2f, direction: "incoming", length: 22 },
@@ -139,7 +376,12 @@ const PACKET_SEEDS: Array<{
     codec: { id: "builtin:brand", label: "minecraft:brand", source: "builtin", status: "ok" },
   },
   { name: "keep_alive", packetId: 0x0f, direction: "outgoing", length: 17 },
-  { name: "player_chat", packetId: 0x3c, direction: "incoming", length: 412 },
+  {
+    name: "player_chat",
+    packetId: 0x3c,
+    direction: "incoming",
+    length: SHOWCASE_PAYLOADS.player_chat.raw.length,
+  },
   {
     name: "custom_payload|mymod:status",
     packetId: 0x0c,
@@ -228,6 +470,16 @@ function seedPackets(variant: string): PacketSummary[] {
     oldest.diagnostic = "Trailing 2 bytes after the decoded packet body";
     const metadataPacket = packets[Math.floor(count / 3)]!;
     metadataPacket.metadataOnly = true;
+  }
+  // Keep showcase packets valid so selecting map_chunk / player_chat in the
+  // preview shows decoded data instead of the invalid-packet banner.
+  const timer = packets.find((packet, index) => index > count / 2 && packet.name === "update_time");
+  const showcaseInvalid = packets.find((packet) => packet.validity === "invalid");
+  if (timer && showcaseInvalid) {
+    showcaseInvalid.validity = undefined;
+    showcaseInvalid.diagnostic = undefined;
+    timer.validity = "invalid";
+    timer.diagnostic = "Trailing 2 bytes after the decoded packet body";
   }
   return packets.reverse();
 }
@@ -918,6 +1170,9 @@ function findPacket(id: number): PacketSummary | undefined {
 }
 
 function dataPreviewFor(packet: PacketSummary): string {
+  if (packet.name === "chat_message") {
+    return '{"message":"anyone else seeing chunk borders not load?","timestamp":1870834528891}';
+  }
   if (packet.name.includes("chat")) {
     return '{"message":"chunk borders fixed after relog","timestamp":1870834528891}';
   }
@@ -957,36 +1212,28 @@ function buildHexDump(raw: Uint8Array): string {
   return lines.join("\n");
 }
 
-function detailFor(packet: PacketSummary): PacketDetail {
-  const jsonValue = packet.name.includes("chat")
-    ? {
-        signedChatContent: { text: "chunk borders fixed after relog", type: "text" },
-        unsignedChatContent: null,
-        type: 0,
-        senderUuid: "069a79f4-44e9-4726-a5be-fca90e38aaf5",
-        senderName: "Alex",
-        senderTeamName: null,
-        timestamp: "1870834528891",
-        salt: "3918800291144",
-        signature: "0x5f3c9a7e18d24b06a1f0c3d4e8b9720c6a5d1f4e8b3c7a92",
-        messageCount: 4,
-      }
-    : packet.name.includes("map_chunk")
-      ? {
-          x: 12,
-          z: -4,
-          heightmaps: { MOTION_BLOCKING: "0x00000000", WORLD_SURFACE: "0x00000000" },
-          biomes: [1, 1, 4, 4, 4, 27],
-          blockEntities: [],
-        }
-      : { sample: true, packetId: packet.packetId, payload: "0x0a4d4f4453" };
-  const json = JSON.stringify(jsonValue, null, 2);
-  const baseText = `${packet.name} sample payload for ${packet.version}`;
-  const raw = new TextEncoder().encode(`\u0001${baseText}`);
-  const rawHex = toHex(Array.from(raw));
-  const strings = Array.from(raw, (byte) =>
+function formatStringsPreview(raw: Uint8Array): string {
+  const characters = Array.from(raw, (byte) =>
     byte >= 0x20 && byte <= 0x7e ? String.fromCharCode(byte) : ".",
-  ).join("");
+  );
+  const wrapped: string[] = [];
+  for (let index = 0; index < characters.length; index += 100) {
+    wrapped.push(characters.slice(index, index + 100).join(""));
+  }
+  return wrapped.join("\n");
+}
+
+function detailFor(packet: PacketSummary): PacketDetail {
+  const showcase = showcasePayloadFor(packet);
+  const jsonValue = showcase
+    ? showcase.json
+    : { sample: true, packetId: packet.packetId, payload: "0x0a4d4f4453" };
+  const json = JSON.stringify(jsonValue, null, 2);
+  const raw = showcase
+    ? showcase.raw
+    : new TextEncoder().encode(`\u0001${packet.name} sample payload for ${packet.version}`);
+  const rawHex = toHex(Array.from(raw));
+  const strings = formatStringsPreview(raw);
   return {
     ...packet,
     preview: {
@@ -1146,11 +1393,12 @@ function handleRequest(method: string, params: unknown): unknown {
     case "getPacketFieldMap": {
       const packet = findPacket(Number(input.id));
       if (!packet) return ok({ fieldMap: null });
+      const showcase = showcasePayloadFor(packet);
       const size = detailFor(packet).preview.rawHex.length / 2;
       return ok({
         fieldMap: {
           header: { start: 0, end: 1 },
-          spans: [{ path: [], start: 0, end: size }],
+          spans: showcase ? structuredClone(showcase.spans) : [{ path: [], start: 0, end: size }],
           truncated: false,
         },
       });

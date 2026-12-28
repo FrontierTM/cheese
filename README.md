@@ -17,20 +17,6 @@ Cheese is a desktop proxy and packet workbench for Minecraft: Java Edition. Your
 - **Plug in an AI assistant.** A built-in local MCP server exposes the workspace and can drive a Mineflayer bot, including packet-rendered screenshots with the full in-game HUD.
 - **Keep what you find.** Export `.cheese` captures, ReplayMod `.mcpr` replays, packet lists as JSON/JSONL/CSV, or everything at once.
 
-## Screenshots
-
-| Monitor: linked Hex and JSON | Intercept: paused packet editor |
-| --- | --- |
-| ![Packet monitor with linked Hex and JSON split](assets/screenshots/monitor-linked-split.png) | ![Paused packet open in Monitor's intercept editor](assets/screenshots/intercept.png) |
-
-| Scripts | Stats |
-| --- | --- |
-| ![Scripts page with a running script](assets/screenshots/scripts.png) | ![Traffic stats page](assets/screenshots/stats.png) |
-
-| Home | Settings: MCP and bots |
-| --- | --- |
-| ![Home screen with connection settings and accounts](assets/screenshots/home.png) | ![Settings with live MCP usage and bot cards](assets/screenshots/settings.png) |
-
 ## Getting started
 
 Download the latest build from the [Releases](https://github.com/FrontierTM/cheese/releases) page and open it. Windows is the main target right now; macOS and Linux builds are configured too.

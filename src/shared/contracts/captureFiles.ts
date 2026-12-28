@@ -6,7 +6,7 @@ import type { PacketSummary } from "./models";
 /** Versioned Cheese whole-capture archive format. */
 export const CAPTURE_ARCHIVE_FORMAT = "cheese-capture@2";
 /** Generator string written into Cheese capture headers and ReplayMod metadata. */
-export const CAPTURE_GENERATOR = "Cheese 0.2.0";
+export const CAPTURE_GENERATOR = "Cheese 0.3.0";
 /** ReplayMod metadata file format version written by Cheese. */
 export const MCPR_FILE_FORMAT_VERSION = 14;
 

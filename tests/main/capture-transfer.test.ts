@@ -668,7 +668,7 @@ describe("ReplayMod .mcpr export and import", () => {
       fileFormat: "MCPR",
       fileFormatVersion: 14,
       protocol: 765,
-      generator: "Cheese 0.1.0",
+      generator: "Cheese 0.2.0",
       selfId: -1,
       players: [],
     });

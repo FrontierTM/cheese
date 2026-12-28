@@ -107,8 +107,7 @@ export function LiveActivityIndicators() {
           aria-label="Open bot activity"
           title={`Bots: ${bots.bots
             .map(
-              (bot) =>
-                `${bot.id} ${bot.username} (${botStatePresentation(bot.state).label.toLowerCase()})`,
+              (bot) => `${bot.username} (${botStatePresentation(bot.state).label.toLowerCase()})`,
             )
             .join(", ")}. Click to open live bot activity.`}
           className={CHIP}

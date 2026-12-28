@@ -41,6 +41,7 @@ import { ProxyLifecycleService } from "@/main/app/proxy/ProxyLifecycleService";
 import { AppSettingsService } from "@/main/app/settings/AppSettingsService";
 import { TransferRequestBroker } from "@/main/app/transfer/transferRequests";
 import { BotService } from "@/main/bots/BotService";
+import { SessionRenderService } from "@/main/bots/SessionRenderService";
 import type { BotFactory, BotServiceSnapshot } from "@/main/bots/types";
 import { PacketStore, type PacketStoreEvent, type StoredPacket } from "@/main/capture/PacketStore";
 import { CodecManager } from "@/main/codecs/CodecManager";
@@ -98,6 +99,7 @@ export class AppService {
   private readonly interceptService: InterceptService;
   private readonly accountActions: AccountActionsService;
   private readonly captureTransfer: CaptureTransferService;
+  private readonly sessionRender: SessionRenderService;
   private readonly bots: BotService;
   private readonly mcp: McpService;
   /** Import applies atomically and returns the full snapshot in its RPC response. */
@@ -165,6 +167,12 @@ export class AppService {
       now: this.now,
       onChanged: (snapshot) => this.emit("interceptChanged", { snapshot }),
     });
+    this.sessionRender = new SessionRenderService({
+      dataDir: options.dataDir,
+      downloadsDir: options.downloadsDir,
+      now: this.now,
+      bedrockSamplesPath: options.botRenderAssetsPath ?? null,
+    });
     this.proxyLifecycle = new ProxyLifecycleService({
       now: this.now,
       allowedVersions: this.catalog.versions,
@@ -174,13 +182,17 @@ export class AppService {
       saveSettings: (settings) => this.appSettings.saveStartSettings(settings),
       resolveSrv: this.resolveSrv,
       joinServerFactory: this.joinServerFactory,
-      capture: (record) => this.filterService.handleCapturedRecord(record),
+      capture: (record) => {
+        this.sessionRender.observePacket(record);
+        this.filterService.handleCapturedRecord(record);
+      },
       decodeCustomPayload: (input) => this.codecs.decode(input),
       interceptPacket: (input) => this.scriptService.interceptPacket(input),
       gatePacket: (input) => this.interceptService.gate(input),
       onSessionStarted: (session) => this.handleSessionStarted(session),
       onSessionEnded: () => this.handleSessionEnded(),
       onProxyError: (error) => this.handleProxyError(error),
+      getActiveBot: () => this.bots.getActiveBot(),
       logger: this.logging.logger,
       emitProxyStateChanged: (proxy) => this.emit("proxyStateChanged", { proxy }),
     });
@@ -215,6 +227,8 @@ export class AppService {
       getAccounts: () => this.accountService.list(),
       getSelectedAccountId: () => this.appSettings.getSettings().selectedAccountId,
       getPreferredVersion: () => this.appSettings.getSettings().version,
+      getProxyState: () => this.proxyLifecycle.getState(),
+      isProxyListeningOrStarting: () => this.proxyLifecycle.isListeningOrStarting(),
       botFactory: options.botFactory,
       bedrockSamplesPath: options.botRenderAssetsPath ?? null,
       onChanged: (snapshot) => this.emit("botsChanged", { snapshot }),
@@ -231,6 +245,10 @@ export class AppService {
 
   getBotService(): BotService {
     return this.bots;
+  }
+
+  getSessionRenderService(): SessionRenderService {
+    return this.sessionRender;
   }
 
   getBotsSnapshot(): BotServiceSnapshot {
@@ -381,6 +399,7 @@ export class AppService {
 
   private handleSessionStarted(session: SessionStartInfo): void {
     const startedAt = this.now();
+    this.sessionRender.sessionStarted(session);
     this.captureTransfer.sessionStarted(session, startedAt);
     this.logging.logSessionStarted(session, startedAt);
     this.scriptService.sessionStarted({
@@ -453,6 +472,7 @@ export class AppService {
 
   private handleSessionEnded(): void {
     const endedAt = this.now();
+    this.sessionRender.sessionEnded();
     this.captureTransfer.sessionEnded(endedAt);
     this.logging.logSessionEnded(endedAt);
     this.transferRequests.cancelAll();
@@ -720,6 +740,7 @@ export class AppService {
     this.filterService.dispose();
     await this.mcp.dispose();
     await this.bots.dispose();
+    this.sessionRender.dispose();
     await this.stopListening();
     this.transferRequests.cancelAll();
     this.packetStore.dispose();

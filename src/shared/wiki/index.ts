@@ -8,6 +8,11 @@ import {
 } from "@shared/contracts/models";
 import { payloadBasePacketName } from "@shared/protocol/customPayload";
 import { WIKI_ANCHOR_TITLES, WIKI_PACKET_ANCHORS } from "./wikiPacketMap";
+import {
+  WIKI_HISTORICAL_ANCHOR_TITLES,
+  WIKI_REVISION_DATA,
+  WIKI_VERSION_PAGES,
+} from "./wikiVersionData";
 
 /** Wiki page snapshot used for the curated packet map (refreshed manually). */
 export const WIKI_PAGE = {
@@ -106,52 +111,114 @@ function buildWikiUrl(baseUrl: string, anchor: string | null): string {
   return anchor ? `${baseUrl}#${anchor}` : baseUrl;
 }
 
+function withWikiRevision(baseUrl: string, revision: number): string {
+  const separator = baseUrl.includes("?") ? "&" : "?";
+  return `${baseUrl}${separator}oldid=${revision}`;
+}
+
+function anchorHeading(anchor: string): string {
+  return (
+    WIKI_ANCHOR_TITLES[anchor] ??
+    WIKI_HISTORICAL_ANCHOR_TITLES[anchor] ??
+    anchor.replaceAll("_", " ")
+  );
+}
+
 const UNKNOWN_PACKET_PREFIX = "unknown_packet";
 
 export function resolvePacketWikiTarget(input: PacketWikiInput): PacketWikiTarget {
   const baseName = wikiBasePacketName(input.name);
   const key = `${input.state}/${input.direction}/${baseName}`;
-  const mapped = WIKI_PACKET_ANCHORS[key];
-
-  let anchor: string | null;
-  let heading: string | null;
-  let match: WikiMatchKind;
-  if (mapped) {
-    const approximate = mapped.startsWith("~");
-    anchor = approximate ? mapped.slice(1) : mapped;
-    heading = WIKI_ANCHOR_TITLES[anchor] ?? anchor.replaceAll("_", " ");
-    match = approximate ? "approximate" : "exact";
-  } else {
-    const fallback = WIKI_STATE_FALLBACKS[input.state];
-    anchor = fallback.anchor;
-    heading = fallback.heading;
-    match = "state";
-  }
-
-  const pageUrl = stripFragment(input.wikiUrl);
   const relation = compareMinecraftVersionToWiki(input.version);
-  const pageMatchesVersion = relation === 0 && input.protocol === WIKI_PAGE.protocol;
   const newerThanWiki = relation > 0;
-  const url = buildWikiUrl(pageUrl, anchor);
+  const baseUrl = stripFragment(input.wikiUrl);
   const unknownName = baseName.startsWith(UNKNOWN_PACKET_PREFIX);
 
+  // Versions newer than the snapshot use the live page + development page hint.
+  // Older/equal versions use the revision that documents their own protocol.
+  const versionPage = !newerThanWiki ? WIKI_VERSION_PAGES[input.version] : undefined;
+  const revisionData =
+    versionPage && !versionPage.current
+      ? WIKI_REVISION_DATA[String(versionPage.revision)]
+      : undefined;
+
   const notes: string[] = [];
-  if (relation < 0) {
-    notes.push(
-      `Wiki page documents Java ${WIKI_PAGE.version} (protocol ${WIKI_PAGE.protocol}); this packet is from Java ${input.version} (protocol ${input.protocol}). Section matched by packet name — field layouts can differ for older versions.`,
-    );
-  } else if (relation > 0) {
-    notes.push(
-      `This packet is from Java ${input.version} (protocol ${input.protocol}), newer than the wiki page's documented Java ${WIKI_PAGE.version} (protocol ${WIKI_PAGE.protocol}). Section matched by packet name; check the development page for recent changes.`,
-    );
-  } else if (!pageMatchesVersion) {
-    notes.push(
-      `This packet reports protocol ${input.protocol}, while the wiki page documents Java ${WIKI_PAGE.version} (protocol ${WIKI_PAGE.protocol}). Section matched by packet name; field layouts can differ.`,
-    );
+  let anchor: string | null = null;
+  let heading: string;
+  let match: WikiMatchKind;
+  let pageUrl: string;
+  let pageVersion: string;
+  let pageProtocol: number;
+  let pageRevision: number | undefined;
+  let pageTimestamp: string | undefined;
+  let archived = false;
+  let pageMatchesVersion: boolean;
+
+  if (revisionData) {
+    archived = true;
+    pageRevision = revisionData.revision;
+    pageTimestamp = revisionData.timestamp;
+    pageVersion = revisionData.version;
+    pageProtocol = revisionData.protocol;
+    pageUrl = withWikiRevision(baseUrl, revisionData.revision);
+    pageMatchesVersion = pageVersion === input.version && pageProtocol === input.protocol;
+    const mapped = revisionData.anchors[key];
+    if (mapped) {
+      const approximate = mapped.startsWith("~");
+      anchor = approximate ? mapped.slice(1) : mapped;
+      heading = anchorHeading(anchor);
+      match = approximate ? "approximate" : "exact";
+    } else {
+      anchor = revisionData.stateAnchors[input.state] || null;
+      heading = WIKI_STATE_FALLBACKS[input.state].heading;
+      match = "state";
+    }
+    if (!pageMatchesVersion) {
+      const layout =
+        pageProtocol === input.protocol
+          ? "Same protocol, so section layouts match."
+          : "Field layouts can differ between these protocols.";
+      notes.push(
+        `Showing the archived wiki revision (${revisionData.revision}) that documents Java ${pageVersion} (protocol ${pageProtocol}); this packet is from Java ${input.version} (protocol ${input.protocol}). ${layout}`,
+      );
+    }
+  } else {
+    // Current snapshot or an unknown older label: keep the live page mapping.
+    const mapped = WIKI_PACKET_ANCHORS[key];
+    pageUrl = baseUrl;
+    pageVersion = WIKI_PAGE.version;
+    pageProtocol = WIKI_PAGE.protocol;
+    pageMatchesVersion = relation === 0 && input.protocol === WIKI_PAGE.protocol;
+    if (mapped) {
+      const approximate = mapped.startsWith("~");
+      anchor = approximate ? mapped.slice(1) : mapped;
+      heading = anchorHeading(anchor);
+      match = approximate ? "approximate" : "exact";
+    } else {
+      anchor = WIKI_STATE_FALLBACKS[input.state].anchor;
+      heading = WIKI_STATE_FALLBACKS[input.state].heading;
+      match = "state";
+    }
+    if (relation < 0) {
+      notes.push(
+        `Wiki page documents Java ${WIKI_PAGE.version} (protocol ${WIKI_PAGE.protocol}); this packet is from Java ${input.version} (protocol ${input.protocol}). Section matched by packet name — field layouts can differ for older versions.`,
+      );
+    } else if (relation > 0) {
+      notes.push(
+        `This packet is from Java ${input.version} (protocol ${input.protocol}), newer than the wiki page's documented Java ${WIKI_PAGE.version} (protocol ${WIKI_PAGE.protocol}). Section matched by packet name; check the development page for recent changes.`,
+      );
+    } else if (!pageMatchesVersion) {
+      notes.push(
+        `This packet reports protocol ${input.protocol}, while the wiki page documents Java ${WIKI_PAGE.version} (protocol ${WIKI_PAGE.protocol}). Section matched by packet name; field layouts can differ.`,
+      );
+    }
   }
+
   if (match === "approximate") {
     notes.push(
-      "Mapped to the closest current wiki section because this packet was renamed or merged across versions.",
+      archived
+        ? "Mapped to the closest section on this version's wiki revision because the packet was renamed or merged across versions."
+        : "Mapped to the closest current wiki section because this packet was renamed or merged across versions.",
     );
   } else if (match === "state") {
     notes.push(
@@ -160,6 +227,7 @@ export function resolvePacketWikiTarget(input: PacketWikiInput): PacketWikiTarge
         : `No wiki section is mapped to "${baseName}" for this state; showing the ${heading} section instead.`,
     );
   }
+  const url = buildWikiUrl(pageUrl, anchor);
 
   return {
     version: input.version,
@@ -173,8 +241,11 @@ export function resolvePacketWikiTarget(input: PacketWikiInput): PacketWikiTarge
     url,
     pageUrl,
     pageTitle: WIKI_PAGE.title,
-    pageVersion: WIKI_PAGE.version,
-    pageProtocol: WIKI_PAGE.protocol,
+    pageVersion,
+    pageProtocol,
+    ...(pageRevision !== undefined ? { pageRevision } : {}),
+    ...(pageTimestamp !== undefined ? { pageTimestamp } : {}),
+    ...(archived ? { archived: true } : {}),
     pageMatchesVersion,
     newerThanWiki,
     match,

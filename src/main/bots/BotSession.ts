@@ -5,22 +5,16 @@ import {
   chatText,
   collectHudState,
   describeBotLifecycle,
-  type HudEventState,
   roundPoint,
   toFiniteNumber,
   toPoint,
 } from "./botState";
-import {
-  BOT_CHAT_HISTORY_LIMIT,
-  BOT_CONTROL_NAMES,
-  MINECRAFT_BOT_DEFAULT_MAX_HEALTH,
-} from "./constants";
+import { BOT_CONTROL_NAMES, MINECRAFT_BOT_DEFAULT_MAX_HEALTH } from "./constants";
 import { clamp } from "./entities/geometry";
 import { BotError } from "./errors";
+import { HudEventTracker } from "./hudEvents";
 import type {
-  BotActionBarState,
   BotAuthMode,
-  BotChatMessage,
   BotControlName,
   BotFollowInput,
   BotFollowResult,
@@ -29,14 +23,12 @@ import type {
   BotLookInput,
   BotNavigationSnapshot,
   BotStopResult,
-  BotTitleState,
   BotWalkInput,
   BotWalkResult,
   MineflayerBot,
 } from "./types";
 
 export interface BotSessionOptions {
-  id: string;
   label: string | null;
   host: string;
   port: number;
@@ -67,7 +59,6 @@ function normalizeAngle(radians: number): number {
 }
 
 export class BotSession extends EventEmitter {
-  readonly id: string;
   readonly bot: MineflayerBot;
   readonly viewDistance: number;
   private readonly now: () => number;
@@ -75,26 +66,20 @@ export class BotSession extends EventEmitter {
   private readonly botListeners: Array<[string, (...args: any[]) => void]> = [];
   private readonly rawClientListeners: Array<[string, (...args: any[]) => void]> = [];
   private readonly cookies = new Map<string, Buffer>();
-  private readonly chatHistory: BotChatMessage[] = [];
   private readonly controls = new Set<BotControlName>();
   private readonly controlTimers = new Map<BotControlName, ReturnType<typeof setTimeout>>();
   private readonly navigator: BotNavigator;
-  private actionBar: BotActionBarState | null = null;
-  private titleState: BotTitleState | null = null;
-  private titleTimes = { fadeInTicks: 10, stayTicks: 70, fadeOutTicks: 20 };
-  private chatSequence = 0;
+  private readonly hudEvents: HudEventTracker;
   private manualDisconnect = false;
   private closedEmitted = false;
 
   constructor(options: BotSessionOptions) {
     super();
-    this.id = options.id;
     this.bot = options.bot;
     this.viewDistance = options.viewDistance;
     this.now = options.now;
     const createdAt = this.now();
     this.info = {
-      id: options.id,
       label: options.label,
       username: options.username,
       host: options.host,
@@ -123,6 +108,14 @@ export class BotSession extends EventEmitter {
     this.navigator = new BotNavigator(this.bot, this.now, (snapshot) =>
       this.emit("navigation", snapshot),
     );
+    this.hudEvents = new HudEventTracker({
+      now: this.now,
+      getUuidToUsername: () => this.bot.uuidToUsername,
+      onChanged: () => {
+        this.touch();
+        this.emit("hud");
+      },
+    });
     this.attachListeners();
     this.attachRawPacketCapture();
   }
@@ -250,67 +243,7 @@ export class BotSession extends EventEmitter {
       this.touch();
       this.emit("state");
     });
-    this.listen(
-      "message",
-      (jsonMsg: unknown, position: unknown, sender: unknown, verified: unknown) => {
-        const channel =
-          position === "system" ? "system" : position === "game_info" ? "game_info" : "chat";
-        if (channel === "game_info") return;
-        const rendered = chatText(jsonMsg);
-        if (!rendered.text.trim()) return;
-        let senderName: string | null = null;
-        if (typeof sender === "string" && sender) {
-          const uuidToUsername = this.bot.uuidToUsername;
-          senderName =
-            uuidToUsername && typeof uuidToUsername[sender] === "string"
-              ? uuidToUsername[sender]
-              : sender;
-        }
-        this.pushChat({
-          channel,
-          sender: senderName,
-          text: rendered.text,
-          motd: rendered.motd,
-          verified: typeof verified === "boolean" ? verified : null,
-        });
-        this.touch();
-        this.emit("hud");
-      },
-    );
-    this.listen("actionBar", (jsonMsg: unknown) => {
-      const rendered = chatText(jsonMsg);
-      this.actionBar = {
-        text: rendered.text,
-        motd: rendered.motd,
-        updatedAt: this.now(),
-      };
-      this.touch();
-      this.emit("hud");
-    });
-    this.listen("title", (text: unknown, type: unknown) => {
-      const rendered = typeof text === "string" ? text : chatText(text).motd;
-      const next = this.ensureTitleState();
-      if (type === "subtitle") next.subtitle = rendered;
-      else next.title = rendered;
-      next.updatedAt = this.now();
-      this.touch();
-      this.emit("hud");
-    });
-    this.listen("title_times", (fadeIn: unknown, stay: unknown, fadeOut: unknown) => {
-      this.titleTimes = {
-        fadeInTicks: Math.max(0, toFiniteNumber(fadeIn, this.titleTimes.fadeInTicks)),
-        stayTicks: Math.max(0, toFiniteNumber(stay, this.titleTimes.stayTicks)),
-        fadeOutTicks: Math.max(0, toFiniteNumber(fadeOut, this.titleTimes.fadeOutTicks)),
-      };
-      const next = this.ensureTitleState();
-      Object.assign(next, this.titleTimes);
-      next.updatedAt = this.now();
-      this.emit("hud");
-    });
-    this.listen("title_clear", () => {
-      this.titleState = null;
-      this.emit("hud");
-    });
+    this.hudEvents.attach((event, handler) => this.listen(event, handler));
   }
 
   private listen(event: string, handler: (...args: any[]) => void): void {
@@ -344,36 +277,6 @@ export class BotSession extends EventEmitter {
       }
     }
     this.rawClientListeners.length = 0;
-  }
-
-  private ensureTitleState(): BotTitleState {
-    if (!this.titleState) {
-      this.titleState = {
-        title: null,
-        subtitle: null,
-        updatedAt: this.now(),
-        ...this.titleTimes,
-      };
-    }
-    return this.titleState;
-  }
-
-  private pushChat(input: {
-    channel: BotChatMessage["channel"];
-    sender: string | null;
-    text: string;
-    motd: string;
-    verified: boolean | null;
-  }): void {
-    this.chatSequence += 1;
-    this.chatHistory.push({
-      id: this.chatSequence,
-      timestamp: this.now(),
-      ...input,
-    });
-    if (this.chatHistory.length > BOT_CHAT_HISTORY_LIMIT) {
-      this.chatHistory.splice(0, this.chatHistory.length - BOT_CHAT_HISTORY_LIMIT);
-    }
   }
 
   private touch(timestamp = this.now()): void {
@@ -454,12 +357,7 @@ export class BotSession extends EventEmitter {
 
   getHudState(): BotHudState {
     this.refresh();
-    const events: HudEventState = {
-      chat: this.chatHistory,
-      actionBar: this.actionBar,
-      title: this.titleState,
-    };
-    return collectHudState(this.bot, events, this.now());
+    return collectHudState(this.bot, this.hudEvents.snapshot(), this.now());
   }
 
   getControls(): BotControlName[] {
@@ -498,9 +396,9 @@ export class BotSession extends EventEmitter {
     throw new BotError(
       "bot_not_ready",
       `Bot is not ready to ${action}`,
-      `Bot ${this.id} is ${describeBotLifecycle(this.info.state)}${this.info.error ? `: ${this.info.error}` : "."}`,
+      `The bot is ${describeBotLifecycle(this.info.state)}${this.info.error ? `: ${this.info.error}` : "."}`,
       "Call get_bot_state to inspect the connection, or launch_bot again once the server is reachable.",
-      { botId: this.id, state: this.info.state, error: this.info.error },
+      { state: this.info.state, error: this.info.error },
     );
   }
 

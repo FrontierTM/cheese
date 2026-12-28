@@ -760,7 +760,6 @@ const BOTS_SNAPSHOT: BotServiceSnapshot = {
   ready: 1,
   bots: [
     {
-      id: "bot-1",
       label: "Probe",
       username: "CheeseMcpBot",
       host: "play.example.com",
@@ -790,7 +789,6 @@ const BOTS_SNAPSHOT: BotServiceSnapshot = {
   recentActivity: [
     {
       id: 5,
-      botId: "bot-1",
       username: "CheeseMcpBot",
       kind: "render",
       message: "Rendered screenshot 640×360 PNG",
@@ -799,7 +797,6 @@ const BOTS_SNAPSHOT: BotServiceSnapshot = {
     },
     {
       id: 4,
-      botId: "bot-1",
       username: "CheeseMcpBot",
       kind: "action",
       message: "Aimed camera to yaw 135°, pitch 12.5°",
@@ -808,7 +805,6 @@ const BOTS_SNAPSHOT: BotServiceSnapshot = {
     },
     {
       id: 3,
-      botId: "bot-1",
       username: "CheeseMcpBot",
       kind: "action",
       message: "Chat: chunk borders fixed",
@@ -817,7 +813,6 @@ const BOTS_SNAPSHOT: BotServiceSnapshot = {
     },
     {
       id: 2,
-      botId: "bot-1",
       username: "CheeseMcpBot",
       kind: "state",
       message: "Spawned on play.example.com:25565 (Java 1.21.4)",
@@ -826,7 +821,6 @@ const BOTS_SNAPSHOT: BotServiceSnapshot = {
     },
     {
       id: 1,
-      botId: "bot-1",
       username: "CheeseMcpBot",
       kind: "launch",
       message: "Launched on play.example.com:25565 as CheeseMcpBot (Java 1.21.4)",

@@ -11,6 +11,7 @@ import { registerFilterTools } from "./tools/filterTools";
 import { registerInterceptTools, summarizeInterceptSnapshot } from "./tools/interceptTools";
 import { registerPacketTools } from "./tools/packetTools";
 import { registerScriptTools } from "./tools/scriptTools";
+import { registerSessionTools } from "./tools/sessionTools";
 import { attachMcpUsageTracker } from "./tools/toolUtils";
 import { registerWorkspaceTools } from "./tools/workspaceTools";
 
@@ -23,8 +24,8 @@ export const MCP_INSTRUCTIONS = [
   "Inspect packets with get_packet, get_packet_json, get_packet_hex, get_packet_field_map, get_packet_wiki, and get_packet_matches.",
   "Automate live traffic with event scripts: read get_script_api_reference, then list_scripts, get_script, save_script, set_script_enabled, get_script_logs, and delete_script. Scripts have Node.js access (require, process, fs, fetch) and can drop, rewrite, or send live packets.",
   "Intercept and edit live packets: read get_intercept_snapshot, manage pause rules with save_intercept_rule, delete_intercept_rule, and set_intercept_rule_enabled, and toggle interception with set_intercept_enabled. When a packet pauses, inspect it with get_intercept_packet and resolve it with resume_intercept_packet (optionally with edited dataJson) or drop_intercept_packet. Enabling interception can freeze a live session until paused packets are resolved.",
-  "Launch one exclusive Mineflayer bot per Cheese window with launch_bot (host, port, username or saved accountId, optional version; disconnect it before launching another), inspect it with list_bots, get_bot_state, and get_bot_hud, navigate it with bot_walk_to (A* pathfinding to coordinates), bot_follow (follow a player or entity), and bot_stop, and drive it with bot_chat, bot_look, bot_control, bot_click_slot, bot_close_window, and disconnect_bot.",
-  "Render the bot's packet-derived game view without a Minecraft client screenshot: bot_screenshot returns PNG/JPEG MCP image content with the world plus in-game HUD (scoreboard, boss bars, chat, action bar, title/subtitle, hotbar, hearts/armor/hunger/air/XP, tab list, menus, effects). bot_panorama renders a multi-face panorama. get_bot_render_info reports engine and asset status; install_bot_render_assets fetches optional player/mob models.",
+  "A Cheese window handles one Minecraft session at a time: a Mineflayer bot and a proxied Minecraft session are mutually exclusive. Launch one exclusive Mineflayer bot per Cheese window with launch_bot (host, port, username or saved accountId, optional version; disconnect it before launching another, and stop listening/disconnect the proxied client first), inspect it with get_bot_state and get_bot_hud, navigate it with bot_walk_to (A* pathfinding to coordinates), bot_follow (follow a player or entity), and bot_stop, and drive it with bot_chat, bot_look, bot_control, bot_click_slot, bot_close_window, and disconnect_bot.",
+  "Render packet-derived game views without a Minecraft client screenshot: bot_screenshot renders the bot (or the active proxied session when no bot is active), session_screenshot renders the Minecraft session connected through the Cheese proxy, and the generic screenshot tool picks whichever session is active. All return PNG/JPEG MCP image content with the world plus in-game HUD (scoreboard, boss bars, chat, action bar, title/subtitle, hotbar, hearts/armor/hunger/air/XP, tab list, menus, effects). bot_panorama, session_panorama, and panorama render multi-face panoramas; get_session_state and get_session_hud inspect the proxied session. get_bot_render_info reports engine and asset status; install_bot_render_assets fetches optional player/mob models.",
   "Analyze traffic with get_stats. Export single packets with save_packet, packet data with export_packets, captures with export_capture, and a complete backup bundle with export_everything.",
   "Read tools are safe; write/destructive tools change live app state (settings, capture, filters, proxy, accounts, scripts) and should only be used when the user asks for that change.",
 ].join(" ");
@@ -77,6 +78,7 @@ export function createCheeseMcpServer(backend: AppService, tracker?: McpUsageTra
   registerScriptTools(server, backend);
   registerInterceptTools(server, backend);
   registerBotTools(server, backend);
+  registerSessionTools(server, backend);
   registerExportTools(server, backend);
 
   server.registerResource(
@@ -91,6 +93,7 @@ export function createCheeseMcpServer(backend: AppService, tracker?: McpUsageTra
       tracked("resource", "overview", () => {
         const bootstrap = backend.getBootstrap();
         const stats = computeCaptureStats(bootstrap.packets);
+        const bots = backend.getBotsSnapshot();
         return jsonResource(uri, {
           proxy: bootstrap.proxy,
           capture: {
@@ -101,7 +104,7 @@ export function createCheeseMcpServer(backend: AppService, tracker?: McpUsageTra
           },
           settings: bootstrap.settings,
           intercept: summarizeInterceptSnapshot(backend.getInterceptSnapshot()),
-          bots: backend.getBotsSnapshot(),
+          bots: { total: bots.total, active: bots.active, ready: bots.ready },
           preferences: {
             ...bootstrap.preferences,
             mcp: { ...bootstrap.preferences.mcp, authToken: "[redacted]" },
@@ -178,30 +181,6 @@ export function createCheeseMcpServer(backend: AppService, tracker?: McpUsageTra
         return jsonResource(uri, {
           ...snapshot,
           pausedPacket: paused?.ok ? paused.data.packet : null,
-        });
-      }),
-  );
-
-  server.registerResource(
-    "bots",
-    "cheese://bots",
-    {
-      title: "Cheese Mineflayer bot",
-      description:
-        "Live window bot, connection state, HUD/render warnings, renderer engine status, and optional asset pack availability as JSON.",
-      mimeType: "application/json",
-    },
-    async (uri) =>
-      tracked("resource", "bots", async () => {
-        const renderInfo = await backend.getBotService().getRenderInfo();
-        return jsonResource(uri, {
-          ...backend.getBotsSnapshot(),
-          render: {
-            engine: renderInfo.engine.id,
-            library: renderInfo.engine.library,
-            assets: renderInfo.assets,
-            supportedBotVersions: renderInfo.supportedBotVersions,
-          },
         });
       }),
   );
@@ -321,18 +300,13 @@ export function createCheeseMcpServer(backend: AppService, tracker?: McpUsageTra
           .string()
           .optional()
           .describe("What to observe or do with the bot, for example check chat."),
-        botId: z
-          .string()
-          .optional()
-          .describe("Optional bot id; omit to use the current window bot."),
       }),
     },
-    ({ goal, botId }) =>
+    ({ goal }) =>
       tracked("prompt", "monitor_bot", () => {
         const target = goal?.trim()
           ? `Goal: ${goal.trim()}.`
           : "Goal: inspect the bot's current view and HUD.";
-        const botArg = botId ? `{ id: "${botId}" }` : "{}";
         return {
           description: "Inspect a Mineflayer bot and render its packet-derived game view.",
           messages: [
@@ -342,9 +316,9 @@ export function createCheeseMcpServer(backend: AppService, tracker?: McpUsageTra
                 type: "text",
                 text: [
                   target,
-                  "Start with list_bots. If no bot is launched, call launch_bot with the server host, port, and a username or saved accountId, then wait for state ready.",
-                  `Call get_bot_state with ${botArg} to read position, navigation status, vitals, nearby entities, scoreboards, boss bars, chat, action bar, title, tab list, hotbar, effects, and any open menu.`,
-                  `Call bot_screenshot with ${botArg} (include_hud: true) to get the rendered PNG/JPEG image content; add showTabList for the tab list overlay and save: true to write it to disk. Use bot_panorama for a wide world view.`,
+                  "Call get_bot_state first; if it reports bot_not_found (no bot is launched), call launch_bot with the server host, port, and a username or saved accountId, then wait for state ready.",
+                  "Call get_bot_state to read position, navigation status, vitals, nearby entities, scoreboards, boss bars, chat, action bar, title, tab list, hotbar, effects, and any open menu.",
+                  "Call bot_screenshot (include_hud: true) to get the rendered PNG/JPEG image content; add showTabList for the tab list overlay and save: true to write it to disk. Use bot_panorama for a wide world view.",
                   "Move the bot with bot_walk_to using coordinates from get_bot_state (A* pathfinding around obstacles; waits for arrival by default), use bot_follow to track a player or entity, and use bot_stop to cancel navigation.",
                   "Use get_bot_render_info if entities look missing; install_bot_render_assets fetches the optional bedrock-samples pack. Only act on the live server with bot_walk_to, bot_follow, bot_stop, bot_chat, bot_look, bot_control, bot_click_slot, or bot_close_window when the goal requires it.",
                 ].join("\n"),

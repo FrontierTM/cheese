@@ -32,6 +32,7 @@ if (!browserPath) {
 
 const profileDir = mkdtempSync(join(tmpdir(), "cheese-preview-"));
 const port = 9300 + Math.floor(Math.random() * 400);
+//noinspection DuplicatedCode
 const browser = spawn(
   browserPath,
   [
@@ -429,7 +430,7 @@ const scenarios = {
       window.__previewEmit("botsChanged", { snapshot: {
         total: 1, active: 1, ready: 1,
         bots: [{
-          id: "bot-1", label: "Probe", username: "CheeseMcpBot", host: "play.example.com", port: 25565,
+          label: "Probe", username: "CheeseMcpBot", host: "play.example.com", port: 25565,
           requestedVersion: "1.21.4", version: "1.21.4", auth: "offline", state: "ready",
           connected: true, spawned: true, kicked: false, error: null, authPrompt: null,
           createdAt: now - 42000, connectedAt: now - 41000, spawnedAt: now - 39500, endedAt: null,
@@ -437,7 +438,7 @@ const scenarios = {
           health: 19, food: 14, ping: 38, warnings: []
         }],
         recentActivity: [{
-          id: 6, botId: "bot-1", username: "CheeseMcpBot", kind: "action",
+          id: 6, username: "CheeseMcpBot", kind: "action",
           message: "Held forward for 1500 ms", timestamp: now, status: "ok"
         }]
       }});

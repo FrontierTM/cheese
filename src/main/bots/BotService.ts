@@ -4,14 +4,16 @@ import {
   type BotActivityEntry,
   type BotActivityKind,
   type BotActivityStatus,
+  isBotActiveState,
 } from "@shared/contracts/bots";
-import type { Account } from "@shared/contracts/models";
+import type { Account, ProxyState } from "@shared/contracts/models";
 import { isValidUsername } from "@shared/validation/validation";
 import { BotRenderer, type RenderSessionData } from "./BotRenderer";
 import { BotSession } from "./BotSession";
 import { collectNearbyEntities, describeBotLifecycle, serializeWindow } from "./botState";
 import { BOT_DEFAULT_VIEW_DISTANCE, MINECRAFT_BOT_DEFAULT_VERSION } from "./constants";
 import { BotError } from "./errors";
+import { loadMineflayer, resetMineflayerRuntime } from "./mineflayerRuntime";
 import type {
   BotAuthMode,
   BotControlName,
@@ -34,20 +36,6 @@ import type {
   ScreenshotResult,
 } from "./types";
 
-type MineflayerModule = typeof import("mineflayer");
-
-let mineflayerPromise: Promise<MineflayerModule> | null = null;
-
-async function loadMineflayer(): Promise<MineflayerModule> {
-  if (!mineflayerPromise) {
-    mineflayerPromise = import("mineflayer").then((imported) => {
-      const withDefault = imported as unknown as { default?: MineflayerModule };
-      return (withDefault.default?.createBot ? withDefault.default : imported) as MineflayerModule;
-    });
-  }
-  return mineflayerPromise;
-}
-
 export interface BotServiceOptions {
   dataDir: string;
   downloadsDir: string;
@@ -57,6 +45,10 @@ export interface BotServiceOptions {
   getPreferredVersion: () => string | undefined;
   botFactory?: BotFactory;
   bedrockSamplesPath?: string | null;
+  /** Current proxy state; an active proxy listener/session owns the window's session slot. */
+  getProxyState?: () => ProxyState;
+  /** True while the proxy is starting or listening, even before sessionActive flips. */
+  isProxyListeningOrStarting?: () => boolean;
   /** Fired whenever a bot changes state, acts, renders, or disconnects. */
   onChanged?: (snapshot: BotServiceSnapshot) => void;
 }
@@ -65,10 +57,6 @@ export interface LaunchBotResult {
   info: BotInfo;
   timedOut: boolean;
   warning: string | null;
-}
-
-function isActiveState(state: BotLifecycleState): boolean {
-  return state === "connecting" || state === "spawning" || state === "ready";
 }
 
 function previewMessage(text: string, limit = 78): string {
@@ -85,10 +73,9 @@ function describeLaunchFailure(info: BotInfo): BotError {
   return new BotError(
     "bot_launch_failed",
     "Could not launch bot",
-    `Bot ${info.id} (${info.username}) ${info.kicked ? "was kicked" : "failed to spawn"}: ${message}`,
+    `Bot (${info.username}) ${info.kicked ? "was kicked" : "failed to spawn"}: ${message}`,
     "Check the host, port, version, account mode, and server whitelist, then launch again.",
     {
-      botId: info.id,
       state: info.state,
       kicked: info.kicked,
       error: info.error,
@@ -104,7 +91,6 @@ export class BotService {
   private readonly recentActivity: BotActivityEntry[] = [];
   private activitySequence = 1;
   private heartbeat: ReturnType<typeof setInterval> | null = null;
-  private nextId = 1;
   private disposed = false;
 
   constructor(private readonly options: BotServiceOptions) {
@@ -128,7 +114,6 @@ export class BotService {
   }
 
   private recordActivity(input: {
-    botId: string;
     username: string;
     kind: BotActivityKind;
     message: string;
@@ -136,7 +121,6 @@ export class BotService {
   }): void {
     this.recentActivity.unshift({
       id: this.activitySequence++,
-      botId: input.botId,
       username: input.username,
       kind: input.kind,
       message: input.message.slice(0, 300),
@@ -154,7 +138,7 @@ export class BotService {
   }
 
   private hasActiveSession(): boolean {
-    return this.session !== null && isActiveState(this.session.getInfo().state);
+    return this.session !== null && isBotActiveState(this.session.getInfo().state);
   }
 
   private ensureHeartbeat(): void {
@@ -183,7 +167,7 @@ export class BotService {
     const previous = this.lastBotState;
     if (previous !== info.state) {
       this.lastBotState = info.state;
-      const base = { botId: info.id, username: info.username };
+      const base = { username: info.username };
       switch (info.state) {
         case "spawning":
           this.recordActivity({ ...base, kind: "state", message: "Logged in to the server" });
@@ -214,7 +198,7 @@ export class BotService {
           break;
       }
     }
-    if (isActiveState(info.state)) this.ensureHeartbeat();
+    if (isBotActiveState(info.state)) this.ensureHeartbeat();
     else if (!this.hasActiveSession()) this.stopHeartbeat();
     this.notifyChanged();
   }
@@ -222,7 +206,7 @@ export class BotService {
   private handleSessionNavigation(session: BotSession): void {
     if (this.session !== session) return;
     const navigation = session.getNavigationState();
-    const base = { botId: session.id, username: session.getInfo().username };
+    const base = { username: session.getInfo().username };
     const goal = navigation.goal;
     if (navigation.status === "walking" && goal?.kind === "near") {
       this.recordActivity({
@@ -289,9 +273,8 @@ export class BotService {
     this.ensureUsable();
     try {
       const result = await this.renderer.installAssets();
-      if (this.session) this.renderer.releaseBot(this.session.id);
+      if (this.session) this.renderer.releaseBot();
       this.recordActivity({
-        botId: "mcp",
         username: "Cheese",
         kind: "action",
         message: result.alreadyPresent
@@ -302,7 +285,6 @@ export class BotService {
       return result;
     } catch (error) {
       this.recordActivity({
-        botId: "mcp",
         username: "Cheese",
         kind: "error",
         status: "error",
@@ -315,8 +297,30 @@ export class BotService {
     }
   }
 
-  private nextBotId(): string {
-    return `bot-${this.nextId++}`;
+  /**
+   * A window owns at most one Minecraft session. A proxied session (or a
+   * listening proxy that a client can join) blocks launching a bot.
+   */
+  private assertNoProxySession(): void {
+    const proxyState = this.options.getProxyState?.();
+    const starting = this.options.isProxyListeningOrStarting?.() === true;
+    const listening = proxyState?.status === "listening" || starting;
+    if (!listening) return;
+    const sessionActive = proxyState?.sessionActive === true;
+    throw new BotError(
+      "session_active",
+      "A session is already active",
+      sessionActive
+        ? "Cheese handles one Minecraft session per window. Disconnect the Minecraft client before launching a bot."
+        : "Cheese handles one Minecraft session per window. Cheese is listening for a Minecraft client; stop listening before launching a bot.",
+      sessionActive
+        ? "Disconnect the Minecraft client or stop listening, then launch the bot."
+        : "Stop listening, then launch the bot.",
+      {
+        proxyStatus: proxyState?.status ?? "listening",
+        sessionActive,
+      },
+    );
   }
 
   private resolveAccount(accountId: string | undefined): Account | null {
@@ -384,15 +388,16 @@ export class BotService {
     waitOptions: { waitForSpawn?: boolean; spawnTimeoutMs?: number } = {},
   ): Promise<LaunchBotResult> {
     this.ensureUsable();
+    this.assertNoProxySession();
     if (this.session) {
       const current = this.session.getInfo();
-      if (isActiveState(current.state)) {
+      if (isBotActiveState(current.state)) {
         throw new BotError(
           "bot_already_running",
           "A bot is already running",
-          `Only one Mineflayer bot is allowed per Cheese window. Bot ${current.id} (${current.username}) is ${describeBotLifecycle(current.state)}.`,
-          "Call list_bots, disconnect the current bot with disconnect_bot, then launch another.",
-          { botId: current.id, username: current.username, state: current.state },
+          `Only one Mineflayer bot is allowed per Cheese window. The current bot (${current.username}) is ${describeBotLifecycle(current.state)}.`,
+          "Disconnect the current bot with disconnect_bot, then launch another.",
+          { username: current.username, state: current.state },
         );
       }
     }
@@ -482,9 +487,7 @@ export class BotService {
       );
     }
 
-    const id = this.nextBotId();
     const session = new BotSession({
-      id,
       label: input.label?.trim() || null,
       host,
       port: input.port,
@@ -501,18 +504,17 @@ export class BotService {
     session.on("navigation", () => this.handleSessionNavigation(session));
     if (authPrompt) session.setAuthPrompt(authPrompt);
     session.on("closed", () => {
-      this.renderer.releaseBot(id);
+      this.renderer.releaseBot();
     });
     const previousSession = this.session;
     this.session = session;
     this.lastBotState = "connecting";
     if (previousSession) {
       // Replace a retained terminal session; active sessions are rejected above.
-      this.renderer.releaseBot(previousSession.id);
+      this.renderer.releaseBot();
       previousSession.dispose();
     }
     this.recordActivity({
-      botId: id,
       username: identity.username,
       kind: "launch",
       message: `Launched on ${host}:${input.port} as ${identity.username} (Java ${requestedVersion})${
@@ -530,11 +532,11 @@ export class BotService {
     } else {
       const timeoutMs = Math.max(500, waitOptions.spawnTimeoutMs ?? 15_000);
       info = await session.waitForReady(timeoutMs);
-      if (isActiveState(info.state) && info.state !== "ready") {
+      if (isBotActiveState(info.state) && info.state !== "ready") {
         timedOut = true;
         warning = info.authPrompt
           ? `Microsoft sign-in is waiting. Open ${info.authPrompt.verificationUri} and enter code ${info.authPrompt.userCode}, then call get_bot_state.`
-          : `Bot ${id} is ${describeBotLifecycle(info.state)} after ${timeoutMs} ms and may still spawn. Call get_bot_state to check again.`;
+          : `The bot is ${describeBotLifecycle(info.state)} after ${timeoutMs} ms and may still spawn. Call get_bot_state to check again.`;
       }
     }
     if (info.state === "error" || info.state === "disconnected") {
@@ -547,7 +549,7 @@ export class BotService {
     const bots = this.session ? [this.withRenderWarnings(this.session)] : [];
     return {
       total: bots.length,
-      active: bots.filter((bot) => isActiveState(bot.state)).length,
+      active: bots.filter((bot) => isBotActiveState(bot.state)).length,
       ready: bots.filter((bot) => bot.state === "ready").length,
       bots,
       recentActivity: this.recentActivity.map((entry) => ({ ...entry })),
@@ -563,16 +565,8 @@ export class BotService {
     return info;
   }
 
-  private resolveSession(botId?: string): BotSession {
-    if (this.session && (!botId || this.session.id === botId)) return this.session;
-    if (botId) {
-      throw new BotError(
-        "bot_not_found",
-        "Bot not found",
-        `No bot with id “${botId}” exists.`,
-        "Call list_bots to see the current bot, or omit id to use it.",
-      );
-    }
+  private resolveSession(): BotSession {
+    if (this.session) return this.session;
     throw new BotError(
       "bot_not_found",
       "No bot is running",
@@ -581,27 +575,34 @@ export class BotService {
     );
   }
 
-  private requireReadySession(botId?: string, action = "render"): BotSession {
-    const session = this.resolveSession(botId);
+  private requireReadySession(action = "render"): BotSession {
+    const session = this.resolveSession();
     const info = session.getInfo();
     if (info.state !== "ready" || !info.spawned) {
       throw new BotError(
         "bot_not_ready",
         `Bot is not ready to ${action}`,
-        `Bot ${info.id} is ${describeBotLifecycle(info.state)}${info.error ? `: ${info.error}` : "."}`,
+        `The bot is ${describeBotLifecycle(info.state)}${info.error ? `: ${info.error}` : "."}`,
         "Call get_bot_state to inspect the connection; wait for spawn or disconnect and launch again.",
-        { botId: info.id, state: info.state, error: info.error },
+        { state: info.state, error: info.error },
       );
     }
     return session;
   }
 
-  listBots(): BotServiceSnapshot {
-    return this.snapshot();
+  /** Whether a bot in this window is currently connecting, spawning, or ready. */
+  hasActiveBot(): boolean {
+    return this.hasActiveSession();
   }
 
-  getSnapshot(botId?: string): BotSnapshot {
-    const session = this.resolveSession(botId);
+  /** Active bot details, or null when no bot holds the session slot. */
+  getActiveBot(): BotInfo | null {
+    if (!this.session || !this.hasActiveSession()) return null;
+    return this.session.getInfo();
+  }
+
+  getSnapshot(): BotSnapshot {
+    const session = this.resolveSession();
     const info = this.withRenderWarnings(session);
     const summary = this.renderer.getSummary();
     return {
@@ -614,17 +615,17 @@ export class BotService {
     };
   }
 
-  getHud(botId?: string) {
-    const session = this.resolveSession(botId);
-    return { botId: session.id, hud: session.getHudState() };
+  getHud() {
+    const session = this.resolveSession();
+    return { hud: session.getHudState() };
   }
 
-  disconnectBot(botId?: string, reason?: string): { bot: BotInfo } {
-    const session = this.resolveSession(botId);
+  disconnectBot(reason?: string): { bot: BotInfo } {
+    const session = this.resolveSession();
     const username = session.getInfo().username;
     const previousState = session.getInfo().state;
     session.requestDisconnect(reason?.trim() || "Disconnected from Cheese MCP");
-    this.renderer.releaseBot(session.id);
+    this.renderer.releaseBot();
     const bot = session.getInfo();
     session.dispose();
     this.session = null;
@@ -632,7 +633,6 @@ export class BotService {
     this.stopHeartbeat();
     if (previousState === "disconnected") {
       this.recordActivity({
-        botId: bot.id,
         username,
         kind: "disconnect",
         message: "Removed disconnected bot session from Cheese",
@@ -642,12 +642,11 @@ export class BotService {
     return { bot };
   }
 
-  chat(botId: string | undefined, message: string, whisperTo?: string) {
-    const session = this.resolveSession(botId);
+  chat(message: string, whisperTo?: string) {
+    const session = this.resolveSession();
     const username = session.getInfo().username;
     const result = session.chat(message, whisperTo);
     this.recordActivity({
-      botId: session.id,
       username,
       kind: "action",
       message: result.whisperTo
@@ -655,70 +654,60 @@ export class BotService {
         : `Chat: ${previewMessage(result.message)}`,
     });
     this.notifyChanged();
-    return { botId: session.id, ...result };
+    return result;
   }
 
-  async look(botId: string | undefined, input: BotLookInput) {
-    const session = this.resolveSession(botId);
+  async look(input: BotLookInput) {
+    const session = this.resolveSession();
     const username = session.getInfo().username;
     const rotation = await session.look(input);
     const target = input.lookAt
       ? `at ${input.lookAt.x}, ${input.lookAt.y}, ${input.lookAt.z}`
       : `to yaw ${rotation.yawDegrees}°, pitch ${rotation.pitchDegrees}°`;
     this.recordActivity({
-      botId: session.id,
       username,
       kind: "action",
       message: `Aimed camera ${target}`,
     });
     this.notifyChanged();
-    return { botId: session.id, rotation };
+    return { rotation };
   }
 
-  async walkTo(botId: string | undefined, input: BotWalkInput) {
-    const session = this.resolveSession(botId);
+  async walkTo(input: BotWalkInput) {
+    const session = this.resolveSession();
     const result = await session.walkTo(input);
     return {
-      botId: session.id,
       username: session.getInfo().username,
       position: session.getInfo().position,
       ...result,
     };
   }
 
-  follow(botId: string | undefined, input: BotFollowInput) {
-    const session = this.resolveSession(botId);
+  follow(input: BotFollowInput) {
+    const session = this.resolveSession();
     const result = session.follow(input);
     return {
-      botId: session.id,
       username: session.getInfo().username,
       position: session.getInfo().position,
       ...result,
     };
   }
 
-  stopNavigation(botId?: string) {
-    const session = this.resolveSession(botId);
+  stopNavigation() {
+    const session = this.resolveSession();
     const result = session.stopNavigation();
     return {
-      botId: session.id,
       controls: session.getControls(),
       position: session.getInfo().position,
       ...result,
     };
   }
 
-  setControl(
-    botId: string | undefined,
-    control: string,
-    state: boolean,
-    durationMs?: number,
-  ): { botId: string; controls: BotControlName[] } {
-    const session = this.resolveSession(botId);
+  setControl(control: string, state: boolean, durationMs?: number): { controls: BotControlName[] } {
+    const session = this.resolveSession();
     const username = session.getInfo().username;
     const controls = session.setControl(control, state, durationMs);
     this.recordActivity({
-      botId: session.id,
       username,
       kind: "action",
       message: state
@@ -726,34 +715,30 @@ export class BotService {
         : `Released ${control}`,
     });
     this.notifyChanged();
-    return { botId: session.id, controls };
+    return { controls };
   }
 
   async clickSlot(
-    botId: string | undefined,
     slot: number,
     mouseButton: number,
     mode: number,
   ): Promise<{
-    botId: string;
     clicked: true;
     slot: number;
     mouseButton: number;
     mode: number;
     menu: BotWindowSnapshot | null;
   }> {
-    const session = this.resolveSession(botId);
+    const session = this.resolveSession();
     const username = session.getInfo().username;
     await session.clickSlot(slot, mouseButton, mode);
     this.recordActivity({
-      botId: session.id,
       username,
       kind: "action",
       message: `Clicked slot ${slot} (button ${mouseButton}, mode ${mode})`,
     });
     this.notifyChanged();
     return {
-      botId: session.id,
       clicked: true,
       slot,
       mouseButton,
@@ -762,25 +747,23 @@ export class BotService {
     };
   }
 
-  closeWindow(botId?: string): { botId: string; closed: boolean } {
-    const session = this.resolveSession(botId);
+  closeWindow(): { closed: boolean } {
+    const session = this.resolveSession();
     const closed = session.closeWindow();
     if (closed) {
       this.recordActivity({
-        botId: session.id,
         username: session.getInfo().username,
         kind: "action",
         message: "Closed the open window",
       });
       this.notifyChanged();
     }
-    return { botId: session.id, closed };
+    return { closed };
   }
 
   private renderDataFor(session: BotSession): RenderSessionData {
     const info = this.withRenderWarnings(session);
     return {
-      botId: session.id,
       username: session.bot.username || info.username,
       bot: session.bot,
       hud: session.getHudState(),
@@ -788,11 +771,8 @@ export class BotService {
     };
   }
 
-  async captureScreenshot(
-    botId: string | undefined,
-    input: Omit<ScreenshotInput, "botId">,
-  ): Promise<ScreenshotResult> {
-    const session = this.requireReadySession(botId, "render a screenshot");
+  async captureScreenshot(input: ScreenshotInput): Promise<ScreenshotResult> {
+    const session = this.requireReadySession("render a screenshot");
     const data = this.renderDataFor(session);
     const result = await this.renderer.renderScreenshot(data, {
       ...input,
@@ -800,7 +780,6 @@ export class BotService {
     });
     session.setWarnings(result.warnings);
     this.recordActivity({
-      botId: session.id,
       username: data.username,
       kind: "render",
       message: `Rendered screenshot ${result.width}×${result.height} ${result.format.toUpperCase()}${
@@ -811,11 +790,8 @@ export class BotService {
     return result;
   }
 
-  async capturePanorama(
-    botId: string | undefined,
-    input: Omit<PanoramaInput, "botId">,
-  ): Promise<PanoramaResult> {
-    const session = this.requireReadySession(botId, "render a panorama");
+  async capturePanorama(input: PanoramaInput): Promise<PanoramaResult> {
+    const session = this.requireReadySession("render a panorama");
     const data = this.renderDataFor(session);
     const result = await this.renderer.renderPanorama(data, {
       ...input,
@@ -823,7 +799,6 @@ export class BotService {
     });
     session.setWarnings(result.warnings);
     this.recordActivity({
-      botId: session.id,
       username: data.username,
       kind: "render",
       message: `Rendered panorama ${result.faces} faces (${result.width}×${result.height} ${result.format.toUpperCase()})`,
@@ -837,11 +812,11 @@ export class BotService {
     this.disposed = true;
     this.stopHeartbeat();
     if (this.session) {
-      this.renderer.releaseBot(this.session.id);
+      this.renderer.releaseBot();
       this.session.dispose();
       this.session = null;
     }
     this.lastBotState = null;
-    mineflayerPromise = null;
+    resetMineflayerRuntime();
   }
 }

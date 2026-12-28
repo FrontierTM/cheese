@@ -25,7 +25,6 @@ function makeFrame(width = 640, height = 360) {
 function makeHud(): BotHudState {
   const fixture = createFakeMineflayerBot();
   const session = new BotSession({
-    id: "bot-1",
     label: "Test bot",
     host: "127.0.0.1",
     port: 25565,
@@ -297,7 +296,6 @@ describe("packet-derived HUD rendering", () => {
     });
     (fixture.bot as unknown as { _client: typeof client })._client = client;
     const session = new BotSession({
-      id: "bot-1",
       label: "Cookie bot",
       host: "127.0.0.1",
       port: 25565,

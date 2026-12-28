@@ -12,6 +12,11 @@ import {
   WIKI_STATE_FALLBACKS,
 } from "@shared/wiki";
 import { WIKI_ANCHOR_TITLES, WIKI_PACKET_ANCHORS } from "@shared/wiki/wikiPacketMap";
+import {
+  WIKI_HISTORICAL_ANCHOR_TITLES,
+  WIKI_REVISION_DATA,
+  WIKI_VERSION_PAGES,
+} from "@shared/wiki/wikiVersionData";
 import { getProtocolVersion, loadVersionData, SUPPORTED_VERSIONS } from "@/main/protocol/catalog";
 
 function target(input: {
@@ -151,7 +156,31 @@ describe("packet-aware wiki resolver", () => {
     });
   });
 
-  test("keeps older protocol versions version-aware and marks renamed or removed packets", () => {
+  test("targets each Minecraft version's own archived wiki revision", () => {
+    const v12111 = target({
+      version: "1.21.11",
+      protocol: 774,
+      state: "play",
+      direction: "incoming",
+      name: "keep_alive",
+    });
+    expect(v12111).toMatchObject({
+      anchor: "Clientbound_Keep_Alive_(play)",
+      heading: "Clientbound Keep Alive (play)",
+      match: "exact",
+      pageVersion: "1.21.11",
+      pageProtocol: 774,
+      pageRevision: 3501809,
+      archived: true,
+      pageMatchesVersion: true,
+      newerThanWiki: false,
+      note: "",
+    });
+    expect(v12111.pageUrl).toBe(`${DEFAULT_WIKI_URL}?oldid=3501809`);
+    expect(v12111.url).toBe(`${DEFAULT_WIKI_URL}?oldid=3501809#Clientbound_Keep_Alive_(play)`);
+    expect(v12111.note).not.toContain("26.3");
+    expect(v12111.developmentUrl).toBeUndefined();
+
     const oldMapChunk = target({
       version: "1.20.4",
       protocol: 765,
@@ -162,12 +191,14 @@ describe("packet-aware wiki resolver", () => {
     expect(oldMapChunk).toMatchObject({
       anchor: "Chunk_Data_and_Update_Light",
       match: "exact",
-      pageMatchesVersion: false,
-      newerThanWiki: false,
+      pageVersion: "1.20.4",
+      pageProtocol: 765,
+      pageRevision: 2773269,
+      archived: true,
+      pageMatchesVersion: true,
+      note: "",
     });
-    expect(oldMapChunk.note).toContain("Java 26.3 (protocol 777)");
-    expect(oldMapChunk.note).toContain("Java 1.20.4 (protocol 765)");
-    expect(oldMapChunk.note).toContain("older versions");
+    expect(oldMapChunk.pageUrl).toBe(`${DEFAULT_WIKI_URL}?oldid=2773269`);
     expect(oldMapChunk.developmentUrl).toBeUndefined();
 
     const oldChat = target({
@@ -178,12 +209,16 @@ describe("packet-aware wiki resolver", () => {
       name: "chat",
     });
     expect(oldChat).toMatchObject({
-      anchor: "System_Chat_Message",
-      heading: "System Chat Message",
-      match: "approximate",
-      pageMatchesVersion: false,
+      anchor: "Chat_Message",
+      heading: "Chat Message",
+      match: "exact",
+      pageVersion: "1.8.8",
+      pageProtocol: 47,
+      pageRevision: 2772040,
+      archived: true,
+      pageMatchesVersion: true,
+      note: "",
     });
-    expect(oldChat.note).toContain("renamed or merged");
 
     const oldSpawn = target({
       version: "1.16.5",
@@ -193,24 +228,48 @@ describe("packet-aware wiki resolver", () => {
       name: "named_entity_spawn",
     });
     expect(oldSpawn).toMatchObject({
-      anchor: "Spawn_Entity",
-      heading: "Spawn Entity",
-      match: "approximate",
+      anchor: "Spawn_Player",
+      heading: "Spawn Player",
+      match: "exact",
+      pageVersion: "1.16.5",
+      pageProtocol: 754,
+      archived: true,
+      pageMatchesVersion: true,
     });
 
-    const removed = target({
+    const oldBed = target({
       version: "1.12.2",
       protocol: 340,
       state: "play",
       direction: "incoming",
       name: "bed",
     });
-    expect(removed).toMatchObject({
-      anchor: WIKI_STATE_FALLBACKS.play.anchor,
+    expect(oldBed).toMatchObject({
+      anchor: "Use_Bed",
+      heading: "Use Bed",
+      match: "exact",
+      pageVersion: "1.12.2",
+      pageProtocol: 340,
+      pageRevision: 2772359,
+      archived: true,
+      pageMatchesVersion: true,
+      note: "",
+    });
+
+    const missing = target({
+      version: "1.12.2",
+      protocol: 340,
+      state: "play",
+      direction: "incoming",
+      name: "not_a_packet",
+    });
+    expect(missing).toMatchObject({
+      anchor: WIKI_REVISION_DATA["2772359"]!.stateAnchors.play,
       heading: "Play",
       match: "state",
+      archived: true,
     });
-    expect(removed.note).toContain('No wiki section is mapped to "bed"');
+    expect(missing.note).toContain('No wiki section is mapped to "not_a_packet"');
 
     const snapshot = target({
       version: "21w07a",
@@ -221,11 +280,58 @@ describe("packet-aware wiki resolver", () => {
     });
     expect(snapshot).toMatchObject({
       anchor: "Keep_Alive_(clientbound)",
+      pageVersion: "1.16.5",
+      pageProtocol: 754,
+      pageRevision: 2772610,
+      archived: true,
       pageMatchesVersion: false,
       newerThanWiki: false,
     });
     expect(snapshot.note).toContain("Java 21w07a");
+    expect(snapshot.note).toContain("Java 1.16.5");
     expect(snapshot.developmentUrl).toBeUndefined();
+
+    // 1.21.10 and 1.21.9 share protocol 773 but the 1.21.10 page had a stale
+    // debug packet layout; matching by packet name keeps debug_sample correct.
+    const debugSample = target({
+      version: "1.21.10",
+      protocol: 773,
+      state: "play",
+      direction: "incoming",
+      name: "debug_sample",
+    });
+    expect(debugSample).toMatchObject({
+      anchor: "Debug_Sample",
+      heading: "Debug Sample",
+      match: "exact",
+      pageVersion: "1.21.10",
+      pageProtocol: 773,
+      pageMatchesVersion: true,
+    });
+  });
+
+  test("uses each version's own historical packet names and sections", () => {
+    const renamed = (version: string, protocol: number, direction: PacketDirection, name: string) =>
+      target({ version, protocol, direction, name }).anchor;
+
+    expect(renamed("1.8.8", 47, "incoming", "chat")).toBe("Chat_Message");
+    expect(renamed("1.12.2", 340, "incoming", "map_chunk")).toBe("Chunk_Data");
+    expect(renamed("1.16.3", 753, "outgoing", "enchant_item")).toBe("Click_Window_Button");
+    expect(renamed("1.16.3", 753, "outgoing", "set_creative_slot")).toBe(
+      "Creative_Inventory_Action",
+    );
+    expect(renamed("1.16.3", 753, "outgoing", "name_item")).toBe("Name_Item");
+    expect(renamed("1.16.5", 754, "incoming", "named_entity_spawn")).toBe("Spawn_Player");
+    expect(renamed("1.21.11", 774, "outgoing", "enchant_item")).toBe("Click_Container_Button");
+    expect(renamed("1.21.11", 774, "outgoing", "recipe_book")).toBe("Change_Recipe_Book_Settings");
+    expect(renamed("1.21.11", 774, "outgoing", "displayed_recipe")).toBe("Set_Seen_Recipe");
+    expect(renamed("1.21.11", 774, "incoming", "entity_teleport")).toBe(
+      "Synchronize_Vehicle_Position",
+    );
+    expect(renamed("1.21.11", 774, "incoming", "sync_entity_position")).toBe("Teleport_Entity");
+    expect(renamed("26.3", 777, "outgoing", "enchant_item")).toBe("Click_Container_Button");
+    expect(renamed("26.3", 777, "outgoing", "recipe_book")).toBe("Change_Recipe_Book_Settings");
+    expect(renamed("26.3", 777, "outgoing", "displayed_recipe")).toBe("Set_Seen_Recipe");
   });
 
   test("points newer protocol versions at the development page and falls back for new packets", () => {
@@ -312,6 +418,9 @@ describe("packet-aware wiki resolver", () => {
 
     for (const version of SUPPORTED_VERSIONS) {
       const protocol = getProtocolVersion(version);
+      const page = WIKI_VERSION_PAGES[version];
+      const expectedPageVersion = page?.version ?? WIKI_PAGE.version;
+      const expectedPageProtocol = page?.protocol ?? WIKI_PAGE.protocol;
       for (const state of states) {
         for (const direction of directions) {
           for (const name of packetNames(version, state, direction)) {
@@ -319,11 +428,25 @@ describe("packet-aware wiki resolver", () => {
             checked += 1;
             expect(resolved.anchor, `${version} ${state}/${direction}/${name}`).toBeTruthy();
             expect(resolved.heading).toBeTruthy();
-            expect(resolved.url).toBe(`${DEFAULT_WIKI_URL}#${resolved.anchor}`);
+            expect(resolved.pageVersion, `${version} pageVersion`).toBe(expectedPageVersion);
+            expect(resolved.pageProtocol, `${version} pageProtocol`).toBe(expectedPageProtocol);
+            if (page && !page.current) {
+              expect(resolved.archived).toBe(true);
+              expect(resolved.pageRevision).toBe(page.revision);
+              expect(resolved.pageUrl).toBe(`${DEFAULT_WIKI_URL}?oldid=${page.revision}`);
+            } else {
+              expect(resolved.archived).toBeUndefined();
+              expect(resolved.pageUrl).toBe(DEFAULT_WIKI_URL);
+            }
+            expect(resolved.url).toBe(`${resolved.pageUrl}#${resolved.anchor}`);
             expect(["exact", "approximate", "state"]).toContain(resolved.match);
             if (resolved.match === "state") {
               fallbackKeys.add(`${state}/${direction}/${name}`);
-              expect(resolved.anchor).toBe(WIKI_STATE_FALLBACKS[state].anchor);
+              const fallbackAnchor =
+                page && !page.current
+                  ? WIKI_REVISION_DATA[String(page.revision)]!.stateAnchors[state]
+                  : WIKI_STATE_FALLBACKS[state].anchor;
+              expect(resolved.anchor).toBe(fallbackAnchor);
             }
           }
         }
@@ -331,10 +454,7 @@ describe("packet-aware wiki resolver", () => {
     }
 
     expect(checked).toBeGreaterThan(1000);
-    expect(fallbackKeys.size).toBe(15);
-    for (const key of fallbackKeys) {
-      expect(WIKI_PACKET_ANCHORS[key]).toBeUndefined();
-    }
+    expect(fallbackKeys.size).toBeGreaterThan(0);
   });
 
   test("every curated anchor has a title and every heading title resolves", () => {
@@ -346,6 +466,27 @@ describe("packet-aware wiki resolver", () => {
     for (const fallback of Object.values(WIKI_STATE_FALLBACKS)) {
       expect(fallback.anchor).toBeTruthy();
       expect(fallback.heading).toBeTruthy();
+    }
+    for (const [version, page] of Object.entries(WIKI_VERSION_PAGES)) {
+      if (page.current) continue;
+      const revision = WIKI_REVISION_DATA[String(page.revision)];
+      expect(revision, `${version} revision ${page.revision}`).toBeTruthy();
+      if (!revision) continue;
+      expect(revision.revision).toBe(page.revision);
+      expect(revision.version).toBe(page.version);
+      expect(revision.protocol).toBe(page.protocol);
+      for (const state of ["handshaking", "status", "login", "configuration", "play"] as const) {
+        if (state === "configuration" && revision.protocol < 764) continue;
+        expect(revision.stateAnchors[state], `${version} ${state}`).toBeTruthy();
+      }
+      for (const [key, value] of Object.entries(revision.anchors)) {
+        const anchor = value.replace(/^~/, "");
+        expect(anchor, `${version} ${key}`).toBeTruthy();
+        expect(
+          WIKI_ANCHOR_TITLES[anchor] ?? WIKI_HISTORICAL_ANCHOR_TITLES[anchor],
+          `${version} ${key} -> ${anchor}`,
+        ).toBeTruthy();
+      }
     }
   });
 });

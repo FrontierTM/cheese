@@ -196,10 +196,10 @@ export class BotNavigator {
     allowDig: boolean;
   }): Movements {
     const movements = new Movements(this.bot as never);
-    movements.canDig = input.allowDig === true;
+    movements.canDig = input.allowDig;
     movements.allow1by1towers = false;
-    movements.allowParkour = input.parkour !== false;
-    movements.allowSprinting = input.sprint !== false;
+    movements.allowParkour = input.parkour;
+    movements.allowSprinting = input.sprint;
     movements.canOpenDoors = false;
     movements.dontCreateFlow = true;
     movements.dontMineUnderFallingBlock = true;

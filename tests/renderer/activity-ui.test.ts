@@ -142,7 +142,6 @@ describe("activity snapshot sanitizers", () => {
       total: 99,
       bots: [
         {
-          id: "bot-1",
           username: "ProbeBot",
           host: "play.example.com",
           port: 25565,
@@ -157,7 +156,6 @@ describe("activity snapshot sanitizers", () => {
       recentActivity: [
         {
           id: 2,
-          botId: "bot-1",
           username: "ProbeBot",
           kind: "action",
           message: "Chat: hi",
@@ -171,7 +169,6 @@ describe("activity snapshot sanitizers", () => {
     expect(sanitized.active).toBe(1);
     expect(sanitized.ready).toBe(1);
     expect(sanitized.bots[0]).toMatchObject({
-      id: "bot-1",
       username: "ProbeBot",
       state: "ready",
       auth: "offline",

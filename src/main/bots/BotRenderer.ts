@@ -47,11 +47,11 @@ type FrameType = import("mineflayer-headless-render").Frame;
 type PovRendererInstance = InstanceType<RenderModule["PovRenderer"]>;
 
 export interface RenderSessionData {
-  botId: string;
   username: string;
   bot: MineflayerBot;
   hud: BotHudState;
   warnings?: string[];
+  source?: "bot" | "session";
 }
 
 export interface BotRendererOptions {
@@ -162,8 +162,9 @@ function validateDimensions(width: number, height: number): { width: number; hei
 function defaultDebugLines(data: RenderSessionData, yaw: number, pitch: number): string[] {
   const hud = data.hud;
   const pos = toPoint(data.bot.entity?.position);
+  const source = data.source === "session" ? "Cheese session" : "Cheese bot";
   const lines = [
-    `Cheese bot ${data.botId} | ${data.username} | MC ${hud.world.version ?? "?"}`,
+    `${source} | ${data.username} | MC ${hud.world.version ?? "?"}`,
     `XYZ ${pos ? `${pos.x.toFixed(1)} / ${pos.y.toFixed(1)} / ${pos.z.toFixed(1)}` : "n/a"} | ${hud.world.dimension ?? "unknown"} | ${hud.world.gameMode ?? "?"}`,
     `Yaw ${((yaw * 180) / Math.PI).toFixed(1)}  Pitch ${((pitch * 180) / Math.PI).toFixed(1)} | T ${hud.world.timeOfDay ?? "?"}`,
     `Entities ${countOtherEntities(data.bot)} | HP ${hud.health}/${hud.maxHealth} | Food ${hud.food}/20`,
@@ -174,7 +175,7 @@ function defaultDebugLines(data: RenderSessionData, yaw: number, pitch: number):
 export class BotRenderer {
   readonly icons = new ItemIconResolver();
   private configuredAssetsPath: string | null = null;
-  private readonly renderers = new Map<string, CachedRenderer>();
+  private cachedRenderer: CachedRenderer | null = null;
   private readonly now: () => number;
 
   constructor(private readonly options: BotRendererOptions) {
@@ -319,35 +320,28 @@ export class BotRenderer {
     viewDistance: number,
     mod: RenderModule,
   ): PovRendererInstance {
-    const cached = this.renderers.get(data.botId);
+    const cached = this.cachedRenderer;
     if (cached && cached.viewDistance === viewDistance && cached.bot === data.bot) {
       return cached.renderer;
     }
-    if (cached) {
-      try {
-        cached.renderer.detach();
-      } catch {
-        // The previous bot may already be gone.
-      }
-      this.renderers.delete(data.botId);
-    }
+    this.releaseBot();
     const renderer = new mod.PovRenderer({ viewDistance });
     renderer.attach(data.bot as unknown as Parameters<PovRendererInstance["attach"]>[0], {
       prewarm: false,
     });
-    this.renderers.set(data.botId, { renderer, viewDistance, bot: data.bot });
+    this.cachedRenderer = { renderer, viewDistance, bot: data.bot };
     return renderer;
   }
 
-  releaseBot(botId: string): void {
-    const cached = this.renderers.get(botId);
+  releaseBot(): void {
+    const cached = this.cachedRenderer;
     if (!cached) return;
     try {
       cached.renderer.detach();
     } catch {
       // Detach is best-effort during disconnect/cleanup.
     }
-    this.renderers.delete(botId);
+    this.cachedRenderer = null;
   }
 
   private async renderWorldFrame(
@@ -549,7 +543,7 @@ export class BotRenderer {
     );
     const position = toPoint(data.bot.entity?.position);
     return {
-      botId: data.botId,
+      source: data.source ?? "bot",
       username: data.username,
       image,
       mimeType: input.format === "jpeg" ? "image/jpeg" : "image/png",
@@ -639,7 +633,7 @@ export class BotRenderer {
     );
     const position = toPoint(data.bot.entity?.position);
     return {
-      botId: data.botId,
+      source: data.source ?? "bot",
       username: data.username,
       image,
       mimeType: input.format === "jpeg" ? "image/jpeg" : "image/png",

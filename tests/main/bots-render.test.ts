@@ -162,7 +162,7 @@ describe("bot render assets", () => {
           ]),
         );
 
-        const withHud = await service.captureScreenshot(undefined, {
+        const withHud = await service.captureScreenshot({
           width: 640,
           height: 360,
           includeHud: true,
@@ -202,7 +202,7 @@ describe("bot render assets", () => {
           proxies: 0,
         });
 
-        const withoutHud = await service.captureScreenshot(undefined, {
+        const withoutHud = await service.captureScreenshot({
           width: 640,
           height: 360,
           includeHud: false,
@@ -214,7 +214,7 @@ describe("bot render assets", () => {
         const worldPng = PNG.sync.read(withoutHud.image);
         expect(countDistinctColors(worldPng)).toBeGreaterThan(20);
 
-        const smallFrame = await service.captureScreenshot(undefined, {
+        const smallFrame = await service.captureScreenshot({
           width: 160,
           height: 90,
           includeHud: true,
@@ -227,7 +227,7 @@ describe("bot render assets", () => {
         expect(smallFrame.image.subarray(0, 3).toString("hex")).toBe("ffd8ff");
         expect(smallFrame.hud.surfaces).not.toContain("menu");
 
-        const panorama = await service.capturePanorama(undefined, {
+        const panorama = await service.capturePanorama({
           width: 160,
           height: 90,
           faces: 4,
@@ -265,7 +265,7 @@ describe("bot render assets", () => {
         try {
           const info = await service.getRenderInfo();
           expect(info.assets.ready).toBe(true);
-          const shot = await service.captureScreenshot(undefined, {
+          const shot = await service.captureScreenshot({
             width: 320,
             height: 180,
             includeHud: true,
@@ -308,7 +308,7 @@ describe("bot render assets", () => {
           expect(snapshot.render).toMatchObject({ assetsReady: false, entitiesIncluded: true });
           expect(snapshot.render.warnings.length).toBe(1);
 
-          const shot = await service.captureScreenshot(undefined, {
+          const shot = await service.captureScreenshot({
             width: 320,
             height: 180,
             includeHud: true,
@@ -345,7 +345,7 @@ describe("bot render assets", () => {
         const snapshot = service.getSnapshot();
         expect(snapshot.render).toMatchObject({ assetsReady: true, entitiesIncluded: true });
         expect(snapshot.render.warnings).toEqual([]);
-        const shot = await service.captureScreenshot(undefined, {
+        const shot = await service.captureScreenshot({
           width: 320,
           height: 180,
           includeHud: false,

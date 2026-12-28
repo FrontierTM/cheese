@@ -158,12 +158,11 @@ export class McpUsageTracker {
       }
       if (oldestKey) delete this.state.byName[oldestKey];
     }
-    const usage: McpNameUsage = {
+    this.state.byName[key] = {
       calls: 1,
       errors: 0,
       lastCalledAt: startedAt,
       lastDurationMs: null,
-    };
-    this.state.byName[key] = usage;
+    } satisfies McpNameUsage;
   }
 }

@@ -325,15 +325,13 @@ describe("live MCP and bot synchronization", () => {
         "bot action snapshots",
       );
 
-      const introspected = await client.callTool({ name: "list_bots", arguments: {} });
+      const introspected = await client.callTool({ name: "get_overview", arguments: {} });
       expect(introspected.isError).not.toBe(true);
-      const introspectedText = introspected.content.find((entry) => entry.type === "text");
-      const listed = JSON.parse(
-        introspectedText && introspectedText.type === "text" ? introspectedText.text : "{}",
-      ) as { recentActivity?: Array<{ message: string }> };
-      expect(listed.recentActivity?.some((entry) => entry.message.includes("Held forward"))).toBe(
-        true,
-      );
+      expect(
+        service
+          .getBotsSnapshot()
+          .recentActivity.some((entry) => entry.message.includes("Held forward")),
+      ).toBe(true);
 
       const disconnected = await client.callTool({ name: "disconnect_bot", arguments: {} });
       expect(disconnected.isError).not.toBe(true);

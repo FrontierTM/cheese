@@ -15,6 +15,7 @@ import type { SessionJoinClient } from "./upstreamEncryption";
 
 export interface SessionStartInfo {
   version: string;
+  username?: string;
   targetHost: string;
   targetPort: number;
 }
@@ -294,6 +295,7 @@ export class ProxyServer {
     this.notifySessionActive();
     this.options.onSessionStarted?.({
       version: this.options.version,
+      username: this.options.identity.username,
       targetHost,
       targetPort,
     });

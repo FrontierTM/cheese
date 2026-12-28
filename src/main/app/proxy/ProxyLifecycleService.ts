@@ -1,4 +1,5 @@
 import type { CustomPayloadDecoder } from "@shared/codecs";
+import type { BotInfo } from "@shared/contracts/bots";
 import type {
   ActionResult,
   AppError,
@@ -46,6 +47,8 @@ export interface ProxyLifecycleServiceOptions {
   onSessionStarted: (session: SessionStartInfo) => void;
   onSessionEnded: () => void;
   onProxyError: (error: AppError) => void;
+  /** Active Mineflayer bot info; a bot and a proxy session cannot share a window. */
+  getActiveBot?: () => BotInfo | null;
   logger: Logger;
   emitProxyStateChanged: (proxy: ProxyState) => void;
 }
@@ -130,6 +133,16 @@ export class ProxyLifecycleService {
         "already_listening",
         "Already listening",
         "Cheese is already listening. Stop listening before starting again.",
+      );
+    }
+
+    const activeBot = this.options.getActiveBot?.();
+    if (activeBot) {
+      return fail(
+        "session_active",
+        "A bot session is already active",
+        `Cheese handles one Minecraft session per window. The bot (${activeBot.username}) is still connected.`,
+        "Disconnect the bot with disconnect_bot, then start listening.",
       );
     }
 

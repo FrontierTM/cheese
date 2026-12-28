@@ -558,12 +558,18 @@ export interface PacketWikiTarget {
   heading: string | null;
   /** Full wiki URL including `#anchor`. */
   url: string;
-  /** Wiki page base URL without a fragment. */
+  /** Wiki page base URL without a fragment (includes `?oldid=` for archived revisions). */
   pageUrl: string;
   pageTitle: string;
   /** Minecraft version and protocol documented by the wiki page snapshot. */
   pageVersion: string;
   pageProtocol: number;
+  /** Archived wiki revision id when the target points at a version-specific oldid. */
+  pageRevision?: number;
+  /** ISO timestamp of the archived wiki revision. */
+  pageTimestamp?: string;
+  /** True when the target points at an archived revision instead of the live page. */
+  archived?: boolean;
   pageMatchesVersion: boolean;
   newerThanWiki: boolean;
   match: WikiMatchKind;

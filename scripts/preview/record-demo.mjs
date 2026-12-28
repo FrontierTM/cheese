@@ -38,6 +38,7 @@ mkdirSync(profileDir, { recursive: true });
 mkdirSync(framesDir, { recursive: true });
 
 const port = 9700 + Math.floor(Math.random() * 200);
+//noinspection DuplicatedCode
 const browser = spawn(
   browserPath,
   [
@@ -142,7 +143,7 @@ async function waitUntil(expression, description, timeout = 8000) {
 /* ---------------------------------------------------------------- cursor -- */
 
 const CURSOR_SETUP = `(() => {
-  if (window.__demoCursor) return;
+  if (window["__demoCursor"]) return;
   const style = document.createElement("style");
   style.textContent = \`
     #__demo_cursor {
@@ -218,6 +219,11 @@ function findTargetRect(expression) {
     const rect = el.getBoundingClientRect();
     return { x: rect.x, y: rect.y, width: rect.width, height: rect.height };
   })()`);
+}
+
+function requireRect(rect, message) {
+  if (!rect) throw new Error(message);
+  return rect;
 }
 
 const byText = (tag, text) =>
@@ -347,8 +353,7 @@ try {
   await sleep(450);
   const pausedRow = byContains('[role="option"]', "Click to edit JSON");
   await pointAt(pausedRow, { moveMs: 320, dx: -70, dy: -6 });
-  const pausedRect = await findTargetRect(pausedRow);
-  if (!pausedRect) throw new Error("Paused row missing");
+  const pausedRect = requireRect(await findTargetRect(pausedRow), "Paused row missing");
   await clickAt(Math.round(pausedRect.x + pausedRect.width * 0.42), Math.round(pausedRect.y + 24));
   await waitForText("Paused in the proxy queue");
   await sleep(1000);
@@ -366,8 +371,7 @@ try {
 
   // Inspect a normal player_chat packet below the held rows.
   const chatRow = `[...document.querySelectorAll('[role="option"]')].find((el) => el.textContent?.includes("player_chat") && !el.textContent?.includes("Click to edit JSON") && !el.textContent?.includes("Waiting behind") && !el.textContent?.includes("Queued") && !el.textContent?.includes("Paused"))`;
-  const chatRect = await findTargetRect(chatRow);
-  if (!chatRect) throw new Error("player_chat row missing");
+  const chatRect = requireRect(await findTargetRect(chatRow), "player_chat row missing");
   const chatX = Math.round(chatRect.x + 210);
   const chatY = Math.round(chatRect.y + chatRect.height * 0.5);
   await evaluate(`window.__demoCursorMove(${chatX}, ${chatY}, 330)`);
@@ -418,7 +422,7 @@ try {
     window.__previewEmit("botsChanged", { snapshot: {
       total: 1, active: 1, ready: 1,
       bots: [{
-        id: "bot-1", label: "Probe", username: "CheeseMcpBot", host: "play.example.com", port: 25565,
+        label: "Probe", username: "CheeseMcpBot", host: "play.example.com", port: 25565,
         requestedVersion: "1.21.4", version: "1.21.4", auth: "offline", state: "ready",
         connected: true, spawned: true, kicked: false, error: null, authPrompt: null,
         createdAt: now - 42000, connectedAt: now - 41000, spawnedAt: now - 39500, endedAt: null,
@@ -426,7 +430,7 @@ try {
         health: 19, food: 14, ping: 38, warnings: []
       }],
       recentActivity: [{
-        id: 6, botId: "bot-1", username: "CheeseMcpBot", kind: "action",
+        id: 6, username: "CheeseMcpBot", kind: "action",
         message: "Held forward for 1500 ms", timestamp: now, status: "ok"
       }]
     }});

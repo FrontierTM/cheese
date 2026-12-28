@@ -327,7 +327,6 @@ export interface HudRenderOptions {
 }
 
 export interface ScreenshotInput {
-  botId?: string;
   width: number;
   height: number;
   viewDistance?: number;
@@ -344,7 +343,7 @@ export interface ScreenshotInput {
 }
 
 export interface ScreenshotResult {
-  botId: string;
+  source: "bot" | "session";
   username: string;
   image: Buffer;
   mimeType: "image/png" | "image/jpeg";

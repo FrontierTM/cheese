@@ -196,10 +196,15 @@ export function WikiTab({ packet, wikiUrl }: { packet: PacketSummary; wikiUrl: s
           <span className="font-medium text-cream-dim">Minecraft Wiki</span>
           <span
             className="font-mono text-caption text-cream-faint"
-            title={`Wiki page snapshot documents Java ${target?.pageVersion ?? WIKI_PAGE.version} (protocol ${target?.pageProtocol ?? WIKI_PAGE.protocol})`}
+            title={
+              target?.archived && target.pageRevision
+                ? `Archived Minecraft Wiki revision ${target.pageRevision} documents Java ${target.pageVersion} (protocol ${target.pageProtocol})`
+                : `Wiki page snapshot documents Java ${target?.pageVersion ?? WIKI_PAGE.version} (protocol ${target?.pageProtocol ?? WIKI_PAGE.protocol})`
+            }
           >
             Java {target?.pageVersion ?? WIKI_PAGE.version} · protocol{" "}
             {target?.pageProtocol ?? WIKI_PAGE.protocol}
+            {target?.archived && target.pageRevision ? ` · rev ${target.pageRevision}` : ""}
           </span>
           {target?.heading ? (
             <span className="font-mono text-caption text-sky-200" title={`#${target.anchor ?? ""}`}>

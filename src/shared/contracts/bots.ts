@@ -18,7 +18,6 @@ export type BotActivityStatus = "ok" | "error";
 
 export interface BotActivityEntry {
   id: number;
-  botId: string;
   username: string;
   kind: BotActivityKind;
   message: string;
@@ -27,7 +26,6 @@ export interface BotActivityEntry {
 }
 
 export interface BotInfo {
-  id: string;
   label: string | null;
   username: string;
   host: string;
@@ -99,10 +97,9 @@ function sanitizePoint(value: unknown): Point3 | null {
 
 function sanitizeBotInfo(value: unknown): BotInfo | null {
   if (!isRecord(value)) return null;
-  const id = typeof value.id === "string" && value.id.trim() ? value.id.trim() : null;
   const username =
     typeof value.username === "string" && value.username.trim() ? value.username.trim() : null;
-  if (!id || !username) return null;
+  if (!username) return null;
   const state: BotLifecycleState =
     value.state === "connecting" ||
     value.state === "spawning" ||
@@ -128,7 +125,6 @@ function sanitizeBotInfo(value: unknown): BotInfo | null {
         .slice(0, 12)
     : [];
   return {
-    id: id.slice(0, 80),
     label: stringOrNull(value.label),
     username: username.slice(0, 80),
     host: typeof value.host === "string" ? value.host.slice(0, 255) : "",
@@ -174,7 +170,6 @@ function sanitizeActivity(value: unknown): BotActivityEntry | null {
       : "action";
   return {
     id: nonNegativeInt(value.id),
-    botId: typeof value.botId === "string" ? value.botId.slice(0, 80) : "",
     username: typeof value.username === "string" ? value.username.slice(0, 80) : "",
     kind,
     message: message.slice(0, 300),

@@ -480,7 +480,7 @@ describe("entity metadata, nametags, display entities, and physics", () => {
         expect(byName.has(name)).toBe(true);
       }
 
-      const off = await service.captureScreenshot(undefined, {
+      const off = await service.captureScreenshot({
         width: 640,
         height: 360,
         includeHud: false,
@@ -488,7 +488,7 @@ describe("entity metadata, nametags, display entities, and physics", () => {
         save: false,
         nametags: "off",
       });
-      const vanilla = await service.captureScreenshot(undefined, {
+      const vanilla = await service.captureScreenshot({
         width: 640,
         height: 360,
         includeHud: false,
@@ -496,7 +496,7 @@ describe("entity metadata, nametags, display entities, and physics", () => {
         save: false,
         nametags: "vanilla",
       });
-      const all = await service.captureScreenshot(undefined, {
+      const all = await service.captureScreenshot({
         width: 640,
         height: 360,
         includeHud: false,
@@ -528,7 +528,7 @@ describe("entity metadata, nametags, display entities, and physics", () => {
       // Terrain-only baseline proves entities and display/falling-block geometry are painted.
       const saved = { ...fixture.bot.entities };
       for (const id of Object.keys(entities)) delete fixture.bot.entities[Number(id)];
-      const terrainOnly = await service.captureScreenshot(undefined, {
+      const terrainOnly = await service.captureScreenshot({
         width: 640,
         height: 360,
         includeHud: false,
@@ -560,7 +560,7 @@ describe("entity metadata, nametags, display entities, and physics", () => {
       arrow.velocity.x = -0.8;
       arrow.velocity.z = -0.3;
       tnt.metadata[8] = 5;
-      const changed = await service.captureScreenshot(undefined, {
+      const changed = await service.captureScreenshot({
         width: 640,
         height: 360,
         includeHud: false,
@@ -571,7 +571,7 @@ describe("entity metadata, nametags, display entities, and physics", () => {
       expect(changed.entities.physicsEntities).toBe(vanilla.entities.physicsEntities);
       expect(differenceCount(PNG.sync.read(changed.image), offPng)).toBeGreaterThan(20);
 
-      const panorama = await service.capturePanorama(undefined, {
+      const panorama = await service.capturePanorama({
         width: 160,
         height: 90,
         faces: 2,
@@ -584,7 +584,7 @@ describe("entity metadata, nametags, display entities, and physics", () => {
       expect(panorama.entities.rendered).toBeGreaterThanOrEqual(10);
       expect(panorama.entities.displayEntities).toBe(3);
 
-      const hud = await service.captureScreenshot(undefined, {
+      const hud = await service.captureScreenshot({
         width: 640,
         height: 360,
         includeHud: true,
@@ -639,7 +639,7 @@ describe("entity metadata, nametags, display entities, and physics", () => {
         { waitForSpawn: true, spawnTimeoutMs: 5000 },
       );
       expect(launched.info.state).toBe("ready");
-      const shot = await service.captureScreenshot(undefined, {
+      const shot = await service.captureScreenshot({
         width: 320,
         height: 180,
         includeHud: false,
@@ -656,7 +656,7 @@ describe("entity metadata, nametags, display entities, and physics", () => {
         width: 0.6,
         height: 1.8,
       });
-      const withUnknown = await service.captureScreenshot(undefined, {
+      const withUnknown = await service.captureScreenshot({
         width: 320,
         height: 180,
         includeHud: false,

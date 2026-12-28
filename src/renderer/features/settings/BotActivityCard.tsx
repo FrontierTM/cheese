@@ -25,9 +25,8 @@ function BotRow({ bot, now }: { bot: BotInfo; now: number }) {
           {bot.username}
         </span>
         {bot.label ? (
-          <span className="min-w-0 truncate text-caption text-cream-dim">{bot.label}</span>
+          <span className="ml-auto min-w-0 truncate text-caption text-cream-dim">{bot.label}</span>
         ) : null}
-        <span className="ml-auto shrink-0 font-mono text-caption text-cream-faint">{bot.id}</span>
       </div>
 
       <p className="mt-1 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 font-mono text-caption text-cream-dim">
@@ -91,7 +90,7 @@ function BotActivityRow({ entry, now }: { entry: BotActivityEntry; now: number }
       <span className="min-w-0 flex-1">
         <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5">
           <span className="min-w-0 truncate font-mono text-caption text-cheese-soft">
-            {entry.username || entry.botId || "Cheese"}
+            {entry.username || "Cheese"}
           </span>
           <span className="text-caption text-cream-faint">{botActivityKindLabel(entry.kind)}</span>
           <span
@@ -149,7 +148,7 @@ export function BotActivityCard() {
                 : "No active bots"}
           </span>
         }
-        description="One Mineflayer bot per Cheese window, launched through MCP with live connection state, vitals, position, and recent actions."
+        description="One Mineflayer bot or proxied Minecraft session per Cheese window, with live connection state, vitals, position, and recent actions."
       />
 
       {!hasContent ? (
@@ -167,7 +166,7 @@ export function BotActivityCard() {
           {bots.bots.length > 0 ? (
             <ul aria-label="Bots" className="divide-y divide-line">
               {bots.bots.map((bot) => (
-                <BotRow key={bot.id} bot={bot} now={now} />
+                <BotRow key={bot.username} bot={bot} now={now} />
               ))}
             </ul>
           ) : null}

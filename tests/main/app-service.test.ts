@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { DEFAULT_WIKI_URL } from "@shared/contracts/models";
 import mc from "minecraft-protocol";
 import type { MicrosoftAuthFactory } from "@/main/accounts/AccountService";
 import { AppService, type OutboundMessage } from "@/main/app/AppService";
@@ -559,13 +560,19 @@ describe("AppService proxy lifecycle and packet actions", () => {
         direction: "incoming",
         bound: "clientbound",
         packetName: "keep_alive",
-        anchor: "Keep_Alive_(clientbound)",
-        heading: "Keep Alive (clientbound)",
+        anchor: "Clientbound_Keep_Alive_(play)",
+        heading: "Clientbound Keep Alive (play)",
         match: "exact",
-        pageMatchesVersion: false,
+        pageVersion: "1.20.4",
+        pageProtocol: 765,
+        pageRevision: 2773269,
+        archived: true,
+        pageMatchesVersion: true,
         newerThanWiki: false,
+        note: "",
       });
-      expect(wikiTarget.data.target.url).toEndWith("#Keep_Alive_(clientbound)");
+      expect(wikiTarget.data.target.pageUrl).toBe(`${DEFAULT_WIKI_URL}?oldid=2773269`);
+      expect(wikiTarget.data.target.url).toEndWith("?oldid=2773269#Clientbound_Keep_Alive_(play)");
     }
     const missingWikiTarget = service.getPacketWikiTarget(999_999);
     expect(missingWikiTarget.ok).toBe(false);

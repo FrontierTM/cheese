@@ -10,6 +10,7 @@ import nbt from "prismarine-nbt";
 import { AppService } from "@/main/app/AppService";
 import { fillFlatTerrain } from "../support/botFixtures";
 import { delay, getFreePort, makeTempDir } from "../support/helpers";
+import { callTool, errorCode } from "../support/mcpClient";
 import { registerTestResources } from "../support/testResources";
 
 const { cleanups } = registerTestResources();
@@ -271,25 +272,28 @@ async function startRealBotServer(version: string, options: { withPlayer?: boole
   };
 }
 
-function toolText(result: Awaited<ReturnType<Client["callTool"]>>): string {
-  const block = result.content.find((entry) => entry.type === "text");
-  if (block?.type !== "text") throw new Error("Tool result had no text block");
-  return block.text;
-}
-
-function errorCode(result: Awaited<ReturnType<Client["callTool"]>>): string {
-  const parsed = JSON.parse(toolText(result)) as { error?: { code?: string } };
-  return parsed.error?.code ?? "";
-}
-
-async function callTool<T = Record<string, any>>(
-  client: Client,
-  name: string,
-  args: Record<string, unknown> = {},
-): Promise<T> {
-  const result = await client.callTool({ name, arguments: args });
-  if (result.isError) throw new Error(`Tool ${name} failed: ${toolText(result)}`);
-  return JSON.parse(toolText(result)) as T;
+async function startMcpService(root: string, clientName: string) {
+  const service = new AppService({
+    dataDir: `${root}/data`,
+    downloadsDir: `${root}/downloads`,
+    emit: () => undefined,
+    configWatchIntervalMs: 0,
+  });
+  const port = await getFreePort();
+  const token = generateMcpAuthToken();
+  const enabled = await service.updatePreferences({
+    ...service.getPreferences(),
+    mcp: { enabled: true, port, authToken: token },
+  });
+  expect(enabled.ok).toBe(true);
+  if (!enabled.ok) throw new Error(enabled.error.message);
+  const url = enabled.data.mcpStatus.url!;
+  const client = new Client({ name: clientName, version: "1.0.0" });
+  const transport = new StreamableHTTPClientTransport(new URL(url), {
+    authProvider: { token: async () => token },
+  });
+  await client.connect(transport);
+  return { service, client };
 }
 
 describe("MCP bots against a real Mineflayer connection", () => {
@@ -297,26 +301,7 @@ describe("MCP bots against a real Mineflayer connection", () => {
     const root = makeTempDir("mcp-real-bot");
     cleanups.push(root);
     const mock = await startRealBotServer("1.20.4");
-    const service = new AppService({
-      dataDir: `${root}/data`,
-      downloadsDir: `${root}/downloads`,
-      emit: () => undefined,
-      configWatchIntervalMs: 0,
-    });
-    const port = await getFreePort();
-    const token = generateMcpAuthToken();
-    const enabled = await service.updatePreferences({
-      ...service.getPreferences(),
-      mcp: { enabled: true, port, authToken: token },
-    });
-    expect(enabled.ok).toBe(true);
-    if (!enabled.ok) return;
-    const url = enabled.data.mcpStatus.url!;
-    const client = new Client({ name: "cheese-mcp-real-bot-test", version: "1.0.0" });
-    const transport = new StreamableHTTPClientTransport(new URL(url), {
-      authProvider: { token: async () => token },
-    });
-    await client.connect(transport);
+    const { service, client } = await startMcpService(root, "cheese-mcp-real-bot-test");
     try {
       const launched = await callTool<{
         bot: { id: string; state: string; username: string; version: string; auth: string };
@@ -333,12 +318,11 @@ describe("MCP bots against a real Mineflayer connection", () => {
         version: "1.20.4",
         auth: "offline",
       });
-      const botId = launched.bot.id;
 
       // Wait for the delayed HUD packets to reach Mineflayer.
       let state: any = null;
       for (let attempt = 0; attempt < 80; attempt += 1) {
-        state = await callTool(client, "get_bot_state", { id: botId });
+        state = await callTool(client, "get_bot_state", {});
         if (
           state.hud.chat.some((entry: { text: string }) => entry.text.includes("Hello RealBot!")) &&
           state.hud.bossBars.length > 0 &&
@@ -388,7 +372,7 @@ describe("MCP bots against a real Mineflayer connection", () => {
 
       const shotResult = await client.callTool({
         name: "bot_screenshot",
-        arguments: { id: botId, width: 640, height: 360, include_hud: true, view_distance: 2 },
+        arguments: { width: 640, height: 360, include_hud: true, view_distance: 2 },
       });
       expect(shotResult.isError).not.toBe(true);
       const imageBlock = shotResult.content.find((entry) => entry.type === "image");
@@ -443,19 +427,15 @@ describe("MCP bots against a real Mineflayer connection", () => {
       });
       expect(metadata.position).toMatchObject({ x: 8.5, z: 8.5 });
 
-      const chatResult = await callTool<{ bot: { username: string } }>(client, "get_bot_state", {
-        id: botId,
-      });
+      const chatResult = await callTool<{ bot: { username: string } }>(client, "get_bot_state", {});
       expect(chatResult.bot.username).toBe("RealBot");
-      await callTool(client, "bot_chat", { id: botId, message: "Hello from Cheese MCP" });
+      await callTool(client, "bot_chat", { message: "Hello from Cheese MCP" });
       for (let attempt = 0; attempt < 40 && mock.activity.chats.length === 0; attempt += 1) {
         await delay(50);
       }
       expect(mock.activity.chats).toContain("Hello from Cheese MCP");
 
-      const disconnected = await callTool<{ disconnected: boolean }>(client, "disconnect_bot", {
-        id: botId,
-      });
+      const disconnected = await callTool<{ disconnected: boolean }>(client, "disconnect_bot", {});
       expect(disconnected).toMatchObject({ disconnected: true });
       for (let attempt = 0; attempt < 40 && mock.activity.disconnects === 0; attempt += 1) {
         await delay(50);
@@ -472,26 +452,7 @@ describe("MCP bots against a real Mineflayer connection", () => {
     const root = makeTempDir("mcp-real-walk");
     cleanups.push(root);
     const mock = await startRealBotServer("1.20.4", { withPlayer: true });
-    const service = new AppService({
-      dataDir: `${root}/data`,
-      downloadsDir: `${root}/downloads`,
-      emit: () => undefined,
-      configWatchIntervalMs: 0,
-    });
-    const port = await getFreePort();
-    const token = generateMcpAuthToken();
-    const enabled = await service.updatePreferences({
-      ...service.getPreferences(),
-      mcp: { enabled: true, port, authToken: token },
-    });
-    expect(enabled.ok).toBe(true);
-    if (!enabled.ok) return;
-    const url = enabled.data.mcpStatus.url!;
-    const client = new Client({ name: "cheese-mcp-walk-test", version: "1.0.0" });
-    const transport = new StreamableHTTPClientTransport(new URL(url), {
-      authProvider: { token: async () => token },
-    });
-    await client.connect(transport);
+    const { service, client } = await startMcpService(root, "cheese-mcp-walk-test");
     try {
       const launched = await callTool<{ bot: { id: string; state: string } }>(
         client,
@@ -505,14 +466,13 @@ describe("MCP bots against a real Mineflayer connection", () => {
         },
       );
       expect(launched.bot.state).toBe("ready");
-      const botId = launched.bot.id;
       await delay(350);
 
       const initial = await callTool<{
         bot: { position: { x: number; y: number; z: number } };
         navigation: { status: string };
         controls: string[];
-      }>(client, "get_bot_state", { id: botId });
+      }>(client, "get_bot_state", {});
       expect(initial.navigation.status).toBe("idle");
       expect(initial.controls).toEqual([]);
 
@@ -531,7 +491,6 @@ describe("MCP bots against a real Mineflayer connection", () => {
         };
         position: { x: number; y: number; z: number };
       }>(client, "bot_walk_to", {
-        id: botId,
         x: targetX,
         y: targetY,
         z: targetZ,
@@ -562,7 +521,6 @@ describe("MCP bots against a real Mineflayer connection", () => {
       const started = await callTool<{
         navigation: { status: string; goal: { kind: string } };
       }>(client, "bot_walk_to", {
-        id: botId,
         x: initial.bot.position.x,
         y: targetY,
         z: initial.bot.position.z,
@@ -577,14 +535,14 @@ describe("MCP bots against a real Mineflayer connection", () => {
         stopped: boolean;
         navigation: { status: string };
         controls: string[];
-      }>(client, "bot_stop", { id: botId });
+      }>(client, "bot_stop", {});
       expect(stopped.stopped).toBe(true);
       expect(stopped.navigation.status).toBe("stopped");
       expect(stopped.controls).toEqual([]);
       const afterStop = await callTool<{
         navigation: { status: string };
         controls: string[];
-      }>(client, "get_bot_state", { id: botId });
+      }>(client, "get_bot_state", {});
       expect(afterStop.navigation.status).toBe("stopped");
       expect(afterStop.controls).toEqual([]);
 
@@ -595,12 +553,7 @@ describe("MCP bots against a real Mineflayer connection", () => {
           goal: { kind: string; username: string | null; range: number };
         };
         position: { x: number; z: number };
-      }>(client, "bot_follow", {
-        id: botId,
-        username: "Follower",
-        range: 2,
-        parkour: false,
-      });
+      }>(client, "bot_follow", { username: "Follower", range: 2, parkour: false });
       expect(followed.target.username).toBe("Follower");
       expect(followed.navigation.status).toBe("following");
       expect(followed.navigation.goal).toMatchObject({
@@ -612,20 +565,19 @@ describe("MCP bots against a real Mineflayer connection", () => {
       const stoppedFollow = await callTool<{ stopped: boolean; navigation: { status: string } }>(
         client,
         "bot_stop",
-        { id: botId },
+        {},
       );
       expect(stoppedFollow.stopped).toBe(true);
       expect(stoppedFollow.navigation.status).toBe("stopped");
 
       const badFollow = await client.callTool({
         name: "bot_follow",
-        arguments: { id: botId, username: "NoSuchPlayer" },
+        arguments: { username: "NoSuchPlayer" },
       });
       expect(badFollow.isError).toBe(true);
       expect(errorCode(badFollow)).toBe("player_not_found");
 
       const restarted = await callTool<{ navigation: { status: string } }>(client, "bot_walk_to", {
-        id: botId,
         x: initial.bot.position.x,
         y: targetY,
         z: initial.bot.position.z,
@@ -634,21 +586,14 @@ describe("MCP bots against a real Mineflayer connection", () => {
         timeout_ms: 5000,
       });
       expect(restarted.navigation.status).toBe("walking");
-      await callTool(client, "bot_control", {
-        id: botId,
-        control: "sneak",
-        state: true,
-        duration_ms: 150,
-      });
+      await callTool(client, "bot_control", { control: "sneak", state: true, duration_ms: 150 });
       const afterManualControl = await callTool<{
         navigation: { status: string };
         controls: string[];
-      }>(client, "get_bot_state", { id: botId });
+      }>(client, "get_bot_state", {});
       expect(afterManualControl.navigation.status).toBe("stopped");
 
-      const disconnected = await callTool<{ disconnected: boolean }>(client, "disconnect_bot", {
-        id: botId,
-      });
+      const disconnected = await callTool<{ disconnected: boolean }>(client, "disconnect_bot", {});
       expect(disconnected).toMatchObject({ disconnected: true });
     } finally {
       await client.close();

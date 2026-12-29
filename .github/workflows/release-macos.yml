@@ -1,4 +1,4 @@
-name: Release macOS arm64
+name: Release macOS
 
 on:
   workflow_dispatch:
@@ -12,7 +12,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: release-macos-arm64-${{ inputs.tag }}
+  group: release-macos-${{ inputs.tag }}
   cancel-in-progress: false
 
 jobs:
@@ -30,9 +30,17 @@ jobs:
         run: bun run scripts/check-release-version.ts "${{ inputs.tag }}"
 
   build:
-    name: Build (macos-arm64)
+    name: Build (${{ matrix.target }})
     needs: verify-tag
-    runs-on: macos-15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-15-intel
+            target: macos-x64
+          - runner: macos-15
+            target: macos-arm64
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 45
     permissions:
       contents: write
@@ -48,12 +56,12 @@ jobs:
       - name: Upload package artifacts
         uses: actions/upload-artifact@v7
         with:
-          name: cheese-macos-arm64
+          name: cheese-${{ matrix.target }}
           path: artifacts/*
           if-no-files-found: error
           retention-days: 14
 
-      - name: Attach macOS arm64 artifacts to release
+      - name: Attach macOS artifacts to release
         uses: softprops/action-gh-release@v3
         with:
           tag_name: ${{ inputs.tag }}

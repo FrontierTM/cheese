@@ -1,18 +1,30 @@
 name: Release macOS
 
 on:
+  push:
+    tags:
+      - "v*"
   workflow_dispatch:
     inputs:
       tag:
-        description: "Release tag to build and attach (for example v0.3.0)"
+        description: "Release tag to build and attach (for example v0.5.0)"
         required: true
         type: string
+      target:
+        description: "macOS target to build"
+        required: true
+        default: all
+        type: choice
+        options:
+          - all
+          - macos-x64
+          - macos-arm64
 
 permissions:
   contents: read
 
 concurrency:
-  group: release-macos-${{ inputs.tag }}
+  group: release-macos-${{ inputs.tag || github.ref_name }}
   cancel-in-progress: false
 
 jobs:
@@ -22,32 +34,25 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          ref: ${{ inputs.tag }}
+          ref: ${{ inputs.tag || github.ref_name }}
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: 1.5.0
       - name: Check tag matches package.json version
-        run: bun run scripts/check-release-version.ts "${{ inputs.tag }}"
+        run: bun run scripts/check-release-version.ts "${{ inputs.tag || github.ref_name }}"
 
-  build:
-    name: Build (${{ matrix.target }})
+  build-x64:
+    name: Build (macos-x64)
     needs: verify-tag
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - runner: macos-15-intel
-            target: macos-x64
-          - runner: macos-15
-            target: macos-arm64
-    runs-on: ${{ matrix.runner }}
+    if: ${{ github.event_name == 'push' || inputs.target == 'all' || inputs.target == 'macos-x64' }}
+    runs-on: macos-15-intel
     timeout-minutes: 45
     permissions:
       contents: write
     steps:
       - uses: actions/checkout@v7
         with:
-          ref: ${{ inputs.tag }}
+          ref: ${{ inputs.tag || github.ref_name }}
       - uses: ./.github/actions/setup
 
       - name: Build release package
@@ -56,14 +61,46 @@ jobs:
       - name: Upload package artifacts
         uses: actions/upload-artifact@v7
         with:
-          name: cheese-${{ matrix.target }}
+          name: cheese-macos-x64
           path: artifacts/*
           if-no-files-found: error
           retention-days: 14
 
-      - name: Attach macOS artifacts to release
+      - name: Attach macOS x64 artifacts to release
         uses: softprops/action-gh-release@v3
         with:
-          tag_name: ${{ inputs.tag }}
+          tag_name: ${{ inputs.tag || github.ref_name }}
+          files: artifacts/*
+          overwrite_files: true
+
+  build-arm64:
+    name: Build (macos-arm64)
+    needs: verify-tag
+    if: ${{ github.event_name == 'push' || inputs.target == 'all' || inputs.target == 'macos-arm64' }}
+    runs-on: macos-15
+    timeout-minutes: 45
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.tag || github.ref_name }}
+      - uses: ./.github/actions/setup
+
+      - name: Build release package
+        run: pnpm build
+
+      - name: Upload package artifacts
+        uses: actions/upload-artifact@v7
+        with:
+          name: cheese-macos-arm64
+          path: artifacts/*
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Attach macOS arm64 artifacts to release
+        uses: softprops/action-gh-release@v3
+        with:
+          tag_name: ${{ inputs.tag || github.ref_name }}
           files: artifacts/*
           overwrite_files: true

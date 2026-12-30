@@ -40,7 +40,9 @@ import { PacketInspectionService } from "@/main/app/packets/PacketInspectionServ
 import { ProxyLifecycleService } from "@/main/app/proxy/ProxyLifecycleService";
 import { AppSettingsService } from "@/main/app/settings/AppSettingsService";
 import { TransferRequestBroker } from "@/main/app/transfer/transferRequests";
+import { ActiveSessionService } from "@/main/bots/ActiveSessionService";
 import { BotService } from "@/main/bots/BotService";
+import { RenderService } from "@/main/bots/RenderService";
 import { SessionRenderService } from "@/main/bots/SessionRenderService";
 import type { BotFactory, BotServiceSnapshot } from "@/main/bots/types";
 import { PacketStore, type PacketStoreEvent, type StoredPacket } from "@/main/capture/PacketStore";
@@ -74,7 +76,7 @@ export interface AppServiceOptions {
   configWatchIntervalMs?: number;
   /** Injectable Mineflayer bot factory for tests; defaults to mineflayer.createBot. */
   botFactory?: BotFactory;
-  /** Optional bedrock-samples checkout used for player/mob rendering in bot screenshots. */
+  /** Optional bedrock-samples checkout used for player/mob rendering in screenshots. */
   botRenderAssetsPath?: string | null;
 }
 
@@ -99,8 +101,10 @@ export class AppService {
   private readonly interceptService: InterceptService;
   private readonly accountActions: AccountActionsService;
   private readonly captureTransfer: CaptureTransferService;
+  private readonly renderService: RenderService;
   private readonly sessionRender: SessionRenderService;
   private readonly bots: BotService;
+  private readonly activeSession: ActiveSessionService;
   private readonly mcp: McpService;
   /** Import applies atomically and returns the full snapshot in its RPC response. */
   private suppressPacketStoreEvents = false;
@@ -167,11 +171,24 @@ export class AppService {
       now: this.now,
       onChanged: (snapshot) => this.emit("interceptChanged", { snapshot }),
     });
+    this.renderService = new RenderService({
+      dataDir: options.dataDir,
+      downloadsDir: options.downloadsDir,
+      now: this.now,
+      getPreferredVersion: () => this.appSettings.getSettings().version,
+      bedrockSamplesPath: options.botRenderAssetsPath ?? null,
+    });
     this.sessionRender = new SessionRenderService({
       dataDir: options.dataDir,
       downloadsDir: options.downloadsDir,
       now: this.now,
       bedrockSamplesPath: options.botRenderAssetsPath ?? null,
+      renderService: this.renderService,
+      sendServerPacket: (name, data) =>
+        this.proxyLifecycle.sendSessionControl("outgoing", name, data),
+      sendClientPacket: (name, data) =>
+        this.proxyLifecycle.sendSessionControl("incoming", name, data),
+      sendChat: (text) => this.proxyLifecycle.sendSessionChat(text),
     });
     this.proxyLifecycle = new ProxyLifecycleService({
       now: this.now,
@@ -189,6 +206,7 @@ export class AppService {
       decodeCustomPayload: (input) => this.codecs.decode(input),
       interceptPacket: (input) => this.scriptService.interceptPacket(input),
       gatePacket: (input) => this.interceptService.gate(input),
+      filterLocalPlayPacket: (input) => this.sessionRender.filterClientPlayPacket(input),
       onSessionStarted: (session) => this.handleSessionStarted(session),
       onSessionEnded: () => this.handleSessionEnded(),
       onProxyError: (error) => this.handleProxyError(error),
@@ -231,8 +249,14 @@ export class AppService {
       isProxyListeningOrStarting: () => this.proxyLifecycle.isListeningOrStarting(),
       botFactory: options.botFactory,
       bedrockSamplesPath: options.botRenderAssetsPath ?? null,
+      renderService: this.renderService,
       onChanged: (snapshot) => this.emit("botsChanged", { snapshot }),
     });
+    this.activeSession = new ActiveSessionService(
+      this.bots,
+      this.sessionRender,
+      this.renderService,
+    );
     this.mcp = new McpService({
       backend: this,
       now: this.now,
@@ -249,6 +273,10 @@ export class AppService {
 
   getSessionRenderService(): SessionRenderService {
     return this.sessionRender;
+  }
+
+  getActiveSessionService(): ActiveSessionService {
+    return this.activeSession;
   }
 
   getBotsSnapshot(): BotServiceSnapshot {

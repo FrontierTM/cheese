@@ -2,7 +2,11 @@ import type { AddressInfo } from "node:net";
 import { createServer, type Server, type Socket } from "node:net";
 import type { CustomPayloadDecoder } from "@shared/codecs";
 import type { AppError, PacketDirection, ProtocolState } from "@shared/contracts/models";
-import type { PacketGate, PacketInterceptor } from "./controllers/proxySessionTypes";
+import type {
+  LocalPlayPacketFilter,
+  PacketGate,
+  PacketInterceptor,
+} from "./controllers/proxySessionTypes";
 import {
   type CaptureRecordInput,
   ProxySession,
@@ -51,6 +55,9 @@ export interface ProxyServerOptions {
 
   /** Optional interrupt gate that can hold relayed packets in FIFO order. */
   gatePacket?: PacketGate;
+
+  /** Optional filter that suppresses conflicting client movement/look packets. */
+  filterLocalPlayPacket?: LocalPlayPacketFilter;
 
   authorizeTransfer?(request: TransferAuthorizationDetails): Promise<TransferVerdict>;
 
@@ -247,6 +254,28 @@ export class ProxyServer {
     return { ok: true };
   }
 
+  /** Send a session-control play packet through the active session. */
+  sendSessionControl(
+    direction: PacketDirection,
+    name: string,
+    data: Record<string, unknown>,
+  ): { ok: true } | { ok: false; reason: string } {
+    const session = this.session;
+    if (!session?.isAlive) {
+      return { ok: false, reason: "No active proxy session. Connect a Minecraft client first." };
+    }
+    return session.sendSessionControl(direction, name, data);
+  }
+
+  /** Send a chat message or command as the active proxied session's player. */
+  sendSessionChat(text: string): { ok: true } | { ok: false; reason: string } {
+    const session = this.session;
+    if (!session?.isAlive) {
+      return { ok: false, reason: "No active proxy session. Connect a Minecraft client first." };
+    }
+    return session.sendSessionChat(text);
+  }
+
   private accept(socket: Socket, redirect?: RedirectEndpoint): void {
     if (this.closing) {
       socket.destroy();
@@ -279,6 +308,7 @@ export class ProxyServer {
       joinServer: this.options.joinServer,
       interceptPacket: this.options.interceptPacket,
       gatePacket: this.options.gatePacket,
+      filterLocalPlayPacket: this.options.filterLocalPlayPacket,
       authorizeTransfer: this.options.authorizeTransfer,
       createTransferRedirect: (host, port, localAddress) =>
         this.createTransferRedirect(host, port, localAddress),

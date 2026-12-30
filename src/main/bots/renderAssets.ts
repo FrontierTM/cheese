@@ -12,7 +12,7 @@ import { BotError } from "./errors";
 import type { InstallAssetsResult, RenderAssetsStatus } from "./types";
 
 const ASSET_HINT =
-  "Player/mob Bedrock models need the optional bedrock-samples pack; until it is installed, those entities render as simplified proxy bodies. Call install_bot_render_assets or set BEDROCK_SAMPLES_PATH. Display entities, falling blocks, projectiles, items, nametags, terrain, and the full HUD render without it.";
+  "Player/mob Bedrock models need the optional bedrock-samples pack; until it is installed, those entities render as simplified proxy bodies. Call install_render_assets or set BEDROCK_SAMPLES_PATH. Display entities, falling blocks, projectiles, items, nametags, terrain, and the full HUD render without it.";
 
 export function bedrockSamplesDirectory(dataDir: string): string {
   return join(dataDir, "bot-rendering", "bedrock-samples");

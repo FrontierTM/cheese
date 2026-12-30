@@ -91,6 +91,20 @@ export type PacketGate = (
   input: PacketGateInput,
 ) => PacketGateDecision | Promise<PacketGateDecision>;
 
+/** Local client play packet input for filtering before relaying upstream. */
+export interface LocalPlayPacketInput {
+  version: string;
+  name: string;
+  data: unknown;
+  raw: Buffer;
+  timestamp: number;
+}
+
+export type LocalPlayPacketDecision = { action: "allow" } | { action: "drop" };
+
+/** Optional hook that can suppress stale or conflicting local play packets. */
+export type LocalPlayPacketFilter = (input: LocalPlayPacketInput) => LocalPlayPacketDecision;
+
 export interface ProxySessionOptions {
   version: string;
   targetHost: string;
@@ -113,6 +127,9 @@ export interface ProxySessionOptions {
 
   /** Optional interrupt gate; async decisions hold packets in FIFO order. */
   gatePacket?: PacketGate;
+
+  /** Optional hook for suppressing conflicting client movement/look packets. */
+  filterLocalPlayPacket?: LocalPlayPacketFilter;
 
   authorizeTransfer?(request: TransferAuthorizationDetails): Promise<TransferVerdict>;
 

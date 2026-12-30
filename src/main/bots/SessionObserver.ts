@@ -223,6 +223,10 @@ export class SessionObserver {
     return this.failure;
   }
 
+  get version(): string {
+    return this.codecVersion;
+  }
+
   get username(): string {
     return this.client?.username || this.initialUsername;
   }

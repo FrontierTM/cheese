@@ -452,21 +452,21 @@ export class BotRenderer {
   private renderError(error: unknown): BotError {
     if (error instanceof BotError) return error;
     return new BotError(
-      "bot_render_failed",
-      "Could not render the bot view",
+      "render_failed",
+      "Could not render the game view",
       error instanceof Error ? error.message : String(error),
-      "Wait until the bot has spawned and chunks around it have loaded, then try a smaller view distance.",
+      "Wait until the session has spawned and chunks around it have loaded, then try a smaller view distance.",
     );
   }
 
   private resolveSavedDirectory(directory: string | undefined): string {
     const parsed = readExportDirectoryField(directory);
     if (!parsed.ok) {
-      throw new BotError("invalid_export_location", "Could not save bot image", parsed.message);
+      throw new BotError("invalid_export_location", "Could not save image", parsed.message);
     }
     const resolved = resolveExportDirectory(this.options.downloadsDir, parsed.directory);
     if (!resolved.ok) {
-      throw new BotError("invalid_export_location", "Could not save bot image", resolved.message);
+      throw new BotError("invalid_export_location", "Could not save image", resolved.message);
     }
     return resolved.target.directory;
   }
@@ -480,12 +480,13 @@ export class BotRenderer {
     directory: string | undefined,
     username: string,
     kind: "screenshot" | "panorama",
+    source: "bot" | "session",
   ): Promise<{ image: Buffer; savedTo: string | null }> {
     const image = format === "jpeg" ? mod.frameToJpeg(frame, quality ?? 90) : mod.frameToPng(frame);
     let savedTo: string | null = null;
     if (save) {
       const targetDirectory = this.resolveSavedDirectory(directory);
-      const baseName = `bot-${kind}-${safeExportFilePart(username, "bot")}-${exportFileTimestamp(this.now())}`;
+      const baseName = `${source}-${kind}-${safeExportFilePart(username, source)}-${exportFileTimestamp(this.now())}`;
       const written = await writeUniqueFile(
         targetDirectory,
         baseName,
@@ -495,8 +496,8 @@ export class BotRenderer {
       if (!written) {
         throw new BotError(
           "export_failed",
-          "Could not save bot image",
-          "Too many bot images with this timestamp already exist.",
+          "Could not save image",
+          "Too many images with this timestamp already exist.",
           "Try again in a second or choose another folder.",
         );
       }
@@ -540,6 +541,7 @@ export class BotRenderer {
       input.directory,
       data.username,
       "screenshot",
+      data.source ?? "bot",
     );
     const position = toPoint(data.bot.entity?.position);
     return {
@@ -616,8 +618,8 @@ export class BotRenderer {
     }
     if (!mod) {
       throw new BotError(
-        "bot_render_failed",
-        "Could not render the bot view",
+        "render_failed",
+        "Could not render the game view",
         "No panorama faces were rendered.",
       );
     }
@@ -630,6 +632,7 @@ export class BotRenderer {
       input.directory,
       data.username,
       "panorama",
+      data.source ?? "bot",
     );
     const position = toPoint(data.bot.entity?.position);
     return {

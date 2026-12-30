@@ -397,7 +397,7 @@ export class BotSession extends EventEmitter {
       "bot_not_ready",
       `Bot is not ready to ${action}`,
       `The bot is ${describeBotLifecycle(this.info.state)}${this.info.error ? `: ${this.info.error}` : "."}`,
-      "Call get_bot_state to inspect the connection, or launch_bot again once the server is reachable.",
+      "Call get_state to inspect the connection, or launch_bot again once the server is reachable.",
       { state: this.info.state, error: this.info.error },
     );
   }

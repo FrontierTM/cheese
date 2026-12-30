@@ -35,6 +35,7 @@ export const PROVENANCE_REASON_LABELS: Record<PacketProvenanceReason, string> = 
   script_sent: "Script packet",
   script_rewritten: "Script rewrite",
   intercept_rewritten: "Intercept edit",
+  session_control: "Session control",
 };
 
 /** Short label for a detail-header badge; empty for relayed packets. */

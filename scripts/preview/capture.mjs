@@ -418,13 +418,13 @@ const scenarios = {
         lastRequestAt: now, calls: 40, activeCalls: 0, failedCalls: 1, lastCallAt: now,
         byName: {
           "tool:get_overview": { calls: 8, errors: 0, lastCalledAt: now - 6000, lastDurationMs: 4 },
-          "tool:get_bot_state": { calls: 8, errors: 0, lastCalledAt: now, lastDurationMs: 6 },
+          "tool:get_state": { calls: 8, errors: 0, lastCalledAt: now, lastDurationMs: 6 },
           "tool:search_packets": { calls: 6, errors: 0, lastCalledAt: now - 9000, lastDurationMs: 12 }
         },
         recent: [
-          { id: 40, kind: "tool", name: "get_bot_state", status: "ok", startedAt: now - 6, completedAt: now, durationMs: 6, error: null },
-          { id: 39, kind: "tool", name: "get_bot_state", status: "ok", startedAt: now - 4000, completedAt: now - 3900, durationMs: 100, error: null },
-          { id: 38, kind: "tool", name: "bot_screenshot", status: "ok", startedAt: now - 9000, completedAt: now - 8300, durationMs: 700, error: null }
+          { id: 40, kind: "tool", name: "get_state", status: "ok", startedAt: now - 6, completedAt: now, durationMs: 6, error: null },
+          { id: 39, kind: "tool", name: "get_state", status: "ok", startedAt: now - 4000, completedAt: now - 3900, durationMs: 100, error: null },
+          { id: 38, kind: "tool", name: "screenshot", status: "ok", startedAt: now - 9000, completedAt: now - 8300, durationMs: 700, error: null }
         ]
       }});
       window.__previewEmit("botsChanged", { snapshot: {

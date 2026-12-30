@@ -16,7 +16,11 @@ import { fail, ok } from "@/main/actionResult";
 import { readSettingsShape } from "@/main/app/settings/settingsInput";
 import type { TransferRequestBroker } from "@/main/app/transfer/transferRequests";
 import type { Logger } from "@/main/logging/logger";
-import type { PacketGate, PacketInterceptor } from "@/main/proxy/controllers/proxySessionTypes";
+import type {
+  LocalPlayPacketFilter,
+  PacketGate,
+  PacketInterceptor,
+} from "@/main/proxy/controllers/proxySessionTypes";
 import {
   ProxyBindError,
   ProxyServer,
@@ -44,6 +48,7 @@ export interface ProxyLifecycleServiceOptions {
   decodeCustomPayload: CustomPayloadDecoder;
   interceptPacket?: PacketInterceptor;
   gatePacket?: PacketGate;
+  filterLocalPlayPacket?: LocalPlayPacketFilter;
   onSessionStarted: (session: SessionStartInfo) => void;
   onSessionEnded: () => void;
   onProxyError: (error: AppError) => void;
@@ -92,6 +97,20 @@ export class ProxyLifecycleService {
   ): { ok: true } | { ok: false; reason: string } {
     if (!this.proxy) return { ok: false, reason: "The proxy is not listening." };
     return this.proxy.sendFromScript(direction, state, name, data);
+  }
+
+  sendSessionControl(
+    direction: PacketDirection,
+    name: string,
+    data: Record<string, unknown>,
+  ): { ok: true } | { ok: false; reason: string } {
+    if (!this.proxy) return { ok: false, reason: "The proxy is not listening." };
+    return this.proxy.sendSessionControl(direction, name, data);
+  }
+
+  sendSessionChat(text: string): { ok: true } | { ok: false; reason: string } {
+    if (!this.proxy) return { ok: false, reason: "The proxy is not listening." };
+    return this.proxy.sendSessionChat(text);
   }
 
   private startCancelled(): ActionResult<{ proxy: ProxyState }> {
@@ -231,6 +250,7 @@ export class ProxyLifecycleService {
         decodeCustomPayload: (input) => this.options.decodeCustomPayload(input),
         interceptPacket: this.options.interceptPacket,
         gatePacket: this.options.gatePacket,
+        filterLocalPlayPacket: this.options.filterLocalPlayPacket,
         joinServer,
         authorizeTransfer: (details) =>
           this.options.transferRequests.authorize(

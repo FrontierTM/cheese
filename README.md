@@ -14,7 +14,7 @@ Cheese is a desktop proxy and packet workbench for Minecraft: Java Edition. Your
 - **Pause and edit live traffic.** Set pause rules, click a paused packet in Monitor, change its JSON, then Resume or Drop it.
 - **Script the proxy.** Run event-driven JavaScript against proxy events to inspect, drop, rewrite, or send packets, with a live console.
 - **See the whole session.** Stats, entity breakdowns, and timelines are computed from the capture already in memory.
-- **Plug in an AI assistant.** A built-in local MCP server exposes the workspace, can drive a Mineflayer bot, and can render packet-derived screenshots with the full in-game HUD for either the bot or the Minecraft session connected through the proxy.
+- **Plug in an AI assistant.** A built-in local MCP server exposes the workspace, can drive and control either a Mineflayer bot or the Minecraft session connected through the proxy, and can render packet-derived screenshots with the full in-game HUD.
 - **Keep what you find.** Export `.cheese` captures, ReplayMod `.mcpr` replays, packet lists as JSON/JSONL/CSV, or everything at once.
 
 ## Getting started
@@ -117,7 +117,7 @@ Paused and queued packets are pinned at the top of **Monitor** in amber. Click t
 
 </details>
 
-## MCP server and bots
+## MCP server, bots, and proxied sessions
 
 Cheese includes a local [Model Context Protocol](https://modelcontextprotocol.io) server over Streamable HTTP. It's off by default. Open **Settings → MCP server**, enable it, and set the loopback port (default `3847`) and bearer token. The endpoint is `http://127.0.0.1:<port>/mcp`, and every request needs `Authorization: Bearer <token>`. **Copy client config** gives you a ready-to-paste block:
 
@@ -133,9 +133,9 @@ Cheese includes a local [Model Context Protocol](https://modelcontextprotocol.io
 }
 ```
 
-The server binds to `127.0.0.1` only, checks the `Host`/`Origin` headers, and requires the bearer token. While it's running, the title bar shows clickable MCP and Bots indicators, and Settings opens live cards for request/call totals, most-used tools, in-progress calls, bot state, and recent actions.
+The server binds to `127.0.0.1` only, checks the `Host`/`Origin` headers, and requires the bearer token. While it's running, the title bar shows clickable MCP and Bots indicators, and Settings opens live cards for request/call totals, most-used tools, in-progress calls, session/bot state, and recent actions.
 
-From MCP you can search and inspect packets, manage filters, codecs, and scripts, control interception, export captures, and run one Mineflayer bot per Cheese window. Bots can chat, look around, walk to coordinates with A* pathfinding, follow players or entities, click slots, and return screenshots. The same screenshot renderer also works for a real Minecraft session connected through the proxy (`session_screenshot` / `session_panorama`), following the client's movement, look, inventory, chat, and HUD packets. It draws the packet-derived world plus the full HUD — scoreboard, boss bars, chat, action bar, titles, hotbar, hearts/armor/hunger/air/XP, tab list, effects, and open menus — with no Minecraft client, GPU, or WebGL involved. Real mob and player models come from an optional asset pack (`install_bot_render_assets`); without it they render as simple proxy bodies while everything else still works. A bot and a proxied session cannot be active in the same window at once. See [docs/bot-rendering.md](docs/bot-rendering.md) for how it works.
+From MCP you can search and inspect packets, manage filters, codecs, and scripts, control interception, export captures, and run one Mineflayer bot per Cheese window. Shared session tools work for whichever session is active — a Mineflayer bot or a real Minecraft session connected through the proxy: `get_state`, `get_hud`, `get_render_info`, `install_render_assets`, `screenshot`, `panorama`, `bot_chat`, `bot_look`, `bot_control`, `bot_walk_to` (A* pathfinding), `bot_follow`, `bot_stop`, `bot_click_slot`, and `bot_close_window`. For a proxied session, Cheese sends those actions to the server as the player, sends synthetic server position/rotation updates to the real Minecraft client to keep it in sync, and drops conflicting client movement/look packets while Cheese owns movement. Only synthetic teleport confirmations are cancelled; real server teleport confirmations still pass through. Only `launch_bot` and `disconnect_bot` are bot-only. The renderer follows the client's movement, look, inventory, chat, and HUD packets, and draws the packet-derived world plus the full HUD — scoreboard, boss bars, chat, action bar, titles, hotbar, hearts/armor/hunger/air/XP, tab list, effects, and open menus — with no Minecraft client, GPU, or WebGL involved. Real mob and player models come from an optional asset pack (`install_render_assets`); without it they render as simple proxy bodies while everything else still works. A bot and a proxied session cannot be active in the same window at once. See [docs/bot-rendering.md](docs/bot-rendering.md) for how it works.
 
 <details>
 <summary>MCP tools, resources, and prompts</summary>
@@ -145,12 +145,12 @@ From MCP you can search and inspect packets, manage filters, codecs, and scripts
 - **Filters, profiles & codecs:** `get_filter_config`, `evaluate_filters`, `create_filter`, `update_filter`, `delete_filter`, `set_filter_enabled`, `import_filters`, `save_recent_searches`, hidden packet type tools, capture detail level tools, filter profile tools, `list_codecs`, `import_codecs`, `save_codec`, `delete_codec`, `set_codec_enabled`.
 - **Scripts:** `get_script_api_reference`, `list_scripts`, `get_script`, `save_script`, `delete_script`, `set_script_enabled`, `get_script_logs`, `clear_script_logs`. `save_script` compile-checks the source and creates scripts disabled unless you enable them.
 - **Intercept:** `get_intercept_snapshot`, `set_intercept_enabled`, `save_intercept_rule`, `delete_intercept_rule`, `set_intercept_rule_enabled`, `get_intercept_packet`, `resume_intercept_packet` (original bytes or edited `dataJson`), and `drop_intercept_packet`.
-- **Bots, sessions & rendering:** `launch_bot`, `get_bot_state`, `get_bot_hud`, `get_bot_render_info`, `install_bot_render_assets`, `disconnect_bot`, `bot_chat`, `bot_look`, `bot_control`, `bot_walk_to`, `bot_follow`, `bot_stop`, `bot_click_slot`, `bot_close_window`, `bot_screenshot`, `bot_panorama`, `session_screenshot`, `session_panorama`, `screenshot`, `panorama`, `get_session_state`, `get_session_hud`.
+- **Bots, sessions & rendering:** Bot-only: `launch_bot`, `disconnect_bot`. Shared between bots and proxied sessions: `get_state`, `get_hud`, `get_render_info`, `install_render_assets`, `screenshot`, `panorama`, `bot_chat`, `bot_look`, `bot_control`, `bot_walk_to`, `bot_follow`, `bot_stop`, `bot_click_slot`, `bot_close_window`.
 - **Exports:** `export_capture` (`.cheese` or `.mcpr`), `export_packets` (JSON, JSONL, or CSV with optional query scope), `export_stats`, `export_filters`, `export_codecs`, `export_text_file`, and `export_everything`. `export_everything` writes a timestamped `cheese-everything-<timestamp>/` folder with the `.cheese` capture, an `.mcpr` replay when eligible, `packets.jsonl`, stats, importable filters and codecs, saved scripts, settings, redacted preferences and accounts, logs, and a manifest.
 - **Resources:** `cheese://overview`, `cheese://filters`, `cheese://codecs`, `cheese://scripts`, `cheese://script-api`, `cheese://intercept`, `cheese://stats`, `cheese://search-syntax`.
 - **Prompts:** `analyze_capture`, `find_and_export`, `write_script`, `monitor_bot`.
 
-The server listens on loopback, requires the bearer token, and validates `Host`/`Origin`. Changing the port or token restarts the listener. MCP tools can't edit the MCP server settings. Bot versions follow Mineflayer's tested versions (1.8.8–26.1 in mineflayer 4.39.1); the default is the configured proxy version when supported, otherwise `1.21.4`. Only one Minecraft session can be active per window: a second bot launch is refused with `bot_already_running`, launching a bot while the proxy is listening or connected is refused with `session_active`, and starting the proxy while a bot is active is refused with `session_active`. Without an active bot, `bot_screenshot` / `bot_panorama` fall back to the active proxied session.
+The server listens on loopback, requires the bearer token, and validates `Host`/`Origin`. Changing the port or token restarts the listener. MCP tools can't edit the MCP server settings. Bot versions follow Mineflayer's tested versions (1.8.8–26.1 in mineflayer 4.39.1); the default is the configured proxy version when supported, otherwise `1.21.4`. Only one Minecraft session can be active per window: a second bot launch is refused with `bot_already_running`, launching a bot while the proxy is listening or connected is refused with `session_active`, and starting the proxy while a bot is active is refused with `session_active`. The shared state, rendering, and action tools operate on whichever session is active (bot or proxied session). For a proxied session, Cheese sends action packets upstream, mirrors authoritative movement/rotation back to the local Minecraft client with synthetic server updates, drops conflicting client movement/look packets while Cheese owns movement, and cancels only synthetic teleport confirmations so the real server still sees confirmations for its own teleports.
 
 </details>
 
@@ -158,7 +158,7 @@ The server listens on loopback, requires the bearer token, and validates `Host`/
 
 - Each Cheese window handles one Minecraft session at a time. A second client connection is refused while a session is active.
 - The local listener doesn't authenticate or encrypt your Minecraft client. Keep it on `127.0.0.1` unless you know what you're doing.
-- Filters, hidden packet types, and stats only observe traffic. Only enabled scripts, active interception, and explicit resends can drop, edit, or inject packets.
+- Filters, hidden packet types, and stats only observe traffic. Only enabled scripts, active interception, explicit resends, and proxied-session action tools (which send control packets and suppress conflicting client movement/look updates) can drop, edit, or inject packets.
 - Supported Java versions run from 1.7 through 26.4.1 (whatever the bundled protocol data covers). Bedrock and classic 0.30c are not supported.
 - Captures are capped at 10,000 packets / 64 MiB in memory. Nothing is written to disk unless you save or export, or turn logging on.
 - Exports can contain decrypted chat and player data. Logging and the MCP server are off by default, and MCP write tools can change live app state.
@@ -171,7 +171,7 @@ src/main/      Bun/Electrobun process: proxy, accounts, capture, search, filters
 src/renderer/  React UI
 src/shared/    Shared types, validation, parsers, and protocol helpers
 assets/        Branding and screenshots
-docs/          Design notes, including bot rendering research
+docs/          Design notes, including bot/session rendering and control
 scripts/       Protocol generation, brand assets, preview capture, release helpers
 tests/         Tests
 ```

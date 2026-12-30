@@ -24,8 +24,8 @@ export const MCP_INSTRUCTIONS = [
   "Inspect packets with get_packet, get_packet_json, get_packet_hex, get_packet_field_map, get_packet_wiki, and get_packet_matches.",
   "Automate live traffic with event scripts: read get_script_api_reference, then list_scripts, get_script, save_script, set_script_enabled, get_script_logs, and delete_script. Scripts have Node.js access (require, process, fs, fetch) and can drop, rewrite, or send live packets.",
   "Intercept and edit live packets: read get_intercept_snapshot, manage pause rules with save_intercept_rule, delete_intercept_rule, and set_intercept_rule_enabled, and toggle interception with set_intercept_enabled. When a packet pauses, inspect it with get_intercept_packet and resolve it with resume_intercept_packet (optionally with edited dataJson) or drop_intercept_packet. Enabling interception can freeze a live session until paused packets are resolved.",
-  "A Cheese window handles one Minecraft session at a time: a Mineflayer bot and a proxied Minecraft session are mutually exclusive. Launch one exclusive Mineflayer bot per Cheese window with launch_bot (host, port, username or saved accountId, optional version; disconnect it before launching another, and stop listening/disconnect the proxied client first), inspect it with get_bot_state and get_bot_hud, navigate it with bot_walk_to (A* pathfinding to coordinates), bot_follow (follow a player or entity), and bot_stop, and drive it with bot_chat, bot_look, bot_control, bot_click_slot, bot_close_window, and disconnect_bot.",
-  "Render packet-derived game views without a Minecraft client screenshot: bot_screenshot renders the bot (or the active proxied session when no bot is active), session_screenshot renders the Minecraft session connected through the Cheese proxy, and the generic screenshot tool picks whichever session is active. All return PNG/JPEG MCP image content with the world plus in-game HUD (scoreboard, boss bars, chat, action bar, title/subtitle, hotbar, hearts/armor/hunger/air/XP, tab list, menus, effects). bot_panorama, session_panorama, and panorama render multi-face panoramas; get_session_state and get_session_hud inspect the proxied session. get_bot_render_info reports engine and asset status; install_bot_render_assets fetches optional player/mob models.",
+  "A Cheese window handles one Minecraft session at a time: a Mineflayer bot and a proxied Minecraft session are mutually exclusive. Launch one exclusive Mineflayer bot per Cheese window with launch_bot (host, port, username or saved accountId, optional version; disconnect it before launching another, and stop listening/disconnect the proxied client first) and disconnect it with disconnect_bot; those two tools are bot-only. All session tools work for whichever session is active, the launched Mineflayer bot or the Minecraft client session connected through the Cheese proxy: inspect it with get_state and get_hud, navigate with bot_walk_to (A* pathfinding to coordinates), bot_follow (follow a player or entity), and bot_stop, drive it with bot_chat, bot_look, bot_control, bot_click_slot, bot_close_window, and render it with screenshot, panorama, get_render_info, and install_render_assets. For a proxied session, Cheese sends the action packets to the server, mirrors authoritative position/rotation updates to the real Minecraft client with synthetic server position packets, drops conflicting client movement/look packets while Cheese owns movement, and cancels synthetic teleport confirmations so real server teleports still confirm normally.",
+  "Render packet-derived game views without a Minecraft client screenshot: screenshot and panorama render whichever Minecraft session is active in this window and return PNG/JPEG MCP image content with the world plus in-game HUD (scoreboard, boss bars, chat, action bar, title/subtitle, hotbar, hearts/armor/hunger/air/XP, tab list, menus, effects), with optional disk saving. get_state and get_hud inspect the active bot or proxied session; get_render_info reports engine and asset status; install_render_assets fetches optional player/mob models.",
   "Analyze traffic with get_stats. Export single packets with save_packet, packet data with export_packets, captures with export_capture, and a complete backup bundle with export_everything.",
   "Read tools are safe; write/destructive tools change live app state (settings, capture, filters, proxy, accounts, scripts) and should only be used when the user asks for that change.",
 ].join(" ");
@@ -292,9 +292,9 @@ export function createCheeseMcpServer(backend: AppService, tracker?: McpUsageTra
   server.registerPrompt(
     "monitor_bot",
     {
-      title: "Monitor and render a bot",
+      title: "Monitor and render a session",
       description:
-        "Guide launching or checking a Mineflayer bot, inspecting its live HUD state, and returning a packet-rendered screenshot.",
+        "Guide launching or checking a Mineflayer bot or proxied Minecraft session, inspecting its live HUD state, driving it, and returning a packet-rendered screenshot.",
       argsSchema: z.object({
         goal: z
           .string()
@@ -306,9 +306,10 @@ export function createCheeseMcpServer(backend: AppService, tracker?: McpUsageTra
       tracked("prompt", "monitor_bot", () => {
         const target = goal?.trim()
           ? `Goal: ${goal.trim()}.`
-          : "Goal: inspect the bot's current view and HUD.";
+          : "Goal: inspect the active session's current view and HUD.";
         return {
-          description: "Inspect a Mineflayer bot and render its packet-derived game view.",
+          description:
+            "Inspect the active bot or proxied session and render its packet-derived game view.",
           messages: [
             {
               role: "user",
@@ -316,11 +317,11 @@ export function createCheeseMcpServer(backend: AppService, tracker?: McpUsageTra
                 type: "text",
                 text: [
                   target,
-                  "Call get_bot_state first; if it reports bot_not_found (no bot is launched), call launch_bot with the server host, port, and a username or saved accountId, then wait for state ready.",
-                  "Call get_bot_state to read position, navigation status, vitals, nearby entities, scoreboards, boss bars, chat, action bar, title, tab list, hotbar, effects, and any open menu.",
-                  "Call bot_screenshot (include_hud: true) to get the rendered PNG/JPEG image content; add showTabList for the tab list overlay and save: true to write it to disk. Use bot_panorama for a wide world view.",
-                  "Move the bot with bot_walk_to using coordinates from get_bot_state (A* pathfinding around obstacles; waits for arrival by default), use bot_follow to track a player or entity, and use bot_stop to cancel navigation.",
-                  "Use get_bot_render_info if entities look missing; install_bot_render_assets fetches the optional bedrock-samples pack. Only act on the live server with bot_walk_to, bot_follow, bot_stop, bot_chat, bot_look, bot_control, bot_click_slot, or bot_close_window when the goal requires it.",
+                  "Call get_state first; if no bot is active and the goal requires launching one, call launch_bot with the server host, port, and a username or saved accountId, then wait for state ready. When a proxied Minecraft session is active instead, the shared state and rendering tools inspect that session.",
+                  "Call get_state to read position, navigation status, vitals, nearby entities, scoreboards, boss bars, chat, action bar, title, tab list, hotbar, effects, and any open menu.",
+                  "Call screenshot (include_hud: true) to get the rendered PNG/JPEG image content; add showTabList for the tab list overlay and save: true to write it to disk. Use panorama for a wide world view.",
+                  "Move the active bot or proxied session player with bot_walk_to using coordinates from get_state (A* pathfinding around obstacles; waits for arrival by default), use bot_follow to track a player or entity, and use bot_stop to cancel navigation.",
+                  "Use get_render_info if entities look missing; install_render_assets fetches the optional bedrock-samples pack. Only act on the live server with bot_walk_to, bot_follow, bot_stop, bot_chat, bot_look, bot_control, bot_click_slot, or bot_close_window when the goal requires it; for a proxied session Cheese also keeps the real Minecraft client's position synchronized and suppresses conflicting client movement.",
                 ].join("\n"),
               },
             },

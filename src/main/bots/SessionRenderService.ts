@@ -1,14 +1,32 @@
+import type {
+  LocalPlayPacketDecision,
+  LocalPlayPacketInput,
+} from "@/main/proxy/controllers/proxySessionTypes";
 import type { SessionStartInfo } from "@/main/proxy/ProxyServer";
 import type { CaptureRecordInput } from "@/main/proxy/ProxySession";
 import { getInvalidPacketMetadata } from "@/main/proxy/packetResilience";
-import { BotRenderer, type RenderSessionData } from "./BotRenderer";
+import type { RenderSessionData } from "./BotRenderer";
+import { collectNearbyEntities } from "./botState";
 import { BOT_DEFAULT_VIEW_DISTANCE } from "./constants";
 import { createDeferred, type Deferred } from "./deferred";
 import { BotError } from "./errors";
 import { loadMineflayer } from "./mineflayerRuntime";
+import { createIdleNavigation } from "./navigationHelpers";
+import { RenderService } from "./RenderService";
+import { SessionController, type SessionPacketResult } from "./SessionController";
 import { type ObservedSessionPacket, SessionObserver } from "./SessionObserver";
 import type {
+  BotControlName,
+  BotFollowInput,
+  BotFollowResult,
   BotHudState,
+  BotLookInput,
+  BotNavigationSnapshot,
+  BotStopResult,
+  BotWalkInput,
+  BotWalkResult,
+  BotWindowSnapshot,
+  NearbyEntity,
   PanoramaInput,
   PanoramaResult,
   Point3,
@@ -23,6 +41,14 @@ export interface SessionRenderServiceOptions {
   downloadsDir: string;
   now?: () => number;
   bedrockSamplesPath?: string | null;
+  /** Shared render service; when omitted, this service creates its own. */
+  renderService?: RenderService;
+  /** Send a control play packet from the proxied client to the server. */
+  sendServerPacket?: (name: string, data: Record<string, unknown>) => SessionPacketResult;
+  /** Send a synthetic server play packet to the local Minecraft client. */
+  sendClientPacket?: (name: string, data: Record<string, unknown>) => SessionPacketResult;
+  /** Send chat/command text as the proxied client. */
+  sendChat?: (text: string) => SessionPacketResult;
 }
 
 export interface SessionRenderSnapshot {
@@ -48,6 +74,7 @@ interface ActiveRenderSession {
   port: number;
   startedAt: number;
   observer: SessionObserver | null;
+  controller: SessionController | null;
   pending: ObservedSessionPacket[];
   error: string | null;
   ended: boolean;
@@ -104,18 +131,20 @@ function emptySnapshot(): SessionRenderSnapshot {
  * renders its world/HUD through the same software renderer as bot screenshots.
  */
 export class SessionRenderService {
-  private readonly renderer: BotRenderer;
+  private readonly renderer: RenderService;
   private readonly now: () => number;
   private session: ActiveRenderSession | null = null;
 
-  constructor(options: SessionRenderServiceOptions) {
+  constructor(private readonly options: SessionRenderServiceOptions) {
     this.now = options.now ?? (() => Date.now());
-    this.renderer = new BotRenderer({
-      dataDir: options.dataDir,
-      downloadsDir: options.downloadsDir,
-      now: this.now,
-      bedrockSamplesPath: options.bedrockSamplesPath ?? null,
-    });
+    this.renderer =
+      options.renderService ??
+      new RenderService({
+        dataDir: options.dataDir,
+        downloadsDir: options.downloadsDir,
+        now: this.now,
+        bedrockSamplesPath: options.bedrockSamplesPath ?? null,
+      });
     // Warm the Mineflayer module so the observer can be created immediately on
     // the first proxied session.
     void loadMineflayer().catch(() => undefined);
@@ -131,6 +160,7 @@ export class SessionRenderService {
       port: session.targetPort,
       startedAt: this.now(),
       observer: null,
+      controller: null,
       pending: [],
       error: null,
       ended: false,
@@ -161,6 +191,7 @@ export class SessionRenderService {
     if (active.observer) {
       try {
         active.observer.observe(packet);
+        active.controller?.observePacket(packet);
       } catch {
         // Observation must never break packet forwarding.
       }
@@ -168,6 +199,17 @@ export class SessionRenderService {
     }
     if (!active.error && active.pending.length < MAX_PENDING_PACKETS) {
       active.pending.push(packet);
+    }
+  }
+
+  /** Filter a local client play packet before the proxy relays it upstream. */
+  filterClientPlayPacket(input: LocalPlayPacketInput): LocalPlayPacketDecision {
+    const controller = this.session?.controller;
+    if (!controller) return { action: "allow" };
+    try {
+      return controller.filterClientPlayPacket(input);
+    } catch {
+      return { action: "allow" };
     }
   }
 
@@ -243,6 +285,84 @@ export class SessionRenderService {
     return { ...result, source: "session" };
   }
 
+  async chat(
+    message: string,
+    whisperTo?: string,
+  ): Promise<{ message: string; whisperTo: string | null }> {
+    const controller = await this.requireController("send chat");
+    return controller.chat(message, whisperTo);
+  }
+
+  async look(input: BotLookInput): Promise<{
+    yawRadians: number;
+    pitchRadians: number;
+    yawDegrees: number;
+    pitchDegrees: number;
+  }> {
+    const controller = await this.requireController("look around");
+    return controller.look(input);
+  }
+
+  async setControl(
+    control: string,
+    state: boolean,
+    durationMs?: number,
+  ): Promise<BotControlName[]> {
+    const controller = await this.requireController("move");
+    return controller.setControl(control, state, durationMs);
+  }
+
+  async walkTo(input: BotWalkInput): Promise<BotWalkResult> {
+    const controller = await this.requireController("walk");
+    return controller.walkTo(input);
+  }
+
+  async follow(input: BotFollowInput): Promise<BotFollowResult> {
+    const controller = await this.requireController("follow a target");
+    return controller.follow(input);
+  }
+
+  async stopNavigation(): Promise<BotStopResult> {
+    const controller = await this.requireController("stop navigation");
+    return controller.stopNavigation();
+  }
+
+  async clickSlot(
+    slot: number,
+    mouseButton: number,
+    mode: number,
+  ): Promise<{
+    clicked: true;
+    slot: number;
+    mouseButton: number;
+    mode: number;
+    menu: BotWindowSnapshot | null;
+  }> {
+    const controller = await this.requireController("click a slot");
+    return controller.clickSlot(slot, mouseButton, mode);
+  }
+
+  async closeWindow(): Promise<{ closed: boolean }> {
+    const controller = await this.requireController("close a window");
+    return controller.closeWindow();
+  }
+
+  getControls(): BotControlName[] {
+    return this.session?.controller?.getControls() ?? [];
+  }
+
+  getNavigationState(): BotNavigationSnapshot {
+    const controller = this.session?.controller;
+    if (controller) return controller.getNavigationState();
+    return createIdleNavigation();
+  }
+
+  getNearbyEntities(): NearbyEntity[] {
+    const observer = this.session?.observer;
+    if (!observer?.isReady || !observer.bot) return [];
+    return collectNearbyEntities(observer.bot);
+  }
+
   dispose(): void {
     this.endSession();
   }
@@ -265,16 +385,49 @@ export class SessionRenderService {
       active.error = observer.fatalError;
       if (active.error) {
         active.pending.length = 0;
+        observer.dispose();
+        active.observer = null;
         return;
       }
-      const pending = active.pending;
-      active.pending = [];
-      for (const packet of pending) observer.observe(packet);
+      try {
+        active.controller = new SessionController({
+          observer,
+          version: observer.version,
+          now: this.now,
+          sendServerPacket:
+            this.options.sendServerPacket ??
+            (() => ({ ok: false, reason: "Session control is unavailable." })),
+          sendClientPacket:
+            this.options.sendClientPacket ??
+            (() => ({ ok: false, reason: "Session control is unavailable." })),
+          sendChat:
+            this.options.sendChat ??
+            (() => ({ ok: false, reason: "Session control is unavailable." })),
+        });
+        const pending = active.pending;
+        active.pending = [];
+        for (const packet of pending) {
+          observer.observe(packet);
+          active.controller.observePacket(packet);
+        }
+      } catch (error) {
+        active.controller?.dispose();
+        active.controller = null;
+        active.error = errorMessage(error);
+        active.pending.length = 0;
+        observer.dispose();
+        active.observer = null;
+        return;
+      }
       await observer.whenInjected;
     } catch (error) {
       if (this.session === active) {
         active.error = errorMessage(error);
         active.pending.length = 0;
+        active.controller?.dispose();
+        active.controller = null;
+        active.observer?.dispose();
+        active.observer = null;
       }
     }
   }
@@ -285,6 +438,10 @@ export class SessionRenderService {
     active.ended = true;
     this.session = null;
     active.pending.length = 0;
+    if (active.controller) {
+      active.controller.dispose();
+      active.controller = null;
+    }
     if (active.observer) {
       this.renderer.releaseBot();
       active.observer.dispose();
@@ -326,6 +483,20 @@ export class SessionRenderService {
       );
     }
     return { session: active, observer };
+  }
+
+  private async requireController(action: string): Promise<SessionController> {
+    await this.waitForInitialization();
+    this.requireObserver(action);
+    const controller = this.session?.controller;
+    if (!controller) {
+      throw sessionNotReadyError(
+        `Session is not ready to ${action}`,
+        "Cheese is still preparing the session controller.",
+        "Wait a moment and try again.",
+      );
+    }
+    return controller;
   }
 
   private async prepareRender(action: string): Promise<RenderSessionData> {

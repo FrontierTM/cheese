@@ -8,12 +8,13 @@ import {
 } from "@shared/contracts/bots";
 import type { Account, ProxyState } from "@shared/contracts/models";
 import { isValidUsername } from "@shared/validation/validation";
-import { BotRenderer, type RenderSessionData } from "./BotRenderer";
+import type { RenderSessionData } from "./BotRenderer";
 import { BotSession } from "./BotSession";
 import { collectNearbyEntities, describeBotLifecycle, serializeWindow } from "./botState";
-import { BOT_DEFAULT_VIEW_DISTANCE, MINECRAFT_BOT_DEFAULT_VERSION } from "./constants";
+import { BOT_DEFAULT_VIEW_DISTANCE } from "./constants";
 import { BotError } from "./errors";
 import { loadMineflayer, resetMineflayerRuntime } from "./mineflayerRuntime";
+import { RenderService } from "./RenderService";
 import type {
   BotAuthMode,
   BotControlName,
@@ -45,6 +46,8 @@ export interface BotServiceOptions {
   getPreferredVersion: () => string | undefined;
   botFactory?: BotFactory;
   bedrockSamplesPath?: string | null;
+  /** Shared render service; when omitted, this service creates its own. */
+  renderService?: RenderService;
   /** Current proxy state; an active proxy listener/session owns the window's session slot. */
   getProxyState?: () => ProxyState;
   /** True while the proxy is starting or listening, even before sessionActive flips. */
@@ -86,7 +89,7 @@ function describeLaunchFailure(info: BotInfo): BotError {
 export class BotService {
   private session: BotSession | null = null;
   private lastBotState: BotLifecycleState | null = null;
-  private readonly renderer: BotRenderer;
+  private readonly renderer: RenderService;
   private readonly now: () => number;
   private readonly recentActivity: BotActivityEntry[] = [];
   private activitySequence = 1;
@@ -95,12 +98,15 @@ export class BotService {
 
   constructor(private readonly options: BotServiceOptions) {
     this.now = options.now ?? (() => Date.now());
-    this.renderer = new BotRenderer({
-      dataDir: options.dataDir,
-      downloadsDir: options.downloadsDir,
-      now: this.now,
-      bedrockSamplesPath: options.bedrockSamplesPath ?? null,
-    });
+    this.renderer =
+      options.renderService ??
+      new RenderService({
+        dataDir: options.dataDir,
+        downloadsDir: options.downloadsDir,
+        now: this.now,
+        getPreferredVersion: options.getPreferredVersion,
+        bedrockSamplesPath: options.bedrockSamplesPath ?? null,
+      });
   }
 
   private ensureUsable(): void {
@@ -251,35 +257,27 @@ export class BotService {
   }
 
   async getSupportedVersions(): Promise<string[]> {
-    const mineflayer = await loadMineflayer();
-    return [...mineflayer.testedVersions];
+    return this.renderer.getSupportedVersions();
   }
 
   async getDefaultBotVersion(): Promise<string> {
-    const supported = await this.getSupportedVersions();
-    const preferred = this.options.getPreferredVersion();
-    if (preferred && supported.includes(preferred)) return preferred;
-    if (supported.includes(MINECRAFT_BOT_DEFAULT_VERSION)) return MINECRAFT_BOT_DEFAULT_VERSION;
-    return supported[supported.length - 1] ?? MINECRAFT_BOT_DEFAULT_VERSION;
+    return this.renderer.getDefaultBotVersion();
   }
 
   async getRenderInfo(): Promise<RenderInfo> {
-    const supported = await this.getSupportedVersions();
-    const defaultVersion = await this.getDefaultBotVersion();
-    return this.renderer.getRenderInfo(supported, defaultVersion);
+    return this.renderer.getRenderInfo();
   }
 
   async installRenderAssets(): Promise<InstallAssetsResult> {
     this.ensureUsable();
     try {
       const result = await this.renderer.installAssets();
-      if (this.session) this.renderer.releaseBot();
       this.recordActivity({
         username: "Cheese",
         kind: "action",
         message: result.alreadyPresent
-          ? "Bot render assets already installed"
-          : "Bot render assets installed",
+          ? "Render assets already installed"
+          : "Render assets installed",
       });
       this.notifyChanged();
       return result;
@@ -288,7 +286,7 @@ export class BotService {
         username: "Cheese",
         kind: "error",
         status: "error",
-        message: `Install bot render assets failed: ${
+        message: `Install render assets failed: ${
           error instanceof Error ? error.message : String(error)
         }`,
       });
@@ -535,8 +533,8 @@ export class BotService {
       if (isBotActiveState(info.state) && info.state !== "ready") {
         timedOut = true;
         warning = info.authPrompt
-          ? `Microsoft sign-in is waiting. Open ${info.authPrompt.verificationUri} and enter code ${info.authPrompt.userCode}, then call get_bot_state.`
-          : `The bot is ${describeBotLifecycle(info.state)} after ${timeoutMs} ms and may still spawn. Call get_bot_state to check again.`;
+          ? `Microsoft sign-in is waiting. Open ${info.authPrompt.verificationUri} and enter code ${info.authPrompt.userCode}, then call get_state.`
+          : `The bot is ${describeBotLifecycle(info.state)} after ${timeoutMs} ms and may still spawn. Call get_state to check again.`;
       }
     }
     if (info.state === "error" || info.state === "disconnected") {
@@ -583,7 +581,7 @@ export class BotService {
         "bot_not_ready",
         `Bot is not ready to ${action}`,
         `The bot is ${describeBotLifecycle(info.state)}${info.error ? `: ${info.error}` : "."}`,
-        "Call get_bot_state to inspect the connection; wait for spawn or disconnect and launch again.",
+        "Call get_state to inspect the connection; wait for spawn or disconnect and launch again.",
         { state: info.state, error: info.error },
       );
     }
@@ -593,6 +591,11 @@ export class BotService {
   /** Whether a bot in this window is currently connecting, spawning, or ready. */
   hasActiveBot(): boolean {
     return this.hasActiveSession();
+  }
+
+  /** Whether a bot session is retained, including a terminal error/disconnected one. */
+  hasSession(): boolean {
+    return this.session !== null;
   }
 
   /** Active bot details, or null when no bot holds the session slot. */

@@ -144,13 +144,8 @@ describe("MCP Mineflayer bot tools", () => {
       const tools = await client.listTools();
       const names = tools.tools.map((tool) => tool.name);
       expect(names).not.toContain("list_bots");
-      for (const expected of [
-        "launch_bot",
-        "get_bot_state",
-        "get_bot_hud",
-        "get_bot_render_info",
-        "install_bot_render_assets",
-        "disconnect_bot",
+      const botOnlyTools = ["launch_bot", "disconnect_bot"];
+      const sharedActionTools = [
         "bot_chat",
         "bot_look",
         "bot_control",
@@ -159,18 +154,49 @@ describe("MCP Mineflayer bot tools", () => {
         "bot_stop",
         "bot_click_slot",
         "bot_close_window",
-        "bot_screenshot",
-        "bot_panorama",
-      ]) {
+      ];
+      const sharedStateTools = [
+        "get_state",
+        "get_hud",
+        "get_render_info",
+        "install_render_assets",
+        "screenshot",
+        "panorama",
+      ];
+      for (const expected of [...botOnlyTools, ...sharedActionTools, ...sharedStateTools]) {
         expect(names).toContain(expected);
       }
-      const stateTool = tools.tools.find((tool) => tool.name === "get_bot_state");
+      for (const removed of [
+        "get_bot_state",
+        "get_session_state",
+        "get_bot_hud",
+        "get_session_hud",
+        "get_bot_render_info",
+        "install_bot_render_assets",
+        "bot_screenshot",
+        "session_screenshot",
+        "bot_panorama",
+        "session_panorama",
+      ]) {
+        expect(names).not.toContain(removed);
+      }
+      const stateTool = tools.tools.find((tool) => tool.name === "get_state");
       expect(stateTool?.annotations?.readOnlyHint).toBe(true);
       const chatTool = tools.tools.find((tool) => tool.name === "bot_chat");
       expect(chatTool?.annotations?.readOnlyHint).toBe(false);
       const walkTool = tools.tools.find((tool) => tool.name === "bot_walk_to");
       expect(walkTool?.annotations?.readOnlyHint).toBe(false);
       expect(walkTool?.annotations?.destructiveHint).toBe(false);
+
+      const inactiveState = await callTool<{
+        source: string | null;
+        active: boolean;
+        hud: unknown;
+      }>(client, "get_state", {});
+      expect(inactiveState).toMatchObject({ source: null, active: false, hud: null });
+
+      const idleRenderInfo = await callTool<{ engine: { id: string } }>(client, "get_render_info");
+      expect(idleRenderInfo.engine.id).toBe("raster");
 
       const launched = await callTool<{
         bot: { id: string; state: string; version: string; connected: boolean; spawned: boolean };
@@ -199,6 +225,9 @@ describe("MCP Mineflayer bot tools", () => {
       expect(listed.bots[0]).toMatchObject({ label: "Probe" });
 
       const snapshot = await callTool<{
+        source: string;
+        active: boolean;
+        ready: boolean;
         bot: { state: string };
         hud: {
           armor: number;
@@ -215,7 +244,8 @@ describe("MCP Mineflayer bot tools", () => {
         };
         controls: string[];
         render: { engine: string; assetsReady: boolean };
-      }>(client, "get_bot_state", {});
+      }>(client, "get_state", {});
+      expect(snapshot).toMatchObject({ source: "bot", active: true, ready: true });
       expect(snapshot.bot).toMatchObject({ state: "ready" });
       expect(snapshot.hud.armor).toBe(19);
       expect(snapshot.hud.health).toBe(17);
@@ -233,7 +263,7 @@ describe("MCP Mineflayer bot tools", () => {
 
       const hud = await callTool<{
         hud: { scoreboard: { sidebar: { title: string } } };
-      }>(client, "get_bot_hud", {});
+      }>(client, "get_hud", {});
       expect(hud.hud.scoreboard.sidebar.title).toBe("CHEESE SMP");
 
       const info = await callTool<{
@@ -248,7 +278,7 @@ describe("MCP Mineflayer bot tools", () => {
         assets: { path: string; ready: boolean; hint: string };
         supportedBotVersions: string[];
         defaultBotVersion: string;
-      }>(client, "get_bot_render_info");
+      }>(client, "get_render_info");
       expect(info.engine).toMatchObject({
         id: "raster",
         library: "mineflayer-headless-render",
@@ -331,11 +361,11 @@ describe("MCP Mineflayer bot tools", () => {
       const closed = await callTool<{ closed: boolean }>(client, "bot_close_window", {});
       expect(closed.closed).toBe(true);
       expect(fixture.closedWindows).toEqual([1]);
-      const afterClose = await callTool<{ hud: { menu: unknown } }>(client, "get_bot_hud", {});
+      const afterClose = await callTool<{ hud: { menu: unknown } }>(client, "get_hud", {});
       expect(afterClose.hud.menu).toBeNull();
 
       const screenshotRaw = await client.callTool({
-        name: "bot_screenshot",
+        name: "screenshot",
         arguments: { width: 640, height: 360, include_hud: true },
       });
       expect(screenshotRaw.isError).not.toBe(true);
@@ -393,7 +423,7 @@ describe("MCP Mineflayer bot tools", () => {
         metadata: {},
       };
       const labeledRaw = await client.callTool({
-        name: "bot_screenshot",
+        name: "screenshot",
         arguments: { width: 320, height: 180, include_hud: false, nametags: "all" },
       });
       expect(labeledRaw.isError).not.toBe(true);
@@ -408,7 +438,7 @@ describe("MCP Mineflayer bot tools", () => {
 
       const savedDir = join(downloadsDir, "shots");
       const jpegRaw = await client.callTool({
-        name: "bot_screenshot",
+        name: "screenshot",
         arguments: {
           width: 480,
           height: 270,
@@ -437,7 +467,7 @@ describe("MCP Mineflayer bot tools", () => {
       expect(readFileSync(jpegMeta.savedTo).length).toBe(jpegMeta.bytes);
 
       const panoramaRaw = await client.callTool({
-        name: "bot_panorama",
+        name: "panorama",
         arguments: { width: 160, height: 90, faces: 4, include_hud: false },
       });
       expect(panoramaRaw.isError).not.toBe(true);
@@ -456,8 +486,8 @@ describe("MCP Mineflayer bot tools", () => {
       const promptBlock = prompt.messages[0]?.content;
       const promptText = promptBlock?.type === "text" ? promptBlock.text : "";
       expect(promptText).toContain("Check the scoreboard");
-      expect(promptText).toContain("get_bot_state");
-      expect(promptText).toContain("bot_screenshot");
+      expect(promptText).toContain("get_state");
+      expect(promptText).toContain("screenshot");
 
       const overview = await callTool<{ bots: { total: number; active: number; ready: number } }>(
         client,
@@ -476,11 +506,11 @@ describe("MCP Mineflayer bot tools", () => {
       const afterDisconnect = service.getBotsSnapshot();
       expect(afterDisconnect).toMatchObject({ total: 0, bots: [] });
       const missingShot = await client.callTool({
-        name: "bot_screenshot",
+        name: "screenshot",
         arguments: {},
       });
       expect(missingShot.isError).toBe(true);
-      expect(errorCode(missingShot)).toBe("bot_not_found");
+      expect(errorCode(missingShot)).toBe("session_not_active");
     } finally {
       await client.close();
       await service.dispose();
@@ -570,6 +600,18 @@ describe("MCP Mineflayer bot tools", () => {
       const failedList = service.getBotsSnapshot();
       const failedBot = failedList.bots.find((bot) => bot.state === "error");
       expect(failedBot).toBeDefined();
+      const failedState = await callTool<{
+        source: string;
+        active: boolean;
+        ready: boolean;
+        bot: { state: string };
+      }>(client, "get_state", {});
+      expect(failedState).toMatchObject({
+        source: "bot",
+        active: false,
+        ready: false,
+        bot: { state: "error" },
+      });
 
       // A terminal bot does not block a new launch; the old session is replaced.
       app.setMode("manual");
@@ -600,10 +642,16 @@ describe("MCP Mineflayer bot tools", () => {
       expect(errorCode(overflow)).toBe("bot_already_running");
       expect(toolText(overflow)).toContain("Manual0");
 
-      const pending = await callTool<{ bot: { state: string } }>(client, "get_bot_state", {});
+      const pending = await callTool<{
+        source: string;
+        active: boolean;
+        ready: boolean;
+        bot: { state: string };
+      }>(client, "get_state", {});
+      expect(pending).toMatchObject({ source: "bot", active: true, ready: false });
       expect(pending.bot.state).toBe("connecting");
       const pendingShot = await client.callTool({
-        name: "bot_screenshot",
+        name: "screenshot",
         arguments: {},
       });
       expect(pendingShot.isError).toBe(true);

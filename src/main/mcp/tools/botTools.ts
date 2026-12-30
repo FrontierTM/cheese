@@ -3,18 +3,10 @@ import { z } from "zod";
 import type { AppService } from "@/main/app/AppService";
 import { BOT_CONTROL_NAMES } from "@/main/bots/constants";
 import type { BotLookInput } from "@/main/bots/types";
-import {
-  panoramaInputFromArgs,
-  panoramaToolSchema,
-  registerImageTool,
-  screenshotInputFromArgs,
-  screenshotToolSchema,
-  toCheeseError,
-} from "./imageToolSupport";
+import { toCheeseError } from "./imageToolSupport";
 import {
   CheeseToolError,
   IDEMPOTENT_WRITE_ANNOTATIONS,
-  READ_ONLY_ANNOTATIONS,
   registerJsonTool,
   WRITE_ANNOTATIONS,
 } from "./toolUtils";
@@ -40,7 +32,7 @@ export function registerBotTools(server: McpServer, backend: AppService): void {
     {
       title: "Launch a Mineflayer bot",
       description:
-        "Launch an exclusive Mineflayer bot in the Cheese main process and connect it to a Minecraft Java server. Only one bot or Minecraft session is allowed per Cheese window; a proxied session (or a listening proxy) blocks bot launch with session_active, and disconnect the current bot before launching another. The bot's packet-derived world and HUD are available to get_bot_state, get_bot_hud, bot_screenshot, and bot_panorama. Supports offline usernames or saved Cheese accounts (offline accounts and cached Microsoft sign-ins). By default waits for spawn; if the server is slow it returns timedOut with the bot still connecting.",
+        "Launch an exclusive Mineflayer bot in the Cheese main process and connect it to a Minecraft Java server. Only one bot or Minecraft session is allowed per Cheese window; a proxied session (or a listening proxy) blocks bot launch with session_active, and disconnect the current bot before launching another. The launched bot is driven and rendered with the shared session tools (get_state, get_hud, screenshot, panorama, bot_chat, bot_look, bot_control, bot_walk_to, bot_follow, bot_stop, bot_click_slot, bot_close_window). Supports offline usernames or saved Cheese accounts (offline accounts and cached Microsoft sign-ins). By default waits for spawn; if the server is slow it returns timedOut with the bot still connecting.",
       inputSchema: z.object({
         host: z.string().min(1).describe("Minecraft server hostname or IP address."),
         port: z.number().int().min(1).max(65535).default(25565).describe("Minecraft server port."),
@@ -64,7 +56,7 @@ export function registerBotTools(server: McpServer, backend: AppService): void {
           .string()
           .optional()
           .describe(
-            "Minecraft Java version supported by Mineflayer. Defaults to the configured proxy version when supported, otherwise 1.21.4. Call get_catalog or get_bot_render_info for versions.",
+            "Minecraft Java version supported by Mineflayer. Defaults to the configured proxy version when supported, otherwise 1.21.4. Call get_catalog or get_render_info for versions.",
           ),
         label: z.string().max(64).optional().describe("Optional human-friendly label."),
         view_distance: z
@@ -110,79 +102,9 @@ export function registerBotTools(server: McpServer, backend: AppService): void {
           warning: result.warning,
           next:
             result.info.state === "ready"
-              ? "Call get_bot_state, get_bot_hud, or bot_screenshot."
-              : "Call get_bot_state to check connection progress.",
+              ? "Call get_state, get_hud, or screenshot."
+              : "Call get_state to check connection progress.",
         };
-      } catch (error) {
-        throw toCheeseError(error);
-      }
-    },
-  );
-
-  registerJsonTool(
-    server,
-    "get_bot_state",
-    {
-      title: "Get bot state and HUD snapshot",
-      description:
-        "Return the bot's connection info, position, navigation status, nearby entities, held movement controls, packet-derived HUD data (boss bars, scoreboard, chat, action bar, title/subtitle, tab list, hotbar, inventory window/menu, effects), and renderer asset status. Everything is read from the live packet stream; no Minecraft client screenshot is involved.",
-      inputSchema: z.object({}),
-      annotations: READ_ONLY_ANNOTATIONS,
-    },
-    () => {
-      try {
-        return backend.getBotService().getSnapshot();
-      } catch (error) {
-        throw toCheeseError(error);
-      }
-    },
-  );
-
-  registerJsonTool(
-    server,
-    "get_bot_hud",
-    {
-      title: "Get bot HUD state",
-      description:
-        "Return the structured HUD payload for a bot: health, absorption, armor, hunger, air, experience, hotbar and offhand items, held item, boss bars, scoreboards, chat history, action bar, title/subtitle, tab list, open container/inventory menu, potion effects, and world time. Use bot_screenshot to render the same state as an image.",
-      inputSchema: z.object({}),
-      annotations: READ_ONLY_ANNOTATIONS,
-    },
-    () => {
-      try {
-        return backend.getBotService().getHud();
-      } catch (error) {
-        throw toCheeseError(error);
-      }
-    },
-  );
-
-  registerJsonTool(
-    server,
-    "get_bot_render_info",
-    {
-      title: "Get bot renderer information",
-      description:
-        "Describe how bots are rendered to images: software rasterizer engine, HUD feature coverage, optional entity asset pack status/path, supported Mineflayer versions, and default versions. Includes why no native canvas or Minecraft screenshot is needed.",
-      inputSchema: z.object({}),
-      annotations: READ_ONLY_ANNOTATIONS,
-    },
-    async () => backend.getBotService().getRenderInfo(),
-  );
-
-  registerJsonTool(
-    server,
-    "install_bot_render_assets",
-    {
-      title: "Install bot entity render assets",
-      description:
-        "Download the optional Mojang bedrock-samples pack (tag v1.21.50.7, sparse checkout of a few MB) into Cheese's data folder so players and mobs render with models and textures. Terrain, items, and HUD render without it. Requires git and network access to github.com; never bundles Mojang assets.",
-      inputSchema: z.object({}),
-      annotations: WRITE_ANNOTATIONS,
-    },
-    async () => {
-      try {
-        return await backend.getBotService().installRenderAssets();
       } catch (error) {
         throw toCheeseError(error);
       }
@@ -215,9 +137,9 @@ export function registerBotTools(server: McpServer, backend: AppService): void {
     server,
     "bot_chat",
     {
-      title: "Send bot chat or command",
+      title: "Send chat or a command as the active session",
       description:
-        "Send a public chat message or command (start with /) as the bot, or whisper a player by username. The message is sent to the live server; the bot must be spawned and ready.",
+        "Send a public chat message or command (start with /) as the active Mineflayer bot or the player in the proxied Minecraft session, or whisper a player by username. The message is sent to the live server; the bot or proxied session must be spawned and ready.",
       inputSchema: z.object({
         message: z
           .string()
@@ -233,9 +155,9 @@ export function registerBotTools(server: McpServer, backend: AppService): void {
       }),
       annotations: WRITE_ANNOTATIONS,
     },
-    ({ message, whisper_to }) => {
+    async ({ message, whisper_to }) => {
       try {
-        return backend.getBotService().chat(message, whisper_to);
+        return await backend.getActiveSessionService().chat(message, whisper_to);
       } catch (error) {
         throw toCheeseError(error);
       }
@@ -246,9 +168,9 @@ export function registerBotTools(server: McpServer, backend: AppService): void {
     server,
     "bot_look",
     {
-      title: "Aim the bot camera",
+      title: "Aim the active session camera",
       description:
-        "Set the bot's absolute yaw and/or pitch in degrees, or aim at a world point with lookAt. Mineflayer sends the rotation to the server and the rendered screenshot follows it.",
+        "Set the active bot or proxied Minecraft session player's absolute yaw and/or pitch in degrees, or aim at a world point with lookAt. Cheese sends the rotation to the server and mirrors it back to the real Minecraft client when a proxied session is active; the rendered screenshot follows it.",
       inputSchema: z.object({
         yaw_degrees: z.number().min(-360).max(360).optional().describe("Absolute yaw in degrees."),
         pitch_degrees: z
@@ -284,7 +206,7 @@ export function registerBotTools(server: McpServer, backend: AppService): void {
           ...(look_at !== undefined ? { lookAt: look_at } : {}),
           force,
         };
-        return await backend.getBotService().look(input);
+        return await backend.getActiveSessionService().look(input);
       } catch (error) {
         throw toCheeseError(error);
       }
@@ -295,9 +217,9 @@ export function registerBotTools(server: McpServer, backend: AppService): void {
     server,
     "bot_control",
     {
-      title: "Hold or release bot movement controls",
+      title: "Hold or release movement controls",
       description:
-        "Set a Mineflayer movement control (forward, back, left, right, jump, sneak, sprint) on or off. Optionally hold it for a duration and release automatically. Manual controls stop any active pathfinding walk/follow first. Use bot_walk_to for obstacle-aware navigation instead of holding forward. Controls are cleared when the bot disconnects.",
+        "Set a movement control (forward, back, left, right, jump, sneak, sprint) on or off for the active Mineflayer bot or proxied Minecraft session player. Optionally hold it for a duration and release automatically. Manual controls stop any active pathfinding walk/follow first. For a proxied session, Cheese drives the player through the proxy and keeps the real client position synchronized. Controls are cleared when the session ends.",
       inputSchema: z.object({
         control: z.enum(BOT_CONTROL_NAMES),
         state: z.boolean().describe("True to hold the control, false to release it."),
@@ -311,9 +233,9 @@ export function registerBotTools(server: McpServer, backend: AppService): void {
       }),
       annotations: WRITE_ANNOTATIONS,
     },
-    ({ control, state, duration_ms }) => {
+    async ({ control, state, duration_ms }) => {
       try {
-        return backend.getBotService().setControl(control, state, duration_ms);
+        return await backend.getActiveSessionService().setControl(control, state, duration_ms);
       } catch (error) {
         throw toCheeseError(error);
       }
@@ -324,9 +246,9 @@ export function registerBotTools(server: McpServer, backend: AppService): void {
     server,
     "bot_walk_to",
     {
-      title: "Walk the bot to coordinates",
+      title: "Walk to coordinates",
       description:
-        "Use A* pathfinding to walk the bot to x, y, z, routing around obstacles, climbing steps, jumping gaps, and optionally sprinting. Stops any active walk or follow first. By default waits for arrival; if timeout_ms elapses the bot stops and returns timedOut with its current position. Digging and towers are disabled unless allow_dig is true.",
+        "Use A* pathfinding to walk the active Mineflayer bot or proxied Minecraft session player to x, y, z, routing around obstacles, climbing steps, jumping gaps, and optionally sprinting. Stops any active walk or follow first. By default waits for arrival; if timeout_ms elapses the player stops and returns timedOut with its current position. Digging and towers are disabled unless allow_dig is true. For a proxied session, Cheese sends movement to the server, updates the real client position, and drops conflicting client movement packets.",
       inputSchema: z.object({
         x: z.number().min(-30_000_000).max(30_000_000).describe("Target X coordinate."),
         y: z.number().min(-4096).max(4096).describe("Target Y coordinate."),
@@ -356,7 +278,7 @@ export function registerBotTools(server: McpServer, backend: AppService): void {
     },
     async (args) => {
       try {
-        return await backend.getBotService().walkTo({
+        return await backend.getActiveSessionService().walkTo({
           x: args.x,
           y: args.y,
           z: args.z,
@@ -379,7 +301,7 @@ export function registerBotTools(server: McpServer, backend: AppService): void {
     {
       title: "Follow a player or entity",
       description:
-        "Use dynamic A* pathfinding to follow a visible player (by username) or entity (by entity_id from get_bot_state). Recalculates the route as the target moves. Use bot_stop to stop following.",
+        "Use dynamic A* pathfinding to follow a visible player (by username) or entity (by entity_id from get_state) as the active bot or proxied Minecraft session player. Recalculates the route as the target moves. Use bot_stop to stop following.",
       inputSchema: z.object({
         username: z
           .string()
@@ -391,7 +313,9 @@ export function registerBotTools(server: McpServer, backend: AppService): void {
           .number()
           .int()
           .optional()
-          .describe("Entity id from get_bot_state near the bot to follow instead of a player."),
+          .describe(
+            "Entity id from get_state near the active player to follow instead of a player.",
+          ),
         range: z
           .number()
           .min(0)
@@ -402,9 +326,9 @@ export function registerBotTools(server: McpServer, backend: AppService): void {
       }),
       annotations: WRITE_ANNOTATIONS,
     },
-    (args) => {
+    async (args) => {
       try {
-        return backend.getBotService().follow({
+        return await backend.getActiveSessionService().follow({
           ...(args.username !== undefined ? { username: args.username } : {}),
           ...(args.entity_id !== undefined ? { entityId: args.entity_id } : {}),
           range: args.range,
@@ -422,15 +346,15 @@ export function registerBotTools(server: McpServer, backend: AppService): void {
     server,
     "bot_stop",
     {
-      title: "Stop bot movement",
+      title: "Stop movement",
       description:
-        "Stop active pathfinding (walk or follow) immediately and release held movement controls. Returns the bot's navigation status and position.",
+        "Stop active pathfinding (walk or follow) immediately and release held movement controls for the active bot or proxied Minecraft session player. Returns navigation status and position.",
       inputSchema: z.object({}),
       annotations: IDEMPOTENT_WRITE_ANNOTATIONS,
     },
-    () => {
+    async () => {
       try {
-        return backend.getBotService().stopNavigation();
+        return await backend.getActiveSessionService().stopNavigation();
       } catch (error) {
         throw toCheeseError(error);
       }
@@ -441,9 +365,9 @@ export function registerBotTools(server: McpServer, backend: AppService): void {
     server,
     "bot_click_slot",
     {
-      title: "Click a bot menu or inventory slot",
+      title: "Click a menu or inventory slot",
       description:
-        "Click a slot in the bot's open container/inventory window (or its player inventory). Use get_bot_state or get_bot_hud to inspect menus and slot indexes first. Mode 0 = normal click, 1 = shift click, 2 = number-key/swap; mouseButton 0 = left, 1 = right.",
+        "Click a slot in the active bot or proxied Minecraft session player's open container/inventory window (or its player inventory). Use get_state or get_hud to inspect menus and slot indexes first. Mode 0 = normal click, 1 = shift click, 2 = number-key/swap; mouseButton 0 = left, 1 = right.",
       inputSchema: z.object({
         slot: z
           .number()
@@ -466,7 +390,7 @@ export function registerBotTools(server: McpServer, backend: AppService): void {
     },
     async ({ slot, mouse_button, mode }) => {
       try {
-        return await backend.getBotService().clickSlot(slot, mouse_button, mode);
+        return await backend.getActiveSessionService().clickSlot(slot, mouse_button, mode);
       } catch (error) {
         throw toCheeseError(error);
       }
@@ -477,59 +401,18 @@ export function registerBotTools(server: McpServer, backend: AppService): void {
     server,
     "bot_close_window",
     {
-      title: "Close the bot's open window",
-      description: "Close the bot's currently open container/inventory menu, if any.",
+      title: "Close the open window",
+      description:
+        "Close the active bot or proxied Minecraft session player's currently open container/inventory menu, if any.",
       inputSchema: z.object({}),
       annotations: IDEMPOTENT_WRITE_ANNOTATIONS,
     },
-    () => {
+    async () => {
       try {
-        return backend.getBotService().closeWindow();
+        return await backend.getActiveSessionService().closeWindow();
       } catch (error) {
         throw toCheeseError(error);
       }
-    },
-  );
-
-  registerImageTool(
-    server,
-    "bot_screenshot",
-    {
-      title: "Render the current game view",
-      description:
-        "Render the current first-person view from the bot's (or, when no bot is active and a proxied Minecraft session is connected, that session's) packet-derived prismarine world and overlay the full in-game HUD: scoreboard, boss bars, chat, action bar, title/subtitle, hotbar with item sprites, hearts/armor/hunger/air/XP, tab list, potion effects, and any open container/inventory menu. Renders every entity type: Bedrock mobs/players (or proxy bodies without the optional asset pack), entity nametags, block/item/text display entities, falling blocks, primed TNT, dropped items, projectiles, physics-driven poses, boats, minecarts, item frames, paintings, and more. Returns PNG or JPEG directly as MCP image content plus JSON metadata; optionally saves it to disk. No screenshot is taken from a Minecraft client.",
-      inputSchema: screenshotToolSchema,
-      annotations: WRITE_ANNOTATIONS,
-    },
-    async (args) => {
-      const input = screenshotInputFromArgs(args);
-      const bots = backend.getBotService();
-      const sessions = backend.getSessionRenderService();
-      if (!bots.hasActiveBot() && sessions.hasActiveSession()) {
-        return sessions.captureScreenshot(input);
-      }
-      return bots.captureScreenshot(input);
-    },
-  );
-
-  registerImageTool(
-    server,
-    "bot_panorama",
-    {
-      title: "Render a horizontal panorama",
-      description:
-        "Render a multi-face horizontal panorama (default 4 faces across 360° starting north) from the bot's (or an active proxied session's, when no bot is active) packet-derived world using the same software rasterizer, returned as one wide PNG/JPEG MCP image block. Includes all entity types, display/falling-block entities, physics poses, and nametags on each face. Replaces native-canvas panorama plugins. HUD overlay is optional (default off); save to disk optionally.",
-      inputSchema: panoramaToolSchema,
-      annotations: WRITE_ANNOTATIONS,
-    },
-    async (args) => {
-      const input = panoramaInputFromArgs(args);
-      const bots = backend.getBotService();
-      const sessions = backend.getSessionRenderService();
-      if (!bots.hasActiveBot() && sessions.hasActiveSession()) {
-        return sessions.capturePanorama(input);
-      }
-      return bots.capturePanorama(input);
     },
   );
 }

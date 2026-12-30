@@ -121,6 +121,30 @@ export class ChatSigner {
     };
   }
 
+  /** Build a chat message or command packet for a session action. */
+  createGeneratedPacket(text: string): ChatGeneratedPacket {
+    const timestamp = BigInt(Date.now());
+    if (text.startsWith("/")) {
+      const command = text.slice(1);
+      if (!this.signedChat) return { name: "chat_command", params: { command } };
+      const result = this.rewriteChatCommand(
+        this.separateCommand ? "chat_command_signed" : "chat_command",
+        { command, timestamp, salt: randomSalt(), argumentSignatures: [], signedPreview: false },
+      );
+      if (result?.action === "replace") return { name: result.name, params: result.params };
+      return { name: "chat_command", params: { command } };
+    }
+    if (!this.signedChat) return { name: "chat_message", params: { message: text } };
+    const result = this.rewriteChatMessage({
+      message: text,
+      timestamp,
+      salt: randomSalt(),
+      signedPreview: false,
+    });
+    if (result.action === "replace") return { name: result.name, params: result.params };
+    return { name: "chat_message", params: { message: text } };
+  }
+
   handleLocalPacket(name: string, data: unknown): ChatLocalResult | null {
     if (!this.signedChat) return null;
     if (!data || typeof data !== "object" || Array.isArray(data)) return null;

@@ -686,9 +686,9 @@ const MCP_USAGE: McpUsageSnapshot = {
   lastCallAt: now - 400,
   byName: {
     "tool:get_overview": { calls: 8, errors: 0, lastCalledAt: now - 6000, lastDurationMs: 4 },
-    "tool:get_bot_state": { calls: 7, errors: 0, lastCalledAt: now - 400, lastDurationMs: null },
+    "tool:get_state": { calls: 7, errors: 0, lastCalledAt: now - 400, lastDurationMs: null },
     "tool:search_packets": { calls: 6, errors: 0, lastCalledAt: now - 9000, lastDurationMs: 12 },
-    "tool:bot_screenshot": { calls: 4, errors: 0, lastCalledAt: now - 2300, lastDurationMs: 700 },
+    "tool:screenshot": { calls: 4, errors: 0, lastCalledAt: now - 2300, lastDurationMs: 700 },
     "tool:launch_bot": { calls: 2, errors: 0, lastCalledAt: now - 42_000, lastDurationMs: 820 },
     "resource:overview": { calls: 3, errors: 1, lastCalledAt: now - 11_000, lastDurationMs: 35 },
   },
@@ -696,7 +696,7 @@ const MCP_USAGE: McpUsageSnapshot = {
     {
       id: 39,
       kind: "tool",
-      name: "get_bot_state",
+      name: "get_state",
       status: "running",
       startedAt: now - 400,
       completedAt: null,
@@ -706,7 +706,7 @@ const MCP_USAGE: McpUsageSnapshot = {
     {
       id: 38,
       kind: "tool",
-      name: "bot_screenshot",
+      name: "screenshot",
       status: "ok",
       startedAt: now - 3000,
       completedAt: now - 2300,

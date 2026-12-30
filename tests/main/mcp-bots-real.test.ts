@@ -322,7 +322,7 @@ describe("MCP bots against a real Mineflayer connection", () => {
       // Wait for the delayed HUD packets to reach Mineflayer.
       let state: any = null;
       for (let attempt = 0; attempt < 80; attempt += 1) {
-        state = await callTool(client, "get_bot_state", {});
+        state = await callTool(client, "get_state", {});
         if (
           state.hud.chat.some((entry: { text: string }) => entry.text.includes("Hello RealBot!")) &&
           state.hud.bossBars.length > 0 &&
@@ -332,6 +332,7 @@ describe("MCP bots against a real Mineflayer connection", () => {
         }
         await delay(50);
       }
+      expect(state).toMatchObject({ source: "bot", active: true, ready: true });
       expect(state.hud.chat.map((entry: { text: string }) => entry.text)).toContain(
         "Hello RealBot!",
       );
@@ -371,7 +372,7 @@ describe("MCP bots against a real Mineflayer connection", () => {
       );
 
       const shotResult = await client.callTool({
-        name: "bot_screenshot",
+        name: "screenshot",
         arguments: { width: 640, height: 360, include_hud: true, view_distance: 2 },
       });
       expect(shotResult.isError).not.toBe(true);
@@ -427,7 +428,7 @@ describe("MCP bots against a real Mineflayer connection", () => {
       });
       expect(metadata.position).toMatchObject({ x: 8.5, z: 8.5 });
 
-      const chatResult = await callTool<{ bot: { username: string } }>(client, "get_bot_state", {});
+      const chatResult = await callTool<{ bot: { username: string } }>(client, "get_state", {});
       expect(chatResult.bot.username).toBe("RealBot");
       await callTool(client, "bot_chat", { message: "Hello from Cheese MCP" });
       for (let attempt = 0; attempt < 40 && mock.activity.chats.length === 0; attempt += 1) {
@@ -472,7 +473,7 @@ describe("MCP bots against a real Mineflayer connection", () => {
         bot: { position: { x: number; y: number; z: number } };
         navigation: { status: string };
         controls: string[];
-      }>(client, "get_bot_state", {});
+      }>(client, "get_state", {});
       expect(initial.navigation.status).toBe("idle");
       expect(initial.controls).toEqual([]);
 
@@ -542,7 +543,7 @@ describe("MCP bots against a real Mineflayer connection", () => {
       const afterStop = await callTool<{
         navigation: { status: string };
         controls: string[];
-      }>(client, "get_bot_state", {});
+      }>(client, "get_state", {});
       expect(afterStop.navigation.status).toBe("stopped");
       expect(afterStop.controls).toEqual([]);
 
@@ -590,7 +591,7 @@ describe("MCP bots against a real Mineflayer connection", () => {
       const afterManualControl = await callTool<{
         navigation: { status: string };
         controls: string[];
-      }>(client, "get_bot_state", {});
+      }>(client, "get_state", {});
       expect(afterManualControl.navigation.status).toBe("stopped");
 
       const disconnected = await callTool<{ disconnected: boolean }>(client, "disconnect_bot", {});

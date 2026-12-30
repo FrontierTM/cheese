@@ -1,5 +1,10 @@
 import type { Socket } from "node:net";
-import type { AppError, PacketDirection, ProtocolState } from "@shared/contracts/models";
+import type {
+  AppError,
+  PacketDirection,
+  PacketProvenanceReason,
+  ProtocolState,
+} from "@shared/contracts/models";
 import { proxyGenerated, proxyRewritten } from "@shared/protocol/provenance";
 import {
   loadVersionData,
@@ -8,11 +13,12 @@ import {
   protocol,
   toProtocolState,
 } from "@/main/protocol/catalog";
+import { ChatSigner } from "@/main/proxy/chat/chatSigning";
 import { ProxyChatController } from "@/main/proxy/controllers/ProxyChatController";
 import { ProxyLoginController } from "@/main/proxy/controllers/ProxyLoginController";
 import { ProxyTransferController } from "@/main/proxy/controllers/ProxyTransferController";
 import { ProxyUpstreamLink, type QueuedPacket } from "@/main/proxy/controllers/ProxyUpstreamLink";
-import { createChatSigner } from "@/main/proxy/controllers/proxyChatHelpers";
+import { chatSenderUuid, createChatSigner } from "@/main/proxy/controllers/proxyChatHelpers";
 import {
   disconnectPacketForLocalState,
   localConnectionError,
@@ -30,6 +36,7 @@ import {
 } from "@/main/proxy/controllers/proxySessionResend";
 import { isSocketTeardownError, setCodecState } from "@/main/proxy/controllers/proxySessionSupport";
 import type {
+  LocalPlayPacketDecision,
   ProxySessionOptions,
   ResendResult,
   SessionIdentity,
@@ -60,6 +67,7 @@ export class ProxySession {
   private readonly effectiveUuid: string;
   private readonly localAddress?: string;
   private readonly chat: ProxyChatController;
+  private readonly generatedChatSigner: ChatSigner;
   private readonly login: ProxyLoginController;
   private readonly upstreamLink: ProxyUpstreamLink;
 
@@ -94,6 +102,12 @@ export class ProxySession {
       chatSigning: options.chatSigning,
       effectiveUuid: this.effectiveUuid,
     });
+    this.generatedChatSigner =
+      chatSigner ??
+      new ChatSigner({
+        version: options.version,
+        senderUuid: chatSenderUuid(options.identity, this.effectiveUuid),
+      });
 
     const local = new protocol.Client(true, this.codecVersion);
     this.local = local;
@@ -255,6 +269,7 @@ export class ProxySession {
     state: ProtocolState | undefined,
     name: string,
     data: Record<string, unknown>,
+    reason: PacketProvenanceReason = "script_sent",
   ): { ok: true; state: ProtocolState } | { ok: false; reason: string } {
     if (this.ended || this.finishing) {
       return { ok: false, reason: "The session is no longer active." };
@@ -298,8 +313,37 @@ export class ProxySession {
       };
     }
     target.writeRaw(raw);
-    this.relay.capture(direction, resolvedState, name, raw, data, proxyGenerated("script_sent"));
+    this.relay.capture(direction, resolvedState, name, raw, data, proxyGenerated(reason));
     return { ok: true, state: resolvedState };
+  }
+
+  /** Send a session-control play packet to the server or local client. */
+  sendSessionControl(
+    direction: PacketDirection,
+    name: string,
+    data: Record<string, unknown>,
+  ): { ok: true } | { ok: false; reason: string } {
+    const result = this.sendGenerated(direction, "play", name, data, "session_control");
+    return result.ok ? { ok: true } : result;
+  }
+
+  /** Send a chat message or command as the proxied player. */
+  sendSessionChat(text: string): { ok: true } | { ok: false; reason: string } {
+    if (this.ended || this.finishing) {
+      return { ok: false, reason: "The session is no longer active." };
+    }
+    if (!this.upstream || this.upstreamState !== "play") {
+      return { ok: false, reason: "The upstream server is not in play state." };
+    }
+    try {
+      const packet = this.generatedChatSigner.createGeneratedPacket(text);
+      return this.sendSessionControl("outgoing", packet.name, packet.params);
+    } catch (error) {
+      return {
+        ok: false,
+        reason: `Could not encode chat: ${error instanceof Error ? error.message : String(error)}`,
+      };
+    }
   }
 
   /** Closes the session immediately and releases both sockets. */
@@ -548,6 +592,23 @@ export class ProxySession {
       this.setUpstreamState("configuration");
       this.setLocalState("configuration");
       return;
+    }
+
+    const filter = this.options.filterLocalPlayPacket;
+    if (filter) {
+      let decision: LocalPlayPacketDecision = { action: "allow" };
+      try {
+        decision = filter({
+          version: this.options.version,
+          name,
+          data,
+          raw,
+          timestamp: Date.now(),
+        });
+      } catch {
+        // A failing filter must never break client packet forwarding.
+      }
+      if (decision.action === "drop") return;
     }
 
     const decision = this.chat.handleLocalPacket(name, data);

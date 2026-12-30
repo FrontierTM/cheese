@@ -337,6 +337,11 @@ export class SessionObserver {
     const client = this.client;
     const bot = this.botInstance;
     if (!client || !bot) return;
+    try {
+      this.hudEvents.observePacket(packet.name, packet.state, packet.data);
+    } catch (error) {
+      this.recordWarning(`Session HUD ignored ${packet.name}: ${humanizeError(error)}`);
+    }
     switch (packet.state) {
       case "login":
         this.handleLoginPacket(packet.name, packet.data, bot);

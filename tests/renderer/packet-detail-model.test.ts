@@ -1,13 +1,15 @@
 import { describe, expect, test } from "bun:test";
-import type { PacketSummary } from "@shared/contracts/models";
+import type { PacketDetail, PacketSummary } from "@shared/contracts/models";
 import {
   buildMatchIndexByView,
   clampMatchIndex,
   clipMatchesToPreview,
   getPacketActionState,
+  hasPacketRender,
   otherContentViewsWithMatches,
   pickAutoContentTab,
   resolveDetailTabNavigation,
+  resolveVisibleDetailTab,
 } from "@/renderer/features/monitor/detail/packetDetailModel";
 
 function summary(overrides: Partial<PacketSummary> = {}): PacketSummary {
@@ -122,5 +124,65 @@ describe("packet detail model", () => {
       buildMatchIndexByView({ strings: 0, json: 0, hex: 0 }, { strings: 0, json: 0, hex: 0 }),
     ).toEqual({ strings: null, json: null, hex: null });
     expect(otherContentViewsWithMatches(counts, "hex")).toEqual(["json"]);
+  });
+
+  test("detects render availability and falls back from Render to Json", () => {
+    const chatSummary = summary({ id: 7, name: "chat", direction: "incoming" });
+    const detailWith = (
+      summaryValue: PacketSummary,
+      json: string,
+      overrides: Partial<PacketDetail> = {},
+    ): PacketDetail => ({
+      ...summaryValue,
+      preview: {
+        hexDump: "",
+        rawHex: "",
+        json,
+        strings: "",
+        hexTruncated: false,
+        jsonTruncated: false,
+        stringsTruncated: false,
+      },
+      ...overrides,
+    });
+
+    expect(hasPacketRender(null, null)).toBe(false);
+    expect(hasPacketRender(summary({ name: "keep_alive" }), null)).toBe(false);
+    expect(hasPacketRender(chatSummary, null)).toBe(true);
+    expect(hasPacketRender(chatSummary, detailWith(chatSummary, '{"message":"hi"}'))).toBe(true);
+    expect(hasPacketRender(chatSummary, detailWith(chatSummary, '{"message":""}'))).toBe(false);
+    expect(
+      hasPacketRender(
+        summary({ id: 9, name: "chat", metadataOnly: true }),
+        detailWith(summary({ id: 9, name: "chat" }), '{"message":"hi"}'),
+      ),
+    ).toBe(false);
+    expect(hasPacketRender(summary({ id: 8, name: "window_items" }), null)).toBe(true);
+    expect(hasPacketRender(summary({ id: 10, name: "boss_bar" }), null)).toBe(true);
+    expect(hasPacketRender(summary({ id: 11, name: "player_info" }), null)).toBe(true);
+
+    const dialogSummary = summary({ id: 12, name: "show_dialog" });
+    expect(
+      hasPacketRender(dialogSummary, detailWith(dialogSummary, '{"dialog":{"dialog":4}}')),
+    ).toBe(false);
+
+    const truncatedSummary = summary({ id: 13, name: "chat" });
+    const truncatedDetail = detailWith(truncatedSummary, "{", {
+      preview: {
+        hexDump: "",
+        rawHex: "",
+        json: "{",
+        strings: "",
+        hexTruncated: false,
+        jsonTruncated: true,
+        stringsTruncated: false,
+      },
+    });
+    expect(hasPacketRender(truncatedSummary, truncatedDetail)).toBe(true);
+
+    expect(resolveVisibleDetailTab("render", true)).toBe("render");
+    expect(resolveVisibleDetailTab("render", false)).toBe("json");
+    expect(resolveVisibleDetailTab("hex", false)).toBe("hex");
+    expect(resolveVisibleDetailTab("render", true)).toBe("render");
   });
 });

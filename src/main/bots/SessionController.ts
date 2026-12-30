@@ -50,6 +50,7 @@ import type {
   MineflayerBot,
   Point3,
 } from "./types";
+import { buildWindowClickPacket, type ClickSlotOverrides } from "./windowClick";
 
 export type SessionPacketResult = { ok: true } | { ok: false; reason: string };
 
@@ -1880,85 +1881,24 @@ export class SessionController {
     slot: number,
     mouseButton: number,
     mode: number,
+    overrides?: ClickSlotOverrides,
   ): {
     name: string;
     params: Record<string, unknown>;
   } {
-    const Item = this.itemFactory((this.bot as Record<string, unknown>).registry);
-    const version = this.versionName;
-    const click = {
+    const windowId = finite(window.id) ? Math.trunc(window.id) : 0;
+    return buildWindowClickPacket({
+      version: this.versionName,
+      window,
       slot,
       mouseButton,
       mode,
-      id: this.nextActionId++,
-      windowId: window.id,
-      item: slot === -999 ? null : window.slots[slot],
-    };
-    let changedSlots: Array<{ location: number; item: unknown }> = [];
-    if (supportsFeature(version, "transactionPacketExists")) {
-      changedSlots = [];
-    } else if (typeof window.acceptClick === "function" && mode !== 5 && mode !== 6) {
-      let indices: number[];
-      if ([0, 3, 4].includes(mode)) {
-        const accepted = window.acceptClick(click);
-        indices = Array.isArray(accepted) ? accepted : [];
-      } else {
-        const before = JSON.parse(JSON.stringify(window.slots));
-        window.acceptClick(click);
-        indices = [];
-        for (let index = 0; index < window.slots.length; index += 1) {
-          if (JSON.stringify(before[index]) !== JSON.stringify(window.slots[index])) {
-            indices.push(index);
-          }
-        }
-      }
-      changedSlots = indices.map((location) => ({
-        location,
-        item: typeof Item.toNotch === "function" ? Item.toNotch(window.slots[location]) : null,
-      }));
-    }
-    if (supportsFeature(version, "stateIdUsed")) {
-      const windowId = finite(window.id) ? Math.trunc(window.id) : 0;
-      return {
-        name: "window_click",
-        params: {
-          windowId,
-          stateId: this.windowStateIds.get(windowId) ?? 0,
-          slot,
-          mouseButton,
-          mode,
-          changedSlots,
-          cursorItem: Item.toNotch(window.selectedItem),
-        },
-      };
-    }
-    if (supportsFeature(version, "actionIdUsed")) {
-      const emptyForQuickMove = supportsFeature(version, "quickMoveClickSendsEmptyItem");
-      const item =
-        mode === 2 || mode === 4 || (mode === 1 && emptyForQuickMove) ? null : click.item;
-      return {
-        name: "window_click",
-        params: {
-          windowId: window.id,
-          slot,
-          mouseButton,
-          action: click.id,
-          mode,
-          item: Item.toNotch(item),
-        },
-      };
-    }
-    return {
-      name: "window_click",
-      params: {
-        windowId: window.id,
-        slot,
-        mouseButton,
-        mode,
-        changedSlots,
-        cursorItem: Item.toNotch(window.selectedItem),
-      },
-    };
+      actionId: this.nextActionId++,
+      stateId: this.windowStateIds.get(windowId) ?? 0,
+      registry: (this.bot as Record<string, unknown>).registry,
+      itemFactory: this.itemFactory,
+      ...(overrides !== undefined ? { overrides } : {}),
+    });
   }
 
   selectSlot(slotInput: number): {
@@ -2002,12 +1942,14 @@ export class SessionController {
     slot: number,
     mouseButton: number,
     mode: number,
+    overrides?: ClickSlotOverrides,
   ): {
     clicked: true;
     slot: number;
     mouseButton: number;
     mode: number;
     menu: BotWindowSnapshot | null;
+    packet: { name: string; params: Record<string, unknown> };
   } {
     this.ensureUsable();
     const window = this.bot.currentWindow ?? this.bot.inventory;
@@ -2018,7 +1960,7 @@ export class SessionController {
         "The proxied session has no inventory or open window.",
       );
     }
-    const packet = this.buildClickPacket(window, slot, mouseButton, mode);
+    const packet = this.buildClickPacket(window, slot, mouseButton, mode, overrides);
     const result = this.sendServerPacket(packet.name, packet.params);
     if (!result.ok) {
       throw new BotError(
@@ -2033,6 +1975,7 @@ export class SessionController {
       mouseButton,
       mode,
       menu: serializeWindow(this.bot.currentWindow),
+      packet,
     };
   }
 

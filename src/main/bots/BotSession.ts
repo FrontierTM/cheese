@@ -27,6 +27,7 @@ import { BOT_CONTROL_NAMES, MINECRAFT_BOT_DEFAULT_MAX_HEALTH } from "./constants
 import { clamp } from "./entities/geometry";
 import { BotError } from "./errors";
 import { HudEventTracker } from "./hudEvents";
+import { requireMineflayerDependency } from "./mineflayerRuntime";
 import type { PacketObservation } from "./SessionPacketMonitor";
 import type {
   BlockFace,
@@ -50,6 +51,7 @@ import type {
   MineflayerBot,
   Point3,
 } from "./types";
+import { buildWindowClickPacket, type ClickSlotOverrides } from "./windowClick";
 
 export interface BotSessionOptions {
   label: string | null;
@@ -103,6 +105,8 @@ export class BotSession extends EventEmitter {
   private readonly botListeners: Array<[string, (...args: any[]) => void]> = [];
   private readonly rawClientListeners: Array<[string, (...args: any[]) => void]> = [];
   private readonly cookies = new Map<string, Buffer>();
+  private readonly windowStateIds = new Map<number, number>();
+  private nextWindowActionId = 1;
   private readonly controls = new Set<BotControlName>();
   private readonly controlTimers = new Map<BotControlName, ReturnType<typeof setTimeout>>();
   private readonly itemUseTimers = new Map<ItemHand, ReturnType<typeof setTimeout>>();
@@ -187,6 +191,15 @@ export class BotSession extends EventEmitter {
     ) => {
       if (packet && typeof meta?.name === "string") {
         try {
+          this.hudEvents.observePacket(
+            meta.name,
+            typeof meta.state === "string" ? meta.state : undefined,
+            packet,
+          );
+        } catch {
+          // Raw HUD observation must never interfere with the Mineflayer client.
+        }
+        try {
           const payload = raw instanceof Uint8Array ? Buffer.from(raw) : undefined;
           const provenance =
             meta && typeof meta === "object" ? this.rewrittenIncomingMeta.get(meta) : undefined;
@@ -198,12 +211,20 @@ export class BotSession extends EventEmitter {
             data: packet,
             ...(payload && payload.length > 0 ? { raw: payload } : {}),
             ...(provenance ? { provenance } : {}),
+            version: this.resolvePacketVersion(),
           });
         } catch {
           // Packet observation must never interfere with the Mineflayer client.
         }
       }
       if (meta?.state !== "play" || !packet) return;
+      if (meta.name === "window_items" || meta.name === "set_slot") {
+        if (Number.isFinite(packet.windowId) && Number.isFinite(packet.stateId)) {
+          this.windowStateIds.set(Math.trunc(packet.windowId), Math.trunc(packet.stateId));
+        }
+      } else if (meta.name === "login" || meta.name === "respawn") {
+        this.windowStateIds.clear();
+      }
       const entityId = packet.entityId;
       const objectData = packet.objectData;
       if (
@@ -376,6 +397,7 @@ export class BotSession extends EventEmitter {
             data,
             ...(raw ? { raw } : {}),
             ...(provenance ? { provenance } : {}),
+            version: resolveVersion(),
           });
         } catch {
           // Packet observation must never interfere with the Mineflayer client.
@@ -961,8 +983,49 @@ export class BotSession extends EventEmitter {
     };
   }
 
-  async clickSlot(slot: number, mouseButton: number, mode: number): Promise<void> {
+  async clickSlot(
+    slot: number,
+    mouseButton: number,
+    mode: number,
+    overrides?: ClickSlotOverrides,
+  ): Promise<{
+    packet?: { name: string; params: Record<string, unknown> };
+  }> {
     this.requireReady("click a slot");
+    if (overrides !== undefined) {
+      const window = this.bot.currentWindow ?? this.bot.inventory;
+      if (!window || typeof window !== "object") {
+        throw new BotError(
+          "bot_window_unavailable",
+          "Inventory unavailable",
+          "The bot has no inventory or open window to click.",
+        );
+      }
+      if (typeof this.bot._client?.write !== "function") {
+        throw new BotError(
+          "bot_window_unavailable",
+          "Window clicks unavailable",
+          "This bot cannot send window click packets.",
+        );
+      }
+      const windowId = Number.isFinite(window.id) ? Math.trunc(window.id) : 0;
+      const Item = requireMineflayerDependency<(registry: unknown) => any>("prismarine-item");
+      const packet = buildWindowClickPacket({
+        version: this.resolvePacketVersion(),
+        window,
+        slot,
+        mouseButton,
+        mode,
+        actionId: this.nextWindowActionId++,
+        stateId: this.windowStateIds.get(windowId) ?? 0,
+        registry: this.bot.registry,
+        itemFactory: Item,
+        overrides,
+      });
+      this.bot._client.write(packet.name, packet.params);
+      this.touch();
+      return { packet };
+    }
     if (typeof this.bot.clickWindow !== "function") {
       throw new BotError(
         "bot_window_unavailable",
@@ -972,6 +1035,7 @@ export class BotSession extends EventEmitter {
     }
     await this.bot.clickWindow(slot, mouseButton, mode);
     this.touch();
+    return {};
   }
 
   performItemUse(input: { hand: ItemHand; action: ItemUseAction; durationMs?: number }): {

@@ -283,7 +283,10 @@ function minecraftData(versionInput: string | number): SlimData | null {
   const supportFeature = createSupportFeature(versionObj);
   const data: SlimData = {
     type: "pc",
-    protocol: applyProtocolDataFixes(packed.protocol),
+    protocol: applyProtocolDataFixes(
+      packed.protocol,
+      versionObj.minecraftVersion ?? resolved.versionLabel,
+    ),
     version: versionObj,
     supportFeature,
     isOlderThan: (other: string) => versionObj["<"](other),

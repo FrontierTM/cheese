@@ -1,3 +1,4 @@
+import type { DialogView } from "@shared/minecraft";
 import { compileGlobRegex } from "@shared/text/glob";
 import { toJsonSafe } from "@/main/capture/preview/jsonSafe";
 import { MINECRAFT_BOT_DEFAULT_MAX_HEALTH } from "./constants";
@@ -9,6 +10,7 @@ import {
   isEntityInvisible,
   readNametag,
 } from "./entities/metadata";
+import { extractItemSemanticFields, renderComponentText } from "./itemSemantics";
 import type {
   BotActionBarState,
   BotArmorSlots,
@@ -40,6 +42,7 @@ export interface HudEventState {
   chat: BotChatMessage[];
   actionBar: BotActionBarState | null;
   title: BotTitleState | null;
+  dialog?: DialogView | null;
 }
 
 interface ChatText {
@@ -136,9 +139,23 @@ export function serializeItem(item: unknown, fallbackSlot = 0): BotItemStack | n
   if (typeof record.name !== "string" || !record.name) return null;
   const maxDurability = toFiniteNumber(record.maxDurability, 0);
   const durabilityUsed = toFiniteNumber(record.durabilityUsed, 0);
-  const customName = record.customName ? chatText(record.customName).text : null;
+  const customName = record.customName ? renderComponentText(record.customName).text : null;
   const displayName =
-    customName?.trim() || chatText(record.displayName).text || humanizeEntityName(record.name);
+    customName?.trim() ||
+    renderComponentText(record.displayName).text ||
+    humanizeEntityName(record.name);
+  let enchanted = Array.isArray(record.enchants) && record.enchants.length > 0;
+  if (!enchanted) {
+    try {
+      const componentMap = record.componentMap;
+      if (componentMap instanceof Map) {
+        enchanted = componentMap.has("enchantments") || componentMap.has("stored_enchantments");
+      }
+    } catch {
+      // Some item proxies expose throwing getters; keep the NBT/array result.
+    }
+  }
+  const semantics = extractItemSemanticFields(record);
   return {
     slot: Math.trunc(toFiniteNumber(record.slot, fallbackSlot)),
     name: record.name.replace(/^minecraft:/, ""),
@@ -146,8 +163,12 @@ export function serializeItem(item: unknown, fallbackSlot = 0): BotItemStack | n
     count: Math.max(1, Math.trunc(toFiniteNumber(record.count, 1))),
     durabilityUsed: maxDurability > 0 ? clamp(durabilityUsed, 0, maxDurability) : null,
     maxDurability: maxDurability > 0 ? maxDurability : null,
-    enchanted: Array.isArray(record.enchants) && record.enchants.length > 0,
+    enchanted,
     customName: customName || null,
+    lore: semantics.lore,
+    loreMotd: semantics.loreMotd,
+    customData: semantics.customData,
+    pdc: semantics.pdc,
   };
 }
 
@@ -196,7 +217,6 @@ export function serializeWindow(window: unknown): BotWindowSnapshot | null {
     inventoryEnd,
     hotbarStart,
     cursorItem,
-    selectedItem: cursorItem,
   };
 }
 
@@ -377,8 +397,11 @@ export function collectTabList(bot: Record<string, any>) {
       if (!name) return null;
       const ping =
         typeof player.ping === "number" && Number.isFinite(player.ping) ? player.ping : null;
+      const display = player.displayName ? chatText(player.displayName) : null;
       return {
         name,
+        ...(display?.text && display.text !== name ? { displayName: display.text } : {}),
+        ...(display?.motd && display.motd !== name ? { displayNameMotd: display.motd } : {}),
         ping,
         gamemode: typeof player.gamemode === "string" ? player.gamemode : null,
       };
@@ -524,6 +547,7 @@ export function collectHudState(
     title: activeTitle(events.title, now),
     tabList: collectTabList(bot),
     menu: serializeWindow(bot.currentWindow),
+    dialog: events.dialog ?? null,
     effects: serializeEffects(bot),
     world: readWorldState(bot),
   };

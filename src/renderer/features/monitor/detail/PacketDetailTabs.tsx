@@ -1,15 +1,14 @@
 import type { PacketContentMatches } from "@shared/contracts/models";
 import type { LucideIcon } from "lucide-react";
-import { Binary, BookOpen, Braces, Type } from "lucide-react";
+import { Binary, BookOpen, Braces, Clapperboard, Type } from "lucide-react";
 import { type KeyboardEvent as ReactKeyboardEvent, useRef } from "react";
 import { cn } from "@/renderer/lib/ui/cn";
-import { resolveDetailTabNavigation } from "./packetDetailModel";
-
-export type DetailTab = "hex" | "json" | "strings" | "wiki";
+import { type DetailTab, resolveDetailTabNavigation } from "./packetDetailModel";
 
 const TABS: { id: DetailTab; label: string; icon: LucideIcon }[] = [
   { id: "hex", label: "Hex", icon: Binary },
   { id: "json", label: "Json", icon: Braces },
+  { id: "render", label: "Render", icon: Clapperboard },
   { id: "strings", label: "Strings", icon: Type },
   { id: "wiki", label: "Minecraft.Wiki", icon: BookOpen },
 ];
@@ -18,6 +17,7 @@ interface PacketDetailTabsProps {
   activeTab: DetailTab;
   onTabChange: (tab: DetailTab) => void;
   matchesForPacket: PacketContentMatches | null;
+  showRender?: boolean;
 }
 
 /** Detail view tab strip with keyboard navigation and search-match count badges. */
@@ -25,19 +25,22 @@ export function PacketDetailTabs({
   activeTab,
   onTabChange,
   matchesForPacket,
+  showRender = true,
 }: PacketDetailTabsProps) {
   const tabRefs = useRef<Record<DetailTab, HTMLButtonElement | null>>({
     hex: null,
     json: null,
+    render: null,
     strings: null,
     wiki: null,
   });
+  const visibleTabs = showRender ? TABS : TABS.filter((tab) => tab.id !== "render");
 
   const handleTabKeyDown = (event: ReactKeyboardEvent<HTMLButtonElement>, index: number) => {
-    const nextIndex = resolveDetailTabNavigation(index, event.key, TABS.length);
+    const nextIndex = resolveDetailTabNavigation(index, event.key, visibleTabs.length);
     if (nextIndex === null) return;
     event.preventDefault();
-    const next = TABS[nextIndex];
+    const next = visibleTabs[nextIndex];
     if (!next) return;
     onTabChange(next.id);
     tabRefs.current[next.id]?.focus();
@@ -46,11 +49,13 @@ export function PacketDetailTabs({
   return (
     <div className="flex shrink-0 items-center gap-1 overflow-x-auto border-b border-line px-4 sm:px-5">
       <div role="tablist" aria-label="Packet detail views" className="flex items-center gap-1">
-        {TABS.map((tabEntry, index) => {
+        {visibleTabs.map((tabEntry, index) => {
           const active = activeTab === tabEntry.id;
           const Icon = tabEntry.icon;
           const badgeCount =
-            tabEntry.id === "wiki" ? 0 : (matchesForPacket?.counts[tabEntry.id] ?? 0);
+            tabEntry.id === "wiki" || tabEntry.id === "render"
+              ? 0
+              : (matchesForPacket?.counts[tabEntry.id] ?? 0);
           return (
             <button
               key={tabEntry.id}

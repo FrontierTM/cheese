@@ -62,6 +62,7 @@ import type {
   ScreenshotInput,
   ScreenshotResult,
 } from "./types";
+import type { ClickSlotOverrides } from "./windowClick";
 
 const MAX_PENDING_PACKETS = 4000;
 
@@ -224,6 +225,7 @@ export class SessionRenderService {
         raw: record.raw,
         provenance: record.provenance,
         packetId: record.packetId,
+        version: active.version,
       });
     } catch {
       // Observation must never break packet forwarding.
@@ -638,15 +640,17 @@ export class SessionRenderService {
     slot: number,
     mouseButton: number,
     mode: number,
+    overrides?: ClickSlotOverrides,
   ): Promise<{
     clicked: true;
     slot: number;
     mouseButton: number;
     mode: number;
     menu: BotWindowSnapshot | null;
+    packet?: { name: string; params: Record<string, unknown> };
   }> {
     const controller = await this.requireController("click a slot");
-    return controller.clickSlot(slot, mouseButton, mode);
+    return controller.clickSlot(slot, mouseButton, mode, overrides);
   }
 
   async closeWindow(): Promise<{ closed: boolean }> {

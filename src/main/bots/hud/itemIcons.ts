@@ -1,7 +1,7 @@
 import { BOT_RENDERER_VERSION } from "../constants";
 import { getRendererInternals } from "../entities/internals";
 
-export interface ItemIcon {
+interface ItemIcon {
   width: number;
   height: number;
   data: Uint8Array | Uint8ClampedArray;

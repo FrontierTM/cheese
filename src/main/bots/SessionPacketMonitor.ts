@@ -14,7 +14,19 @@ export interface PacketObservation {
   raw?: Buffer;
   provenance?: PacketProvenance;
   packetId?: number;
+  /** Minecraft version of the session that produced this packet, when known. */
+  version?: string;
 }
+
+export interface PacketClearEvent {
+  type: "clear";
+  source: SessionPacketSource;
+  latestSequence: number;
+}
+
+export type SessionPacketListener = (
+  update: { type: "packet"; event: SessionPacketEvent } | PacketClearEvent,
+) => void;
 
 export interface SessionPacketEvent extends PacketObservation {
   timestamp: number;
@@ -57,6 +69,7 @@ const DEFAULT_MAX_EVENTS = 2000;
 export class SessionPacketMonitor {
   private readonly events: SessionPacketEvent[] = [];
   private readonly waiters = new Set<PacketWaiter>();
+  private readonly listeners = new Set<SessionPacketListener>();
   private sequence = 0;
 
   constructor(
@@ -89,7 +102,26 @@ export class SessionPacketMonitor {
     if (this.events.length > maxEvents) {
       this.events.splice(0, this.events.length - maxEvents);
     }
+    this.notify({ type: "packet", event });
     if (this.waiters.size > 0) this.dispatch(event);
+  }
+
+  /** Subscribe to every recorded packet and source-clearing event. */
+  subscribe(listener: SessionPacketListener): () => void {
+    this.listeners.add(listener);
+    return () => {
+      this.listeners.delete(listener);
+    };
+  }
+
+  private notify(update: { type: "packet"; event: SessionPacketEvent } | PacketClearEvent): void {
+    for (const listener of this.listeners) {
+      try {
+        listener(update);
+      } catch {
+        // Debug listeners must never break packet recording.
+      }
+    }
   }
 
   snapshot(source: SessionPacketSource): SessionPacketEvent[] {
@@ -110,6 +142,7 @@ export class SessionPacketMonitor {
         cleared += 1;
       }
     }
+    this.notify({ type: "clear", source, latestSequence: this.sequence });
     return cleared;
   }
 
@@ -171,6 +204,7 @@ export class SessionPacketMonitor {
   dispose(): void {
     for (const waiter of [...this.waiters]) this.finish(waiter, "cancelled");
     this.events.length = 0;
+    this.listeners.clear();
   }
 
   private dispatch(event: SessionPacketEvent): void {

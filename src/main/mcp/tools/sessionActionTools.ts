@@ -36,6 +36,39 @@ const handSchema = z
   .default("main")
   .describe("Which hand to use (default main).");
 
+const settleField = z
+  .number()
+  .int()
+  .min(0)
+  .max(5000)
+  .default(80)
+  .describe(
+    "Quiet time in milliseconds to keep collecting related server packets after the first outcome (0 disables, default 80).",
+  );
+
+const clickOverrideFields = {
+  state_id: z
+    .number()
+    .int()
+    .min(0)
+    .optional()
+    .describe(
+      "Optional explicit stateId override for protocol testing (default: tracked server state id).",
+    ),
+  changed_slots: z
+    .array(z.record(z.string(), z.unknown()))
+    .optional()
+    .describe(
+      "Optional explicit changedSlots array override (entries use location and raw item, matching the decoded window_click schema).",
+    ),
+  cursor_item: z
+    .unknown()
+    .optional()
+    .describe(
+      "Optional explicit cursorItem prediction override (raw decoded protocol Slot value; null for empty cursor).",
+    ),
+};
+
 function parseRawHexPayload(value: string): Buffer {
   const normalized = value.trim().replace(/^0x/i, "").replace(/\s+/g, "");
   if (!normalized || normalized.length % 2 !== 0 || !/^[0-9a-f]+$/i.test(normalized)) {
@@ -310,12 +343,142 @@ export function registerSessionActionTools(server: McpServer, backend: AppServic
           .describe(
             "0 normal, 1 shift, 2 number key/swap, 3 middle, 4 drop, 5 raw drag click, 6 double click.",
           ),
+        ...clickOverrideFields,
       }),
       annotations: WRITE_ANNOTATIONS,
     },
-    async ({ slot, mouse_button, mode }) => {
+    async ({ slot, mouse_button, mode, state_id, changed_slots, cursor_item }) => {
       try {
-        return await backend.getActiveSessionService().clickSlot(slot, mouse_button, mode);
+        const overrides =
+          state_id !== undefined || changed_slots !== undefined || cursor_item !== undefined
+            ? {
+                ...(state_id !== undefined ? { stateId: state_id } : {}),
+                ...(changed_slots !== undefined ? { changedSlots: changed_slots } : {}),
+                ...(cursor_item !== undefined ? { cursorItem: cursor_item } : {}),
+              }
+            : undefined;
+        return await backend
+          .getActiveSessionService()
+          .clickSlot(slot, mouse_button, mode, overrides);
+      } catch (error) {
+        throw toCheeseError(error);
+      }
+    },
+  );
+
+  registerJsonTool(
+    server,
+    "click_slot_and_wait",
+    {
+      title: "Click a slot and wait for the authoritative server outcome",
+      description:
+        "Atomically send a window slot click and wait for an authoritative server response (window change, window_items re-render, set_slot/set_cursor_item update, dialog change, chat response, or timeout). Returns the outgoing click (windowId, stateId, slot/mode, changedSlots, cursorItem prediction), before/after server window snapshots, slot/stateId diff, accepted/rejected/resynced/same-window-update classification, and captured response packets. Supports state_id/changed_slots/cursor_item overrides.",
+      inputSchema: z.object({
+        slot: z
+          .number()
+          .int()
+          .min(-999)
+          .max(200)
+          .describe("Window slot index (-999 clicks outside/drops the cursor item)."),
+        mouse_button: z
+          .number()
+          .int()
+          .min(0)
+          .max(8)
+          .default(0)
+          .describe("Button: 0 left, 1 right; mode 2 uses hotbar 0–8; mode 4 uses 0/1."),
+        mode: z
+          .number()
+          .int()
+          .min(0)
+          .max(6)
+          .default(0)
+          .describe("0 normal, 1 shift, 2 number key/swap, 3 middle, 4 drop, 5 drag, 6 double."),
+        ...clickOverrideFields,
+        timeout_ms: z
+          .number()
+          .int()
+          .min(50)
+          .max(120_000)
+          .default(3000)
+          .describe("Maximum wait for an authoritative outcome (default 3000 ms)."),
+        settle_ms: settleField,
+      }),
+      annotations: WRITE_ANNOTATIONS,
+    },
+    async (args) => {
+      try {
+        const overrides =
+          args.state_id !== undefined ||
+          args.changed_slots !== undefined ||
+          args.cursor_item !== undefined
+            ? {
+                ...(args.state_id !== undefined ? { stateId: args.state_id } : {}),
+                ...(args.changed_slots !== undefined ? { changedSlots: args.changed_slots } : {}),
+                ...(args.cursor_item !== undefined ? { cursorItem: args.cursor_item } : {}),
+              }
+            : undefined;
+        return await backend.getActiveSessionService().clickSlotAndWait({
+          slot: args.slot,
+          mouseButton: args.mouse_button,
+          mode: args.mode,
+          ...(overrides ? { overrides } : {}),
+          timeoutMs: args.timeout_ms,
+          settleMs: args.settle_ms,
+        });
+      } catch (error) {
+        throw toCheeseError(error);
+      }
+    },
+  );
+
+  registerJsonTool(
+    server,
+    "submit_dialog",
+    {
+      title: "Submit a dialog action with typed inputs",
+      description:
+        "Choose a dialog action by button_index, label substring, or action_id, merge typed input values into its payload, send the validated serverbound custom_click_action packet, and wait for a dialog close/replace, window update, chat response, or timeout. Returns the outgoing packet, action details, outcome, and before/after dialog state.",
+      inputSchema: z.object({
+        button_index: z
+          .number()
+          .int()
+          .min(0)
+          .max(100)
+          .optional()
+          .describe("Action button index from get_dialog."),
+        label: z.string().min(1).max(200).optional().describe("Action label substring/wildcard."),
+        action_id: z.string().min(1).max(300).optional().describe("Explicit custom action id."),
+        inputs: z
+          .record(z.string(), z.unknown())
+          .optional()
+          .describe("Typed dialog input values keyed by get_dialog input key."),
+        payload: z
+          .unknown()
+          .optional()
+          .describe("Explicit payload override (plain JS or NBT tag)."),
+        timeout_ms: z
+          .number()
+          .int()
+          .min(50)
+          .max(120_000)
+          .default(3000)
+          .describe("Maximum wait for the dialog result (default 3000 ms)."),
+        settle_ms: settleField,
+      }),
+      annotations: WRITE_ANNOTATIONS,
+    },
+    async (args) => {
+      try {
+        return await backend.getActiveSessionService().submitDialog({
+          ...(args.button_index !== undefined ? { buttonIndex: args.button_index } : {}),
+          ...(args.label !== undefined ? { label: args.label } : {}),
+          ...(args.action_id !== undefined ? { actionId: args.action_id } : {}),
+          ...(args.inputs !== undefined ? { inputs: args.inputs } : {}),
+          ...(args.payload !== undefined ? { payload: args.payload } : {}),
+          timeoutMs: args.timeout_ms,
+          settleMs: args.settle_ms,
+        });
       } catch (error) {
         throw toCheeseError(error);
       }
@@ -632,6 +795,74 @@ export function registerSessionActionTools(server: McpServer, backend: AppServic
             delayMs: packet.delay_ms,
           })),
           stopOnError: stop_on_error,
+        });
+      } catch (error) {
+        throw toCheeseError(error);
+      }
+    },
+  );
+
+  registerJsonTool(
+    server,
+    "send_packet_and_wait",
+    {
+      title: "Send a packet and wait for expected replies",
+      description:
+        "Validate and send one serverbound play packet, and in the same call wait for expected replies: window update, slot change, dialog, chat, scoreboard change, any packet, or named packets, with timeout. The waiter is armed before sending so synchronous replies are not missed. Useful for multi-packet sequences and raw window or dialog experiments.",
+      inputSchema: z.object({
+        name: z.string().min(1).max(120).describe("Serverbound play packet name."),
+        data: z
+          .record(z.string(), z.unknown())
+          .default({})
+          .describe("Decoded packet fields matching get_syntax_packet."),
+        timeout_ms: z
+          .number()
+          .int()
+          .min(50)
+          .max(120_000)
+          .default(3000)
+          .describe("Maximum wait for replies (default 3000 ms)."),
+        settle_ms: settleField,
+        expect: z
+          .array(z.enum(["any", "window", "slot", "dialog", "chat", "scoreboard", "packet"]))
+          .min(1)
+          .default(["any"])
+          .describe("Expected reply categories (any matches any incoming packet)."),
+        wait_names: z
+          .array(z.string().min(1).max(120))
+          .max(20)
+          .optional()
+          .describe("Optional explicit reply packet name patterns (ANDed with categories)."),
+        wait_contains: z
+          .string()
+          .min(1)
+          .max(300)
+          .optional()
+          .describe("Optional substring in reply decoded JSON."),
+        wait_regex: z.string().min(1).max(500).optional().describe("Optional regex in reply JSON."),
+        wait_direction: z
+          .enum(["incoming", "outgoing"])
+          .default("incoming")
+          .describe("Reply direction to watch (default incoming)."),
+        include_data: z.boolean().default(true).describe("Include decoded reply data."),
+        include_raw_hex: z.boolean().default(false).describe("Include raw reply hex."),
+      }),
+      annotations: WRITE_ANNOTATIONS,
+    },
+    async (args) => {
+      try {
+        return await backend.getActiveSessionService().sendPacketAndWait({
+          name: args.name,
+          data: args.data,
+          timeoutMs: args.timeout_ms,
+          settleMs: args.settle_ms,
+          expect: [...args.expect],
+          ...(args.wait_names !== undefined ? { waitNames: args.wait_names } : {}),
+          ...(args.wait_contains !== undefined ? { waitContains: args.wait_contains } : {}),
+          ...(args.wait_regex !== undefined ? { waitRegex: args.wait_regex } : {}),
+          waitDirection: args.wait_direction,
+          includeData: args.include_data,
+          includeRawHex: args.include_raw_hex,
         });
       } catch (error) {
         throw toCheeseError(error);

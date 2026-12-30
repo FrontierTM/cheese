@@ -2,8 +2,10 @@ import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import type { AppService } from "@/main/app/AppService";
 import { toJsonSafe } from "@/main/capture/preview/jsonSafe";
+import { buildPacketFieldMap } from "@/main/protocol/fieldMap";
 import { comparePacketSyntax } from "@/main/protocol/packetCompare";
 import { searchPacketSyntax } from "@/main/protocol/packetSearch";
+import { deserializePacket } from "@/main/protocol/packetSerialize";
 import { getPacketSyntax, validateAndEncodePacket } from "@/main/protocol/packetSyntax";
 import { toCheeseError } from "./imageToolSupport";
 import { blockCoordinates } from "./sessionSchemas";
@@ -12,6 +14,7 @@ import {
   IDEMPOTENT_WRITE_ANNOTATIONS,
   READ_ONLY_ANNOTATIONS,
   registerJsonTool,
+  WRITE_ANNOTATIONS,
 } from "./toolUtils";
 
 const packetFilterFields = {
@@ -58,10 +61,129 @@ const timeoutField = z
 const protocolStateSchema = z.enum(["handshaking", "status", "login", "configuration", "play"]);
 const packetDirectionSchema = z.enum(["outgoing", "incoming"]);
 
+const windowPredicateFields = {
+  window_id: z.number().int().min(0).max(255).optional().describe("Expected window id."),
+  type: z.string().min(1).max(120).optional().describe("Window type substring or wildcard."),
+  title: z.string().min(1).max(120).optional().describe("Window title substring or wildcard."),
+  slot: z.number().int().min(0).max(200).optional().describe("Window slot index to inspect."),
+  slot_empty: z.boolean().optional().describe("Match when the selected slot is empty."),
+  item: z.string().min(1).max(120).optional().describe("Item name/lore/window item filter."),
+};
+
+const windowFilterSchema = {
+  since_sequence: z.number().int().min(0).optional().describe("Only events after this sequence."),
+  since_ms: z.number().int().min(0).optional().describe("Only events at/after this Unix epoch ms."),
+  window_id: z
+    .number()
+    .int()
+    .min(0)
+    .max(255)
+    .optional()
+    .describe("Only events for this window id."),
+  limit: z.number().int().min(1).max(500).default(200).describe("Maximum events to return."),
+  order: z.enum(["oldest", "newest"]).default("oldest").describe("Event order."),
+};
+
 function resolvePacketVersion(backend: AppService, version?: string): string {
   return (
     version ?? backend.getActiveSessionService().getActiveVersion() ?? backend.getSettings().version
   );
+}
+
+function previewPacket(
+  backend: AppService,
+  input: {
+    name: string;
+    data: Record<string, unknown>;
+    version?: string;
+    state: z.infer<typeof protocolStateSchema>;
+    direction: z.infer<typeof packetDirectionSchema>;
+    include_example: boolean;
+  },
+) {
+  const version = resolvePacketVersion(backend, input.version);
+  const result = validateAndEncodePacket({
+    version,
+    state: input.state,
+    direction: input.direction,
+    name: input.name,
+    data: input.data,
+  });
+  const syntax = getPacketSyntax({
+    version,
+    state: input.state,
+    direction: input.direction,
+    name: input.name,
+  });
+  if (!result.ok) {
+    return {
+      valid: false,
+      sendable: result.sendable,
+      version: result.version,
+      state: result.state,
+      direction: result.direction,
+      name: result.name,
+      packetId: result.packetId,
+      normalizedData: null,
+      rawBytes: 0,
+      rawHex: null,
+      decoded: null,
+      fieldMap: null,
+      schema: syntax.ok
+        ? {
+            fields: syntax.syntax.fields,
+            referencedTypes: syntax.syntax.referencedTypes,
+            ...(input.include_example ? { example: syntax.syntax.example } : {}),
+          }
+        : null,
+      errors: result.errors,
+      warnings: result.warnings,
+      ...(result.suggestions ? { suggestions: result.suggestions } : {}),
+    };
+  }
+  let decoded: { name: string; data: Record<string, unknown> } | null = null;
+  let decodeError: string | null = null;
+  try {
+    const parsed = deserializePacket({
+      version,
+      state: input.state,
+      direction: input.direction,
+      raw: result.raw,
+    });
+    decoded = { name: parsed.name, data: toJsonSafe(parsed.data) as Record<string, unknown> };
+  } catch (error) {
+    decodeError = error instanceof Error ? error.message : String(error);
+  }
+  return {
+    valid: true,
+    sendable: result.sendable,
+    version,
+    state: result.state,
+    direction: result.direction,
+    name: result.name,
+    packetId: result.packetId,
+    normalizedData: toJsonSafe(result.data),
+    rawBytes: result.raw.length,
+    rawHex: result.raw.toString("hex"),
+    decoded,
+    ...(decodeError ? { decodeError } : {}),
+    fieldMap: buildPacketFieldMap({
+      version,
+      state: input.state,
+      direction: input.direction,
+      raw: result.raw,
+    }),
+    fields: syntax.ok ? syntax.syntax.fields : [],
+    schema: syntax.ok
+      ? {
+          fields: syntax.syntax.fields,
+          referencedTypes: syntax.syntax.referencedTypes,
+          ...(input.include_example ? { example: syntax.syntax.example } : {}),
+        }
+      : null,
+    warnings: result.warnings,
+    errors: [],
+  };
 }
 
 function packetVersionField() {
@@ -145,14 +267,21 @@ export function registerSessionInspectionTools(server: McpServer, backend: AppSe
           .describe(
             "Optional item name/display-name filter; matching items are also returned in matches.",
           ),
+        authoritative: z
+          .boolean()
+          .default(false)
+          .describe(
+            "Return the last packet-derived server-authoritative window snapshot and mark optimistic live predictions instead of trusting the optimistic live window (default false).",
+          ),
       }),
       annotations: READ_ONLY_ANNOTATIONS,
     },
-    async ({ include_empty, item }) => {
+    async ({ include_empty, item, authoritative }) => {
       try {
         return await backend.getActiveSessionService().getWindow({
           includeEmpty: include_empty,
           ...(item !== undefined ? { item } : {}),
+          authoritative,
         });
       } catch (error) {
         throw toCheeseError(error);
@@ -166,7 +295,7 @@ export function registerSessionInspectionTools(server: McpServer, backend: AppSe
     {
       title: "Get the active player's inventory",
       description:
-        "Return the active bot or proxied session player's full inventory: selected hotbar slot, held item, cursor item, armor slots, offhand, all indexed slots, main inventory, nine hotbar slots, and inventory ranges. Use the optional item filter to list matching stacks in matches.",
+        "Return the active bot or proxied session player's full inventory: selected hotbar slot, held item, cursor item, armor slots, offhand, all indexed slots, main inventory, nine hotbar slots, and inventory ranges. When a container window is open, the player section is merged from the authoritative open-window snapshot and each item includes inventorySlot and windowSlot indices where applicable, with playerSlots/windowPlayerSlots mappings. Use the optional item filter to list matching stacks in matches.",
       inputSchema: z.object({
         include_empty: z
           .boolean()
@@ -188,6 +317,252 @@ export function registerSessionInspectionTools(server: McpServer, backend: AppSe
         return await backend.getActiveSessionService().getInventory({
           includeEmpty: include_empty,
           ...(item !== undefined ? { item } : {}),
+        });
+      } catch (error) {
+        throw toCheeseError(error);
+      }
+    },
+  );
+
+  registerJsonTool(
+    server,
+    "get_player_inventory",
+    {
+      title: "Get the active player's inventory with window slots",
+      description:
+        "Return the active bot or proxied session player's full inventory, merged with the open container window's player section when a window is open. Each item carries inventorySlot and windowSlot indices where applicable; playerSlots and windowPlayerSlots map the two numbering spaces. openWindowId, mergedFromWindow, and stateId identify the source window. Use the optional item filter to list matching stacks in matches.",
+      inputSchema: z.object({
+        include_empty: z
+          .boolean()
+          .default(true)
+          .describe("Keep null entries in slot arrays so indexes stay aligned (default true)."),
+        item: z
+          .string()
+          .min(1)
+          .max(120)
+          .optional()
+          .describe(
+            "Optional item name/display-name filter; matching items are also returned in matches.",
+          ),
+      }),
+      annotations: READ_ONLY_ANNOTATIONS,
+    },
+    async ({ include_empty, item }) => {
+      try {
+        return await backend.getActiveSessionService().getPlayerInventory({
+          includeEmpty: include_empty,
+          ...(item !== undefined ? { item } : {}),
+        });
+      } catch (error) {
+        throw toCheeseError(error);
+      }
+    },
+  );
+
+  registerJsonTool(
+    server,
+    "describe_window",
+    {
+      title: "Describe the open window semantically",
+      description:
+        "Return a semantic summary of the open container window: container, player, and hotbar slot ranges, containerItems/playerItems with flattened lore text, custom names, customData/PDC and flattened keys, cursor item, and the authoritative stateId.",
+      inputSchema: z.object({}),
+      annotations: READ_ONLY_ANNOTATIONS,
+    },
+    async () => {
+      try {
+        return await backend.getActiveSessionService().describeWindow();
+      } catch (error) {
+        throw toCheeseError(error);
+      }
+    },
+  );
+
+  registerJsonTool(
+    server,
+    "find_in_window",
+    {
+      title: "Search the open window",
+      description:
+        "Search the open window's container and/or player slots by item name, flattened lore substring, PDC/custom_data key or value, or general text query. Returns matching slots with region, windowSlot and inventorySlot where applicable, item metadata, and match reasons.",
+      inputSchema: z.object({
+        query: z.string().min(1).max(300).optional().describe("General text across item fields."),
+        name: z.string().min(1).max(120).optional().describe("Item name/display/custom name."),
+        lore: z.string().min(1).max(300).optional().describe("Flattened lore substring."),
+        pdc_key: z.string().min(1).max(200).optional().describe("PDC/custom_data key substring."),
+        pdc_value: z.string().min(1).max(300).optional().describe("PDC/custom_data value text."),
+        region: z.enum(["all", "container", "player"]).default("all").describe("Slot region."),
+        limit: z.number().int().min(1).max(200).default(25).describe("Maximum matches."),
+      }),
+      annotations: READ_ONLY_ANNOTATIONS,
+    },
+    async (args) => {
+      try {
+        return await backend.getActiveSessionService().findInWindow({
+          ...(args.query !== undefined ? { query: args.query } : {}),
+          ...(args.name !== undefined ? { name: args.name } : {}),
+          ...(args.lore !== undefined ? { lore: args.lore } : {}),
+          ...(args.pdc_key !== undefined ? { pdcKey: args.pdc_key } : {}),
+          ...(args.pdc_value !== undefined ? { pdcValue: args.pdc_value } : {}),
+          region: args.region,
+          limit: args.limit,
+        });
+      } catch (error) {
+        throw toCheeseError(error);
+      }
+    },
+  );
+
+  registerJsonTool(
+    server,
+    "get_dialog",
+    {
+      title: "Inspect the current or most recent dialog",
+      description:
+        "Return the active or most recent dialog: title, body, inputs with keys/types/labels/initial values, action buttons with labels, action IDs and payloads, exit action, and raw simplified NBT. Use submit_dialog to click an action with typed inputs.",
+      inputSchema: z.object({}),
+      annotations: READ_ONLY_ANNOTATIONS,
+    },
+    async () => {
+      try {
+        return await backend.getActiveSessionService().getDialog();
+      } catch (error) {
+        throw toCheeseError(error);
+      }
+    },
+  );
+
+  registerJsonTool(
+    server,
+    "get_window_history",
+    {
+      title: "Get recent server-authoritative window snapshots",
+      description:
+        "Return recent packet-derived server-authoritative window snapshots with snapshotId, sequence, timestamp, windowId, stateId, title, full slots plus containerItems/playerItems, and cursorItem. Defaults to the current container window id (or all windows if none is open); use window_id=0 for the player inventory. Snapshots are retained independently of packet journal eviction.",
+      inputSchema: z.object({
+        window_id: z.number().int().min(0).max(255).optional().describe("Filter to one window id."),
+        limit: z
+          .number()
+          .int()
+          .min(1)
+          .max(200)
+          .default(20)
+          .describe("Maximum snapshots (default 20)."),
+        order: z
+          .enum(["oldest", "newest"])
+          .default("oldest")
+          .describe("Snapshot order (default oldest→newest so .at(-1) is latest)."),
+        since_ms: z.number().int().min(0).optional().describe("Only snapshots at/after this time."),
+        include_items: z
+          .boolean()
+          .default(true)
+          .describe("Keep aligned slots arrays and container/player item lists (default true)."),
+      }),
+      annotations: READ_ONLY_ANNOTATIONS,
+    },
+    (args) => {
+      try {
+        return backend.getActiveSessionService().getWindowHistory({
+          ...(args.window_id !== undefined ? { windowId: args.window_id } : {}),
+          limit: args.limit,
+          order: args.order,
+          ...(args.since_ms !== undefined ? { sinceMs: args.since_ms } : {}),
+          includeItems: args.include_items,
+        });
+      } catch (error) {
+        throw toCheeseError(error);
+      }
+    },
+  );
+
+  registerJsonTool(
+    server,
+    "diff_window",
+    {
+      title: "Diff two authoritative window snapshots",
+      description:
+        "Diff two packet-derived window snapshots selected by snapshotId or packet sequence (or the oldest vs newest snapshot for a window). Reports stateId advancement, title/type/open/cursor changes, and added/removed/changed container and player slots with before/after items and a compact summary.",
+      inputSchema: z.object({
+        from_snapshot_id: z.number().int().min(1).optional().describe("Older snapshotId."),
+        to_snapshot_id: z.number().int().min(1).optional().describe("Newer snapshotId."),
+        from_sequence: z
+          .number()
+          .int()
+          .min(0)
+          .optional()
+          .describe("Packet sequence for the older snapshot."),
+        to_sequence: z
+          .number()
+          .int()
+          .min(0)
+          .optional()
+          .describe("Packet sequence for the newer snapshot."),
+        window_id: z
+          .number()
+          .int()
+          .min(0)
+          .max(255)
+          .optional()
+          .describe("Window id used when defaulting to oldest vs newest snapshot."),
+      }),
+      annotations: READ_ONLY_ANNOTATIONS,
+    },
+    (args) => {
+      try {
+        return backend.getActiveSessionService().diffWindow({
+          ...(args.from_snapshot_id !== undefined ? { fromSnapshotId: args.from_snapshot_id } : {}),
+          ...(args.to_snapshot_id !== undefined ? { toSnapshotId: args.to_snapshot_id } : {}),
+          ...(args.from_sequence !== undefined ? { fromSequence: args.from_sequence } : {}),
+          ...(args.to_sequence !== undefined ? { toSequence: args.to_sequence } : {}),
+          ...(args.window_id !== undefined ? { windowId: args.window_id } : {}),
+        });
+      } catch (error) {
+        throw toCheeseError(error);
+      }
+    },
+  );
+
+  registerJsonTool(
+    server,
+    "snapshot_window",
+    {
+      title: "Snapshot window, inventory, cursor, and scoreboard state",
+      description:
+        "Store a named snapshot of the open window, merged player inventory, cursor item, and full scoreboard. Call snapshot_window before and after an action, then diff_snapshot to inspect slot, cursor, or scoreboard changes. Returns a snapshotId.",
+      inputSchema: z.object({
+        label: z.string().max(120).optional().describe("Optional snapshot label."),
+      }),
+      annotations: READ_ONLY_ANNOTATIONS,
+    },
+    async ({ label }) => {
+      try {
+        return await backend
+          .getActiveSessionService()
+          .snapshotWindow({ ...(label !== undefined ? { label } : {}) });
+      } catch (error) {
+        throw toCheeseError(error);
+      }
+    },
+  );
+
+  registerJsonTool(
+    server,
+    "diff_snapshot",
+    {
+      title: "Diff two snapshot_window snapshots",
+      description:
+        "Diff two snapshots taken with snapshot_window (defaults to the previous vs latest snapshot). Reports window slot changes, inventory slot changes with inventorySlot/windowSlot mapping, cursor changes, scoreboard changes, and a summary.",
+      inputSchema: z.object({
+        from_id: z.number().int().min(1).optional().describe("Older snapshot id."),
+        to_id: z.number().int().min(1).optional().describe("Newer snapshot id."),
+      }),
+      annotations: READ_ONLY_ANNOTATIONS,
+    },
+    (args) => {
+      try {
+        return backend.getActiveSessionService().diffSnapshot({
+          ...(args.from_id !== undefined ? { fromId: args.from_id } : {}),
+          ...(args.to_id !== undefined ? { toId: args.to_id } : {}),
         });
       } catch (error) {
         throw toCheeseError(error);
@@ -630,6 +1005,42 @@ export function registerSessionInspectionTools(server: McpServer, backend: AppSe
     },
   );
 
+  const previewSchema = z.object({
+    name: z.string().min(1).max(120).describe("Packet name to preview."),
+    data: z
+      .record(z.string(), z.unknown())
+      .default({})
+      .describe("Decoded fields matching get_syntax_packet."),
+    version: z
+      .string()
+      .min(1)
+      .optional()
+      .describe("Minecraft version (default active session version or saved proxy version)."),
+    state: protocolStateSchema.default("play").describe("Protocol state (default play)."),
+    direction: packetDirectionSchema
+      .default("outgoing")
+      .describe("outgoing serverbound or incoming clientbound (default outgoing)."),
+    include_example: z.boolean().default(false).describe("Include the schema example object."),
+  });
+  registerJsonTool(
+    server,
+    "preview_packet",
+    {
+      title: "Preview a packet on the wire without sending",
+      description:
+        "Validate and normalize decoded packet fields, encode the packet to raw packet-id+body hex, decode the exact bytes back with the version codec, and return both decoded data and the field-to-byte map plus schema fields and mappings. Never sends anything to a live session or server; useful for checking nested or optional fields before send_packet.",
+      inputSchema: previewSchema,
+      annotations: READ_ONLY_ANNOTATIONS,
+    },
+    (args) => {
+      try {
+        return previewPacket(backend, args);
+      } catch (error) {
+        throw toCheeseError(error);
+      }
+    },
+  );
+
   registerJsonTool(
     server,
     "compare_packet_syntax",
@@ -776,6 +1187,213 @@ export function registerSessionInspectionTools(server: McpServer, backend: AppSe
 
   registerJsonTool(
     server,
+    "start_capture",
+    {
+      title: "Start a scoped session packet capture",
+      description:
+        "Start recording active bot or proxy session packets into an independent capture buffer that is not evicted by the general session packet journal. Filter by packet name/pattern(s), directions, protocol states, source, and payload contains/regex. Each captured event includes a concise protocol summary and window/state identifiers when present. Returns a captureId for get_capture/stop_capture.",
+      inputSchema: z.object({
+        label: z.string().max(120).optional().describe("Optional capture label."),
+        name: z.string().min(1).max(120).optional().describe("Packet name substring/wildcard."),
+        names: z
+          .array(z.string().min(1).max(120))
+          .max(40)
+          .optional()
+          .describe("Multiple packet name patterns; any may match."),
+        direction: z.enum(["incoming", "outgoing"]).optional().describe("Single direction filter."),
+        directions: z
+          .array(z.enum(["incoming", "outgoing"]))
+          .optional()
+          .describe("Multiple direction filters."),
+        state: protocolStateSchema.optional().describe("Single protocol state filter."),
+        states: z
+          .array(protocolStateSchema)
+          .optional()
+          .describe("Multiple protocol state filters."),
+        contains: z
+          .string()
+          .min(1)
+          .max(300)
+          .optional()
+          .describe("Substring in decoded packet JSON."),
+        regex: z.string().min(1).max(500).optional().describe("Regex in decoded packet JSON."),
+        case_sensitive: z.boolean().default(false).describe("Case-sensitive contains/regex."),
+        source: z.enum(["bot", "session"]).optional().describe("Session source to capture."),
+        max_events: z
+          .number()
+          .int()
+          .min(1)
+          .max(20_000)
+          .default(2000)
+          .describe("Maximum retained events in this capture (default 2000)."),
+      }),
+      annotations: WRITE_ANNOTATIONS,
+    },
+    (args) => {
+      try {
+        return backend.getActiveSessionService().startCapture({
+          ...(args.label !== undefined ? { label: args.label } : {}),
+          ...(args.name !== undefined ? { name: args.name } : {}),
+          ...(args.names !== undefined ? { names: args.names } : {}),
+          ...(args.direction !== undefined ? { direction: args.direction } : {}),
+          ...(args.directions !== undefined ? { directions: args.directions } : {}),
+          ...(args.state !== undefined ? { state: args.state } : {}),
+          ...(args.states !== undefined ? { states: args.states } : {}),
+          ...(args.contains !== undefined ? { contains: args.contains } : {}),
+          ...(args.regex !== undefined ? { regex: args.regex } : {}),
+          caseSensitive: args.case_sensitive,
+          ...(args.source !== undefined ? { source: args.source } : {}),
+          maxEvents: args.max_events,
+        });
+      } catch (error) {
+        throw toCheeseError(error);
+      }
+    },
+  );
+
+  registerJsonTool(
+    server,
+    "stop_capture",
+    {
+      title: "Stop a scoped session packet capture",
+      description:
+        "Stop an active scoped capture (defaults to the newest active capture) and return its metadata plus captured events with summaries and decoded data. The stopped capture remains readable with get_capture.",
+      inputSchema: z.object({
+        capture_id: z
+          .string()
+          .min(1)
+          .max(120)
+          .optional()
+          .describe("Capture id from start_capture."),
+      }),
+      annotations: IDEMPOTENT_WRITE_ANNOTATIONS,
+    },
+    ({ capture_id }) => {
+      try {
+        return backend.getActiveSessionService().stopCapture(capture_id);
+      } catch (error) {
+        throw toCheeseError(error);
+      }
+    },
+  );
+
+  registerJsonTool(
+    server,
+    "get_capture",
+    {
+      title: "Read a scoped session packet capture",
+      description:
+        "Return a started or stopped scoped capture with concise per-packet summaries and optional decoded data/raw hex. Supports since_sequence, name/names, direction, limit, and order filters. Independent of the bounded general session journal.",
+      inputSchema: z.object({
+        capture_id: z
+          .string()
+          .min(1)
+          .max(120)
+          .optional()
+          .describe("Capture id (defaults to newest)."),
+        since_sequence: z
+          .number()
+          .int()
+          .min(0)
+          .optional()
+          .describe("Only events after this sequence."),
+        name: z.string().min(1).max(120).optional().describe("Packet name pattern filter."),
+        names: z
+          .array(z.string().min(1).max(120))
+          .max(40)
+          .optional()
+          .describe("Packet name patterns."),
+        direction: z.enum(["incoming", "outgoing"]).optional().describe("Direction filter."),
+        limit: z.number().int().min(1).max(2000).default(500).describe("Maximum events."),
+        order: z.enum(["oldest", "newest"]).default("oldest").describe("Event order."),
+        include_data: z.boolean().default(true).describe("Include decoded packet data."),
+        include_raw_hex: z.boolean().default(false).describe("Include raw packet payload hex."),
+      }),
+      annotations: READ_ONLY_ANNOTATIONS,
+    },
+    (args) => {
+      try {
+        return backend.getActiveSessionService().getCapture(args.capture_id, {
+          ...(args.since_sequence !== undefined ? { sinceSequence: args.since_sequence } : {}),
+          ...(args.name !== undefined ? { name: args.name } : {}),
+          ...(args.names !== undefined ? { names: args.names } : {}),
+          ...(args.direction !== undefined ? { direction: args.direction } : {}),
+          limit: args.limit,
+          order: args.order,
+          includeData: args.include_data,
+          includeRawHex: args.include_raw_hex,
+        });
+      } catch (error) {
+        throw toCheeseError(error);
+      }
+    },
+  );
+
+  registerJsonTool(
+    server,
+    "get_window_events",
+    {
+      title: "Get the compact session event timeline",
+      description:
+        "Return an ordered compact timeline of window, slot, cursor, dialog, chat, and scoreboard events retained independently of journal eviction: outgoing window_click/custom_click_action and incoming open_window, window_items, set_slot, set_cursor_item, close_window, show_dialog/clear_dialog, chat, and scoreboard packets. Each event has name, direction, category, summary, windowId, and stateId; filter by sequence/time/window/names/categories.",
+      inputSchema: z.object({
+        ...windowFilterSchema,
+        names: z.array(z.string().min(1).max(120)).max(40).optional().describe("Packet names."),
+        categories: z
+          .array(z.enum(["click", "window", "slot", "cursor", "dialog", "chat", "other"]))
+          .optional()
+          .describe("Event categories."),
+      }),
+      annotations: READ_ONLY_ANNOTATIONS,
+    },
+    (args) => {
+      try {
+        return backend.getActiveSessionService().getWindowEvents({
+          ...(args.since_sequence !== undefined ? { sinceSequence: args.since_sequence } : {}),
+          ...(args.since_ms !== undefined ? { sinceMs: args.since_ms } : {}),
+          ...(args.window_id !== undefined ? { windowId: args.window_id } : {}),
+          ...(args.names !== undefined ? { names: args.names } : {}),
+          ...(args.categories !== undefined ? { categories: args.categories } : {}),
+          limit: args.limit,
+          order: args.order,
+        });
+      } catch (error) {
+        throw toCheeseError(error);
+      }
+    },
+  );
+
+  registerJsonTool(
+    server,
+    "get_action_timeline",
+    {
+      title: "Get actions with correlated server responses",
+      description:
+        "Return the compact session event timeline plus grouped click/dialog actions: each outgoing window_click or custom_click_action is paired with the incoming window/slot/cursor/dialog/chat responses that followed it. Shows stateId changes, absent replies, chat responses, and resync behavior.",
+      inputSchema: z.object({
+        ...windowFilterSchema,
+        names: z.array(z.string().min(1).max(120)).max(40).optional().describe("Packet names."),
+      }),
+      annotations: READ_ONLY_ANNOTATIONS,
+    },
+    (args) => {
+      try {
+        return backend.getActiveSessionService().getActionTimeline({
+          ...(args.since_sequence !== undefined ? { sinceSequence: args.since_sequence } : {}),
+          ...(args.since_ms !== undefined ? { sinceMs: args.since_ms } : {}),
+          ...(args.window_id !== undefined ? { windowId: args.window_id } : {}),
+          ...(args.names !== undefined ? { names: args.names } : {}),
+          limit: args.limit,
+          order: args.order,
+        });
+      } catch (error) {
+        throw toCheeseError(error);
+      }
+    },
+  );
+
+  registerJsonTool(
+    server,
     "wait_for_packet",
     {
       title: "Wait for a live packet",
@@ -861,6 +1479,12 @@ export function registerSessionInspectionTools(server: McpServer, backend: AppSe
           .min(0)
           .optional()
           .describe("Only match messages with id greater than this value."),
+        negative: z
+          .boolean()
+          .default(false)
+          .describe(
+            "Negative wait: wait for the timeout with no matching new message. Returns found:true/quiet:true when no match appeared, or found:false/messages when one did (default false).",
+          ),
       }),
       annotations: READ_ONLY_ANNOTATIONS,
     },
@@ -876,6 +1500,151 @@ export function registerSessionInspectionTools(server: McpServer, backend: AppSe
           count: args.count,
           includeExisting: args.include_existing,
           ...(args.after_id !== undefined ? { afterId: args.after_id } : {}),
+          negative: args.negative,
+        });
+      } catch (error) {
+        throw toCheeseError(error);
+      }
+    },
+  );
+
+  registerJsonTool(
+    server,
+    "wait_for_chat_regex",
+    {
+      title: "Wait for chat matching or avoiding a regular expression",
+      description:
+        "Wait for a new chat/system message matching a regex with optional channel/sender/count filters. With negative:true, wait for the full timeout and return found:true/quiet:true only if no matching message arrives, or found:false with the matching messages if one does. Useful for verifying that a particular response or error does not arrive.",
+      inputSchema: z.object({
+        pattern: z
+          .string()
+          .min(1)
+          .max(500)
+          .describe("Regular expression tested against rendered text."),
+        negative: z
+          .boolean()
+          .default(false)
+          .describe("Wait for quiet absence of matching messages instead of matching one."),
+        channel: z
+          .enum(["chat", "system", "game_info"])
+          .optional()
+          .describe("Optional chat channel filter."),
+        sender: z
+          .string()
+          .min(1)
+          .max(32)
+          .optional()
+          .describe("Optional sender substring/wildcard."),
+        case_sensitive: z
+          .boolean()
+          .default(false)
+          .describe("Case-sensitive regex (default false)."),
+        timeout_ms: z
+          .number()
+          .int()
+          .min(50)
+          .max(120_000)
+          .default(3000)
+          .describe("Maximum wait (default 3000 ms)."),
+        count: z.number().int().min(1).max(20).default(1).describe("Matches needed (default 1)."),
+        include_existing: z
+          .boolean()
+          .default(false)
+          .describe("Allow messages already in history to satisfy a positive wait."),
+        after_id: z.number().int().min(0).optional().describe("Only match ids greater than this."),
+      }),
+      annotations: READ_ONLY_ANNOTATIONS,
+    },
+    async (args) => {
+      try {
+        return await backend.getActiveSessionService().waitForChatRegex({
+          pattern: args.pattern,
+          negative: args.negative,
+          ...(args.channel !== undefined ? { channel: args.channel } : {}),
+          ...(args.sender !== undefined ? { sender: args.sender } : {}),
+          caseSensitive: args.case_sensitive,
+          timeoutMs: args.timeout_ms,
+          count: args.count,
+          includeExisting: args.include_existing,
+          ...(args.after_id !== undefined ? { afterId: args.after_id } : {}),
+        });
+      } catch (error) {
+        throw toCheeseError(error);
+      }
+    },
+  );
+
+  registerJsonTool(
+    server,
+    "collect_chat_until",
+    {
+      title: "Collect matching chat messages until timeout or a stop condition",
+      description:
+        "Collect every chat/system message matching the optional contains/regex/channel/sender filters that arrives until timeout_ms, until until_contains/until_regex matches (the stop message is included if it matches the filters), or until max_count is reached. Returns all collected messages, count, stopped/stoppedBy, timedOut, and latestId.",
+      inputSchema: z.object({
+        channel: z
+          .enum(["chat", "system", "game_info"])
+          .optional()
+          .describe("Optional chat channel filter."),
+        sender: z
+          .string()
+          .min(1)
+          .max(32)
+          .optional()
+          .describe("Optional sender substring/wildcard."),
+        contains: z
+          .string()
+          .min(1)
+          .max(300)
+          .optional()
+          .describe("Substring in rendered text/MOTD."),
+        regex: z.string().min(1).max(500).optional().describe("Regex in rendered text/MOTD."),
+        case_sensitive: z.boolean().default(false).describe("Case-sensitive matching."),
+        timeout_ms: z
+          .number()
+          .int()
+          .min(50)
+          .max(120_000)
+          .default(3000)
+          .describe("Collection window in ms (default 3000)."),
+        include_existing: z.boolean().default(false).describe("Include existing history messages."),
+        after_id: z
+          .number()
+          .int()
+          .min(0)
+          .optional()
+          .describe("Only messages with id greater than this."),
+        until_contains: z
+          .string()
+          .min(1)
+          .max(300)
+          .optional()
+          .describe("Stop early once any new message contains this text."),
+        until_regex: z.string().min(1).max(500).optional().describe("Stop early on this regex."),
+        max_count: z
+          .number()
+          .int()
+          .min(1)
+          .max(100)
+          .optional()
+          .describe("Stop after this many matches."),
+      }),
+      annotations: READ_ONLY_ANNOTATIONS,
+    },
+    async (args) => {
+      try {
+        return await backend.getActiveSessionService().collectChatUntil({
+          ...(args.channel !== undefined ? { channel: args.channel } : {}),
+          ...(args.sender !== undefined ? { sender: args.sender } : {}),
+          ...(args.contains !== undefined ? { contains: args.contains } : {}),
+          ...(args.regex !== undefined ? { regex: args.regex } : {}),
+          caseSensitive: args.case_sensitive,
+          timeoutMs: args.timeout_ms,
+          includeExisting: args.include_existing,
+          ...(args.after_id !== undefined ? { afterId: args.after_id } : {}),
+          ...(args.until_contains !== undefined ? { untilContains: args.until_contains } : {}),
+          ...(args.until_regex !== undefined ? { untilRegex: args.until_regex } : {}),
+          ...(args.max_count !== undefined ? { maxCount: args.max_count } : {}),
         });
       } catch (error) {
         throw toCheeseError(error);
@@ -939,6 +1708,107 @@ export function registerSessionInspectionTools(server: McpServer, backend: AppSe
           ...(args.slot !== undefined ? { slot: args.slot } : {}),
           ...(args.slot_empty !== undefined ? { slotEmpty: args.slot_empty } : {}),
           ...(args.item !== undefined ? { item: args.item } : {}),
+          timeoutMs: args.timeout_ms,
+        });
+      } catch (error) {
+        throw toCheeseError(error);
+      }
+    },
+  );
+
+  registerJsonTool(
+    server,
+    "wait_for_window_settle",
+    {
+      title: "Wait for a window to settle or match a predicate",
+      description:
+        "Wait until the open window stops changing for quiet_ms (default 350 ms), or until its title/slot/item predicate matches. Returns settled/timedOut/cancelled, matched, waitedMs, lastChangeAgoMs, final live window, and the last authoritative packet snapshot. Avoids fixed sleeps when a server sends multiple intermediate window updates.",
+      inputSchema: z.object({
+        quiet_ms: z
+          .number()
+          .int()
+          .min(25)
+          .max(10_000)
+          .default(350)
+          .describe("Quiet period with no window changes before settling (default 350 ms)."),
+        timeout_ms: timeoutField,
+        ...windowPredicateFields,
+      }),
+      annotations: READ_ONLY_ANNOTATIONS,
+    },
+    async (args) => {
+      try {
+        return await backend.getActiveSessionService().waitForWindowSettle({
+          quietMs: args.quiet_ms,
+          timeoutMs: args.timeout_ms,
+          ...(args.window_id !== undefined ? { windowId: args.window_id } : {}),
+          ...(args.type !== undefined ? { type: args.type } : {}),
+          ...(args.title !== undefined ? { title: args.title } : {}),
+          ...(args.slot !== undefined ? { slot: args.slot } : {}),
+          ...(args.slot_empty !== undefined ? { slotEmpty: args.slot_empty } : {}),
+          ...(args.item !== undefined ? { item: args.item } : {}),
+        });
+      } catch (error) {
+        throw toCheeseError(error);
+      }
+    },
+  );
+
+  const slotWaitSchema = z.object({
+    window_id: z.number().int().min(0).max(255).optional().describe("Expected window id."),
+    type: z.string().min(1).max(120).optional().describe("Window type substring/wildcard."),
+    title: z.string().min(1).max(120).optional().describe("Window title substring/wildcard."),
+    slot: z.number().int().min(-999).max(200).optional().describe("Specific window slot index."),
+    empty: z.boolean().optional().describe("Require the slot to be empty/non-empty."),
+    name: z.string().min(1).max(120).optional().describe("Item name/display/custom name."),
+    count: z.number().int().min(1).max(999).optional().describe("Exact stack count."),
+    min_count: z.number().int().min(0).max(999).optional().describe("Minimum stack count."),
+    max_count: z.number().int().min(0).max(999).optional().describe("Maximum stack count."),
+    lore: z.string().min(1).max(300).optional().describe("Lore substring/wildcard."),
+    pdc_key: z.string().min(1).max(200).optional().describe("PDC/custom_data key substring."),
+    pdc_value: z.string().min(1).max(300).optional().describe("PDC/custom_data value text."),
+    cursor_present: z.boolean().optional().describe("Wait for cursor item present/absent."),
+    cursor_name: z.string().min(1).max(120).optional().describe("Cursor item name filter."),
+    expect: z
+      .enum(["match", "changed"])
+      .default("match")
+      .describe("Wait for a match or any window change that also matches filters."),
+    timeout_ms: z
+      .number()
+      .int()
+      .min(50)
+      .max(120_000)
+      .default(3000)
+      .describe("Maximum wait (default 3000 ms)."),
+  });
+  registerJsonTool(
+    server,
+    "wait_for_slot",
+    {
+      title: "Wait for a window slot or menu predicate",
+      description:
+        "Wait until specific window slot content matches name/count/lore/PDC, a cursor item appears/disappears or matches, or menu title/id matches a predicate. Returns found/timedOut/cancelled, matchedSlot, waitedMs, the final live window, and the last authoritative snapshot/stateId.",
+      inputSchema: slotWaitSchema,
+      annotations: READ_ONLY_ANNOTATIONS,
+    },
+    async (args) => {
+      try {
+        return await backend.getActiveSessionService().waitForSlot({
+          ...(args.window_id !== undefined ? { windowId: args.window_id } : {}),
+          ...(args.type !== undefined ? { type: args.type } : {}),
+          ...(args.title !== undefined ? { title: args.title } : {}),
+          ...(args.slot !== undefined ? { slot: args.slot } : {}),
+          ...(args.empty !== undefined ? { empty: args.empty } : {}),
+          ...(args.name !== undefined ? { name: args.name } : {}),
+          ...(args.count !== undefined ? { count: args.count } : {}),
+          ...(args.min_count !== undefined ? { minCount: args.min_count } : {}),
+          ...(args.max_count !== undefined ? { maxCount: args.max_count } : {}),
+          ...(args.lore !== undefined ? { lore: args.lore } : {}),
+          ...(args.pdc_key !== undefined ? { pdcKey: args.pdc_key } : {}),
+          ...(args.pdc_value !== undefined ? { pdcValue: args.pdc_value } : {}),
+          ...(args.cursor_present !== undefined ? { cursorPresent: args.cursor_present } : {}),
+          ...(args.cursor_name !== undefined ? { cursorName: args.cursor_name } : {}),
+          expect: args.expect,
           timeoutMs: args.timeout_ms,
         });
       } catch (error) {

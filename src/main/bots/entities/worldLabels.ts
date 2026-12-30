@@ -1,6 +1,6 @@
+import { defaultTextStyle, hexToRgba, parseLegacyRuns } from "@shared/minecraft";
 import type { Vec3 } from "vec3";
 import type { HudPainter } from "../hud/HudPainter";
-import { hexToRgba } from "../hud/motd";
 import { positionOf, type RenderContext } from "./context";
 import { displayYaw } from "./displayEntities";
 import { clamp, type ProjectedPoint, projectPoint, transformDisplayPoint } from "./geometry";
@@ -55,10 +55,10 @@ export function drawTextDisplays(ctx: RenderContext, painter: HudPainter): void 
       (0.025 * scaleY * ctx.frame.height) / (2 * tanHalfFov * Math.max(0.5, distance));
     const fontScale = clamp(Math.round(fontPixels), 1, 8);
     const lineHeight = 9 * fontScale;
-    const metrics = painter.layoutText(data.motd || data.text, {
+    const runs = parseLegacyRuns(data.motd || data.text, defaultTextStyle({ color: "#FFFFFF" }));
+    const metrics = painter.layoutStyled(runs, {
       fontScale,
       maxWidth: Math.max(24, data.lineWidth * fontScale),
-      color: "#FFFFFF",
     });
     if (metrics.lines.length === 0) continue;
     const maxLines = 16;
@@ -83,7 +83,7 @@ export function drawTextDisplays(ctx: RenderContext, painter: HudPainter): void 
         background,
       );
     }
-    painter.drawTextBlock(metrics, anchorX, top, {
+    painter.drawStyledLines(metrics.lines.slice(0, maxLines), anchorX, top, {
       fontScale,
       align: data.alignment,
       shadow: data.shadow,
@@ -156,10 +156,10 @@ export function drawNametags(ctx: RenderContext, painter: HudPainter): void {
       continue;
     }
     if (isOccluded(ctx, projected)) continue;
-    const metrics = painter.layoutText(candidate.motd, {
+    const runs = parseLegacyRuns(candidate.motd, defaultTextStyle({ color: "#FFFFFF" }));
+    const metrics = painter.layoutStyled(runs, {
       fontScale,
       maxWidth: Math.max(120, Math.round(ctx.frame.width * 0.42)),
-      color: "#FFFFFF",
     });
     if (metrics.lines.length === 0) continue;
     const maxLines = 3;
@@ -176,7 +176,7 @@ export function drawNametags(ctx: RenderContext, painter: HudPainter): void {
       textHeight + pad * 2,
       hexToRgba("#000000", 132),
     );
-    painter.drawTextBlock(metrics, projected.x, top + pad, {
+    painter.drawStyledLines(metrics.lines.slice(0, maxLines), projected.x, top + pad, {
       fontScale,
       align: "center",
       shadow: true,

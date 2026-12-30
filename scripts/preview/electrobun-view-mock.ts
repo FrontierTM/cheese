@@ -165,7 +165,67 @@ function hexPreview(bytes: readonly number[], count: number): string {
     .join("")}`;
 }
 
-const SHOWCASE_PAYLOADS: Record<"map_chunk" | "player_chat" | "chat_message", ShowcasePayload> = {
+function nbtTextComponent(text: string, color: string) {
+  return {
+    type: "compound",
+    value: {
+      text: { type: "string", value: text },
+      color: { type: "string", value: color },
+    },
+  };
+}
+
+function nbtGradientText(text: string, from: string, to: string) {
+  const chars = [...text];
+  return chars.map((char, index) => {
+    const progress = chars.length <= 1 ? 0 : index / (chars.length - 1);
+    const channels = [1, 3, 5]
+      .map((offset) => {
+        const start = Number.parseInt(from.slice(offset, offset + 2), 16);
+        const end = Number.parseInt(to.slice(offset, offset + 2), 16);
+        return Math.round(start + (end - start) * progress)
+          .toString(16)
+          .padStart(2, "0");
+      })
+      .join("")
+      .toUpperCase();
+    return nbtTextComponent(char, `#${channels}`);
+  });
+}
+
+function simpleShowcase(json: unknown): ShowcasePayload {
+  const raw = Uint8Array.from(encodeMcString("cheese-preview"));
+  return {
+    raw,
+    json,
+    spans: [{ path: [], start: 0, end: raw.length }],
+  };
+}
+
+const EMPTY_PREVIEW_SLOT = { itemCount: 0, components: [], removeComponents: [] };
+
+function previewSlot(itemId: number, itemCount: number, customName?: string) {
+  return {
+    present: true,
+    itemId,
+    itemCount,
+    components: customName
+      ? [{ type: "custom_name", data: { text: customName, color: "gold" } }]
+      : [],
+    removeComponents: [],
+  };
+}
+
+const SHOWCASE_PAYLOADS: Record<
+  | "map_chunk"
+  | "player_chat"
+  | "chat_message"
+  | "window_items"
+  | "player_info"
+  | "boss_bar"
+  | "playerlist_header",
+  ShowcasePayload
+> = {
   map_chunk: (() => {
     const bytes: number[] = [];
     const spans: FieldSpan[] = [];
@@ -250,7 +310,7 @@ const SHOWCASE_PAYLOADS: Record<"map_chunk" | "player_chat" | "chat_message", Sh
     push(0x01, ...PLAYER_CHAT_SIGNATURE); // 256-byte signature present
     span(["signature"]);
     push(...encodeMcString(PLAYER_CHAT_MESSAGE));
-    span(["signedChatContent", "text"]);
+    span(["plainMessage"]);
     push(...encodeLongBE(1870834528891n));
     span(["timestamp"]);
     push(...encodeLongBE(3918800291144n));
@@ -259,8 +319,8 @@ const SHOWCASE_PAYLOADS: Record<"map_chunk" | "player_chat" | "chat_message", Sh
     push(0x00); // unsigned content absent
     push(0x00); // filter type: pass through
     push(0x00); // chat type: chat
-    push(...encodeNbtString('{"text":"Alex"}'));
-    span(["senderName"]);
+    push(...encodeNbtString('{"text":"Alex","color":"aqua"}'));
+    span(["networkName"]);
     push(0x00); // network target name absent
 
     return {
@@ -270,16 +330,38 @@ const SHOWCASE_PAYLOADS: Record<"map_chunk" | "player_chat" | "chat_message", Sh
         ...spans.sort((a, b) => a.start - b.start),
       ],
       json: {
-        signedChatContent: { text: PLAYER_CHAT_MESSAGE, type: "text" },
-        unsignedChatContent: null,
-        type: 0,
         senderUuid: "069a79f4-44e9-4726-a5be-fca90e38aaf5",
-        senderName: "Alex",
-        senderTeamName: null,
+        index: 0,
+        signature: hexPreview(PLAYER_CHAT_SIGNATURE, 32),
+        plainMessage: PLAYER_CHAT_MESSAGE,
         timestamp: "1870834528891",
         salt: "3918800291144",
-        signature: hexPreview(PLAYER_CHAT_SIGNATURE, 32),
-        messageCount: 0,
+        previousMessages: [],
+        unsignedChatContent: {
+          type: "compound",
+          value: {
+            text: { type: "string", value: "chunk borders " },
+            color: { type: "string", value: "#55FFFF" },
+            // Per-character hex components, matching how modern servers resolve gradients.
+            extra: {
+              type: "list",
+              value: {
+                type: "compound",
+                value: nbtGradientText("fixed after relog", "FFAA00", "55FF55"),
+              },
+            },
+          },
+        },
+        filterType: 0,
+        type: 0,
+        networkName: {
+          type: "compound",
+          value: {
+            text: { type: "string", value: "Alex" },
+            color: { type: "string", value: "aqua" },
+          },
+        },
+        networkTargetName: null,
       },
     };
   })(),
@@ -318,12 +400,83 @@ const SHOWCASE_PAYLOADS: Record<"map_chunk" | "player_chat" | "chat_message", Sh
       },
     };
   })(),
+  window_items: simpleShowcase({
+    windowId: 4,
+    stateId: 12,
+    items: Array.from({ length: 63 }, (_, index) => {
+      if (index === 0) return previewSlot(836, 5, "Diamonds");
+      if (index === 10) return previewSlot(444, 1, "Lucky Pick");
+      if (index === 19) return previewSlot(264, 12, "Golden Apples");
+      if (index === 27) return previewSlot(15, 64, "Iron Ore");
+      if (index === 54) return previewSlot(368, 16, "Ender Pearls");
+      return EMPTY_PREVIEW_SLOT;
+    }),
+    carriedItem: previewSlot(3, 32, "Dirt"),
+  }),
+  player_info: simpleShowcase({
+    action: { _value: 13, add_player: true, update_game_mode: true, update_listed: true },
+    data: [
+      {
+        uuid: "11111111-1111-1111-1111-111111111111",
+        player: { name: "SteveBuilds", properties: [] },
+        gamemode: 1,
+        listed: 1,
+        latency: 24,
+        displayName: { text: "SteveBuilds", color: "aqua" },
+      },
+      {
+        uuid: "22222222-2222-2222-2222-222222222222",
+        player: { name: "Alex", properties: [] },
+        gamemode: 0,
+        listed: 1,
+        latency: 31,
+        displayName: { text: "Alex", color: "gold" },
+      },
+      {
+        uuid: "33333333-3333-3333-3333-333333333333",
+        player: { name: "CheeseMcpBot", properties: [] },
+        gamemode: 0,
+        listed: 1,
+        latency: 38,
+        displayName: {
+          text: "",
+          extra: [
+            { text: "Cheese", color: "#FFAA00", bold: true },
+            { text: "McpBot", color: "#55FFFF" },
+          ],
+        },
+      },
+    ],
+  }),
+  boss_bar: simpleShowcase({
+    entityUUID: "11111111-2222-4333-8444-555555555555",
+    action: 0,
+    title: { text: "Ender Dragon", color: "light_purple", bold: true },
+    health: 0.75,
+    color: 0,
+    dividers: 2,
+    flags: 0,
+  }),
+  playerlist_header: simpleShowcase({
+    header: {
+      text: "",
+      extra: [
+        { text: "CHEESE ", color: "#FFAA00", bold: true },
+        { text: "SMP", color: "#55FFFF", bold: true },
+      ],
+    },
+    footer: { text: "play.cheese.gg", color: "gray" },
+  }),
 };
 
 function showcasePayloadFor(packet: PacketSummary): ShowcasePayload | null {
   if (packet.name === "map_chunk") return SHOWCASE_PAYLOADS.map_chunk;
   if (packet.name === "player_chat") return SHOWCASE_PAYLOADS.player_chat;
   if (packet.name === "chat_message") return SHOWCASE_PAYLOADS.chat_message;
+  if (packet.name === "window_items") return SHOWCASE_PAYLOADS.window_items;
+  if (packet.name === "player_info") return SHOWCASE_PAYLOADS.player_info;
+  if (packet.name === "boss_bar") return SHOWCASE_PAYLOADS.boss_bar;
+  if (packet.name === "playerlist_header") return SHOWCASE_PAYLOADS.playerlist_header;
   return null;
 }
 
@@ -408,6 +561,10 @@ const PACKET_SEEDS: Array<{
     provenance: GENERATED,
   },
   { name: "game_profile", packetId: 0x02, direction: "incoming", state: "login", length: 128 },
+  { name: "boss_bar", packetId: 0x0a, direction: "incoming", length: 128 },
+  { name: "playerlist_header", packetId: 0x53, direction: "incoming", length: 92 },
+  { name: "player_info", packetId: 0x3e, direction: "incoming", length: 240 },
+  { name: "window_items", packetId: 0x13, direction: "incoming", length: 420 },
 ];
 
 function seedPackets(variant: string): PacketSummary[] {
@@ -1182,6 +1339,14 @@ function dataPreviewFor(packet: PacketSummary): string {
     return `{"channel":"${packet.channel ?? "minecraft:brand"}","data":"0x0a4d4f4453"}`;
   }
   if (packet.name.includes("keep_alive")) return '{"keepAliveId":1870834521044}';
+  if (packet.name === "window_items")
+    return '{"windowId":4,"stateId":12,"items":[{"itemId":836,"itemCount":5}]}';
+  if (packet.name === "player_info")
+    return '{"action":{"_value":13,"add_player":true},"data":[{"uuid":"1111..."}]}';
+  if (packet.name === "boss_bar")
+    return '{"action":0,"title":{"text":"Ender Dragon"},"health":0.75}';
+  if (packet.name === "playerlist_header")
+    return '{"header":{"text":"CHEESE SMP"},"footer":{"text":"play.cheese.gg"}}';
   if (packet.name.includes("position")) {
     return '{"x":128.42,"y":72.0,"z":-64.18,"yaw":-135.0,"pitch":12.5}';
   }

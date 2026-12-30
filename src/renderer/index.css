@@ -199,6 +199,128 @@
   background: #0b0f14;
 }
 
+/* Packet detail Render tab: Minecraft-styled preview stage */
+.packet-render-stage {
+  container-type: inline-size;
+  position: relative;
+  overflow: hidden;
+  isolation: isolate;
+  aspect-ratio: 16 / 9;
+  background: linear-gradient(
+    180deg,
+    #5d8feb 0%,
+    #84b2ff 36%,
+    #b9d9ff 56%,
+    #6b9a43 56.5%,
+    #3f672c 100%
+  );
+}
+
+.packet-render-world {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background-image:
+    linear-gradient(90deg, rgb(255 255 255 / 0.09) 1px, transparent 1px),
+    linear-gradient(0deg, rgb(0 0 0 / 0.08) 1px, transparent 1px),
+    linear-gradient(
+      180deg,
+      transparent 0 56%,
+      rgb(255 255 255 / 0.16) 56% 57%,
+      transparent 57% 100%
+    );
+  background-size:
+    32px 32px,
+    32px 32px,
+    100% 100%;
+}
+
+.mc-preview-text {
+  font-family: var(--font-minecraft), monospace;
+  line-height: 1.35;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.mc-preview-chat {
+  font-size: clamp(9px, 2.15cqw, 16px);
+}
+
+.mc-preview-actionbar {
+  font-size: clamp(10px, 2.35cqw, 17px);
+}
+
+.mc-preview-title {
+  font-size: clamp(16px, 4.6cqw, 36px);
+  line-height: 1.15;
+}
+
+.mc-preview-subtitle {
+  font-size: clamp(10px, 2.5cqw, 20px);
+}
+
+.mc-preview-boss-title {
+  font-size: clamp(9px, 2.15cqw, 16px);
+}
+
+.mc-preview-scoreboard {
+  font-size: clamp(8px, 1.8cqw, 13px);
+}
+
+.mc-preview-tab {
+  font-size: clamp(8px, 1.85cqw, 14px);
+}
+
+.mc-preview-menu-title {
+  font-size: clamp(9px, 2cqw, 15px);
+}
+
+.mc-preview-dialog {
+  font-size: clamp(8px, 1.9cqw, 14px);
+}
+
+.mc-preview-team {
+  font-size: clamp(11px, 2.6cqw, 20px);
+}
+
+.mc-preview-disconnect {
+  font-size: clamp(11px, 2.7cqw, 21px);
+}
+
+.mc-preview-server-motd {
+  font-size: clamp(9px, 2.1cqw, 16px);
+}
+
+.mc-preview-slot {
+  background: #8b8b8b;
+  box-shadow:
+    inset 2px 2px 0 #373737,
+    inset -2px -2px 0 #ffffff;
+}
+
+.mc-preview-slot-dark {
+  background: #222222;
+  box-shadow:
+    inset 2px 2px 0 #080808,
+    inset -2px -2px 0 rgb(255 255 255 / 0.16);
+}
+
+.mc-preview-button {
+  border: 1px solid #000000;
+  background: #6e6e6e;
+  box-shadow:
+    inset 2px 2px 0 rgb(255 255 255 / 0.38),
+    inset -2px -2px 0 rgb(0 0 0 / 0.55);
+}
+
+.mc-preview-input {
+  border: 1px solid #000000;
+  background: #0c0c0c;
+  box-shadow:
+    inset 1px 1px 0 rgb(0 0 0 / 0.9),
+    inset -1px -1px 0 rgb(255 255 255 / 0.14);
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

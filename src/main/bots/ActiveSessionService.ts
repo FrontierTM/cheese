@@ -6,6 +6,25 @@ import type { BotService } from "./BotService";
 import { blockFingerprint } from "./blocks";
 import { matchesTextQuery } from "./botState";
 import { BotError } from "./errors";
+import { ActionSnapshotStore, diffActionSnapshots } from "./gui/ActionSnapshots";
+import type { DialogActionRecord, DialogRecord } from "./gui/dialogState";
+import { buildDialogClickPacket } from "./gui/dialogSubmit";
+import { type FormattedWindowHistoryEntry, GuiDebugService } from "./gui/GuiDebugService";
+import type { CaptureFilterInput, CaptureListOptions } from "./gui/PacketCaptures";
+import { summarizePacket } from "./gui/packetSummary";
+import {
+  describeItemSemantics,
+  diffWindowSnapshots,
+  itemMatchesLore,
+  itemMatchesPdcKey,
+  itemMatchesText,
+  listWindowItems,
+  type WindowSnapshotDiff,
+  windowFingerprint,
+  windowSlotForInventoryIndex,
+  withItemIndices,
+} from "./gui/snapshotOps";
+import { flattenSearchText } from "./itemSemantics";
 import type { RenderService } from "./RenderService";
 import type {
   SessionPacketEvent,
@@ -16,9 +35,11 @@ import type { SessionRenderService, SessionRenderSnapshot } from "./SessionRende
 import {
   buildChatPredicate,
   buildPacketPredicate,
+  compileRegex,
   filterChatMessages,
   filterInventorySnapshot,
   filterWindowSnapshot,
+  matchesOptionalText,
   matchingScoreboards,
   type PacketQuery,
   type ScoreboardPosition,
@@ -69,6 +90,7 @@ import type {
   ScreenshotResult,
   WindowQuery,
 } from "./types";
+import type { ClickSlotOverrides } from "./windowClick";
 
 export interface BotSessionState extends BotSnapshot {
   source: "bot";
@@ -99,7 +121,7 @@ export type LiveFrameRenderOutcome =
   | { status: "unavailable"; live: LiveViewStatus }
   | { status: "error"; live: LiveViewStatus; message: string };
 
-export type WindowInspectionInput = WindowQuery;
+export type WindowInspectionInput = WindowInspectionOptions;
 export type InventoryInspectionInput = InventoryQuery;
 export type ChatInspectionInput = ChatQuery;
 export type EntityInspectionInput = EntityQuery;
@@ -142,6 +164,7 @@ export interface ChatWaitInput {
   count: number;
   includeExisting: boolean;
   afterId?: number;
+  negative?: boolean;
 }
 
 export interface WindowWaitInput {
@@ -205,6 +228,144 @@ export interface BreakBlockInput {
 
 export interface RespawnInput {
   force: boolean;
+}
+
+export interface WindowInspectionOptions extends WindowQuery {
+  authoritative?: boolean;
+}
+
+export interface ClickSlotAndWaitInput {
+  slot: number;
+  mouseButton: number;
+  mode: number;
+  overrides?: ClickSlotOverrides;
+  timeoutMs: number;
+  settleMs: number;
+}
+
+export interface WindowSettleInput {
+  quietMs: number;
+  timeoutMs: number;
+  windowId?: number;
+  type?: string;
+  title?: string;
+  slot?: number;
+  slotEmpty?: boolean;
+  item?: string;
+}
+
+export interface WindowHistoryInput {
+  windowId?: number;
+  limit: number;
+  order: "oldest" | "newest";
+  sinceMs?: number;
+  includeItems: boolean;
+}
+
+export interface WindowDiffInput {
+  fromSnapshotId?: number;
+  toSnapshotId?: number;
+  fromSequence?: number;
+  toSequence?: number;
+  windowId?: number;
+}
+
+export interface SlotWaitInput {
+  windowId?: number;
+  type?: string;
+  title?: string;
+  slot?: number;
+  empty?: boolean;
+  name?: string;
+  count?: number;
+  minCount?: number;
+  maxCount?: number;
+  lore?: string;
+  pdcKey?: string;
+  pdcValue?: string;
+  cursorPresent?: boolean;
+  cursorName?: string;
+  expect: "match" | "changed";
+  timeoutMs: number;
+}
+
+export interface FindInWindowInput {
+  query?: string;
+  name?: string;
+  lore?: string;
+  pdcKey?: string;
+  pdcValue?: string;
+  region: "all" | "container" | "player";
+  limit: number;
+}
+
+export interface SnapshotWindowInput {
+  label?: string;
+}
+
+export interface DiffSnapshotInput {
+  fromId?: number;
+  toId?: number;
+}
+
+export interface SendPacketWaitInput {
+  name: string;
+  data: Record<string, unknown>;
+  timeoutMs: number;
+  settleMs: number;
+  expect: Array<"any" | "window" | "slot" | "dialog" | "chat" | "scoreboard" | "packet">;
+  waitNames?: string[];
+  waitContains?: string;
+  waitRegex?: string;
+  waitDirection?: "incoming" | "outgoing";
+  includeData: boolean;
+  includeRawHex: boolean;
+}
+
+export interface DialogSubmitInput {
+  buttonIndex?: number;
+  label?: string;
+  actionId?: string;
+  inputs?: Record<string, unknown>;
+  payload?: unknown;
+  timeoutMs: number;
+  settleMs: number;
+}
+
+export interface ChatRegexWaitInput {
+  pattern: string;
+  negative: boolean;
+  channel?: BotChatMessage["channel"];
+  sender?: string;
+  caseSensitive: boolean;
+  timeoutMs: number;
+  count: number;
+  includeExisting: boolean;
+  afterId?: number;
+}
+
+export interface CollectChatInput {
+  channel?: BotChatMessage["channel"];
+  sender?: string;
+  contains?: string;
+  regex?: string;
+  caseSensitive: boolean;
+  timeoutMs: number;
+  includeExisting: boolean;
+  afterId?: number;
+  untilContains?: string;
+  untilRegex?: string;
+  maxCount?: number;
+}
+
+export interface WindowEventsInput {
+  sinceSequence?: number;
+  sinceMs?: number;
+  windowId?: number;
+  names?: string[];
+  categories?: string[];
+  limit: number;
+  order: "oldest" | "newest";
 }
 
 type LiveStateRead<T> = { status: "ready"; value: T } | { status: "pending" } | { status: "ended" };
@@ -308,12 +469,22 @@ function describeSequenceError(error: unknown): {
  * HUD, inspection, action, waiting, and rendering operations exposed by MCP.
  */
 export class ActiveSessionService {
+  private readonly gui: GuiDebugService;
+  private readonly actionSnapshots = new ActionSnapshotStore();
+
   constructor(
     private readonly bots: BotService,
     private readonly sessions: SessionRenderService,
     private readonly renderer: RenderService,
     private readonly packetMonitor: SessionPacketMonitor,
-  ) {}
+    gui?: GuiDebugService,
+  ) {
+    this.gui = gui ?? new GuiDebugService(packetMonitor);
+  }
+
+  getGuiDebugService(): GuiDebugService {
+    return this.gui;
+  }
 
   private resolveTarget(): "bot" | "session" | null {
     if (this.bots.hasActiveBot()) return "bot";
@@ -381,6 +552,16 @@ export class ActiveSessionService {
     open: boolean;
     window: BotWindowSnapshot | null;
     matches?: BotItemStack[];
+    authoritative?: boolean;
+    authoritativeAvailable?: boolean;
+    stateId?: number | null;
+    snapshotId?: number | null;
+    timestamp?: number | null;
+    sequence?: number | null;
+    liveWindow?: BotWindowSnapshot | null;
+    pendingOptimistic?: boolean;
+    optimisticChanges?: WindowSnapshotDiff;
+    warning?: string;
   }> {
     const target = this.resolveTarget();
     const username = target ? this.targetUsername(target) : "";
@@ -391,6 +572,47 @@ export class ActiveSessionService {
       window = await this.sessions.getWindow();
     } else {
       throw noActiveSessionError();
+    }
+    window = this.attachWindowMetadata(window, target);
+    if (input.authoritative) {
+      const entry =
+        this.gui.authoritativeWindow(target) ?? this.gui.latestWindow(target, window?.id);
+      const serverWindow = entry?.open ? entry.window : null;
+      const diff = diffWindowSnapshots(
+        serverWindow,
+        window,
+        serverWindow !== null,
+        window !== null,
+      );
+      const pendingOptimistic =
+        diff.slots.length > 0 ||
+        diff.cursor.changed ||
+        diff.open.changed ||
+        diff.title.changed ||
+        diff.stateId.changed;
+      const filtered = filterWindowSnapshot(serverWindow, input);
+      return {
+        source: target,
+        username,
+        open: serverWindow !== null,
+        window: filtered.window,
+        ...(filtered.matches !== null ? { matches: filtered.matches } : {}),
+        authoritative: true,
+        authoritativeAvailable: entry !== null && serverWindow !== null,
+        stateId: serverWindow?.stateId ?? null,
+        snapshotId: entry?.open ? entry.snapshotId : null,
+        timestamp: entry?.open ? entry.timestamp : null,
+        sequence: entry?.open ? entry.sequence : null,
+        liveWindow: window,
+        pendingOptimistic,
+        optimisticChanges: diff,
+        ...(entry === null
+          ? {
+              warning:
+                "No server-authoritative window packet has been observed yet; the live window is shown separately.",
+            }
+          : {}),
+      };
     }
     const filtered = filterWindowSnapshot(window, input);
     return {
@@ -407,6 +629,20 @@ export class ActiveSessionService {
       source: "bot" | "session";
       username: string;
       matches?: BotItemStack[];
+      openWindowId?: number | null;
+      windowOpen?: boolean;
+      mergedFromWindow?: boolean;
+      stateId?: number | null;
+      playerSlots?: Array<{
+        inventorySlot: number;
+        windowSlot: number | null;
+        item: BotItemStack | null;
+      }>;
+      windowPlayerSlots?: Array<{
+        windowSlot: number;
+        inventorySlot: number;
+        item: BotItemStack;
+      }>;
     }
   > {
     const target = this.resolveTarget();
@@ -418,13 +654,40 @@ export class ActiveSessionService {
     } else {
       throw noActiveSessionError();
     }
-    const filtered = filterInventorySnapshot(inventory, input);
+    let liveOpen: BotWindowSnapshot | null = null;
+    try {
+      liveOpen = await this.liveWindowFor(target);
+    } catch {
+      liveOpen = null;
+    }
+    const authoritativeOpen = this.gui.authoritativeWindow(target);
+    let openWindow =
+      authoritativeOpen?.open && authoritativeOpen.window.id !== 0
+        ? authoritativeOpen.window
+        : this.attachWindowMetadata(liveOpen, target);
+    if (openWindow && openWindow.id === 0) openWindow = null;
+    const merged = this.mergeInventoryWithWindow(inventory, openWindow);
+    const filtered = filterInventorySnapshot(merged.inventory, input);
+    const playerSlots = input.includeEmpty
+      ? merged.playerSlots
+      : (merged.playerSlots.filter((entry) => entry.item !== null) as typeof merged.playerSlots);
     return {
       source: target,
       username: this.targetUsername(target),
       ...filtered.inventory,
       ...(filtered.matches !== null ? { matches: filtered.matches } : {}),
+      ...merged.metadata,
+      playerSlots,
+      ...(merged.windowPlayerSlots.length > 0
+        ? { windowPlayerSlots: merged.windowPlayerSlots }
+        : {}),
     };
+  }
+
+  async getPlayerInventory(
+    input: InventoryInspectionInput,
+  ): Promise<Awaited<ReturnType<ActiveSessionService["getInventory"]>>> {
+    return this.getInventory(input);
   }
 
   async getScoreboard(): Promise<{
@@ -801,17 +1064,59 @@ export class ActiveSessionService {
     slot: number,
     mouseButton: number,
     mode: number,
+    overrides?: ClickSlotOverrides,
   ): Promise<{
     clicked: true;
     slot: number;
     mouseButton: number;
     mode: number;
     menu: BotWindowSnapshot | null;
+    packet?: { name: string; params: Record<string, unknown> };
+    click?: Record<string, unknown>;
   }> {
     const target = this.resolveTarget();
-    if (target === "bot") return this.bots.clickSlot(slot, mouseButton, mode);
-    if (target === "session") return this.sessions.clickSlot(slot, mouseButton, mode);
-    throw noActiveSessionError();
+    if (target !== "bot" && target !== "session") throw noActiveSessionError();
+    const live = await this.liveWindowFor(target).catch(() => null);
+    const entry = this.gui.authoritativeWindow(target) ?? this.gui.latestWindow(target, live?.id);
+    const baseline = this.packetMonitor.latestSequence;
+    const result =
+      target === "bot"
+        ? await this.bots.clickSlot(slot, mouseButton, mode, overrides)
+        : await this.sessions.clickSlot(slot, mouseButton, mode, overrides);
+    const outgoing = this.packetMonitor
+      .snapshot(target)
+      .filter(
+        (event) =>
+          event.sequence > baseline &&
+          event.direction === "outgoing" &&
+          event.name === "window_click",
+      )
+      .at(-1);
+    const packet = result.packet
+      ? {
+          name: result.packet.name,
+          params: toJsonSafe(result.packet.params) as Record<string, unknown>,
+        }
+      : outgoing
+        ? {
+            name: outgoing.name,
+            params: toJsonSafe(outgoing.data) as Record<string, unknown>,
+          }
+        : undefined;
+    const click = this.formatClickInfo(packet?.params ?? null, {
+      windowId: live?.id ?? entry?.windowId ?? 0,
+      stateId: entry?.stateId ?? live?.stateId ?? 0,
+      slot,
+      mouseButton,
+      mode,
+      ...(overrides !== undefined ? { overrides } : {}),
+      cursorItem: live?.cursorItem ?? null,
+    });
+    return {
+      ...result,
+      ...(packet ? { packet } : {}),
+      click,
+    };
   }
 
   async closeWindow(): Promise<{ closed: boolean }> {
@@ -1407,6 +1712,8 @@ export class ActiveSessionService {
     cancelled: boolean;
     waitedMs: number;
     alreadyMatched: boolean;
+    negative: boolean;
+    quiet?: boolean;
     count: number;
     messages: BotChatMessage[];
     latestId: number;
@@ -1431,6 +1738,37 @@ export class ActiveSessionService {
     const alreadyMatched = initialLive.status === "ready" && initialMatches.length >= input.count;
     let latestId = latestChatId(initial.messages);
     let latestMatches = initialMatches;
+    if (input.negative === true) {
+      const outcome = await waitForCondition<BotChatMessage[]>({
+        timeoutMs: input.timeoutMs,
+        read: async () => {
+          const live = await this.readLiveState(source, () => this.chatStateFor(source));
+          if (live.status === "ended") {
+            return { done: false, cancelled: true, value: latestMatches };
+          }
+          if (live.status === "pending") {
+            return { done: false, value: latestMatches };
+          }
+          latestId = latestChatId(live.value.messages);
+          latestMatches = live.value.messages.filter(predicate);
+          return { done: latestMatches.length >= input.count, value: latestMatches };
+        },
+      });
+      const quiet = outcome.timedOut && !outcome.cancelled;
+      return {
+        source,
+        found: quiet,
+        timedOut: false,
+        cancelled: outcome.cancelled,
+        waitedMs: outcome.waitedMs,
+        alreadyMatched: false,
+        negative: true,
+        quiet,
+        count: latestMatches.length,
+        messages: latestMatches,
+        latestId,
+      };
+    }
     const outcome = await waitForCondition<BotChatMessage[]>({
       timeoutMs: input.timeoutMs,
       read: async () => {
@@ -1454,6 +1792,7 @@ export class ActiveSessionService {
       cancelled: outcome.cancelled,
       waitedMs: outcome.waitedMs,
       alreadyMatched,
+      negative: false,
       count: messages.length,
       messages,
       latestId,
@@ -1769,6 +2108,1468 @@ export class ActiveSessionService {
       position,
       loaded: outcome.value.loaded,
       block: outcome.value.block,
+    };
+  }
+
+  async clickSlotAndWait(input: ClickSlotAndWaitInput): Promise<Record<string, unknown>> {
+    const source = this.requirePacketSource();
+    const beforeLiveRaw = await this.windowFor(source).catch(() => null);
+    const beforeLive = this.attachWindowMetadata(beforeLiveRaw, source);
+    const beforeEntry =
+      this.gui.authoritativeWindow(source) ?? this.gui.latestWindow(source, beforeLive?.id);
+    const beforeWindow = beforeEntry?.open ? beforeEntry.window : null;
+    const targetWindowId = beforeWindow?.id ?? beforeLive?.id ?? null;
+    const baselineSequence = this.packetMonitor.latestSequence;
+    const startedAt = Date.now();
+    const outcomeNames = new Set([
+      "open_window",
+      "open_horse_window",
+      "window_items",
+      "set_slot",
+      "set_cursor_item",
+      "close_window",
+      "show_dialog",
+      "clear_dialog",
+      "system_chat",
+      "chat",
+      "player_chat",
+      "profileless_chat",
+      "chat_message",
+      "action_bar",
+    ]);
+    const predicate = (event: SessionPacketEvent): boolean => {
+      if (event.source !== source || event.direction !== "incoming") return false;
+      if (event.state !== "play" && event.name !== "show_dialog" && event.name !== "clear_dialog") {
+        return false;
+      }
+      if (!outcomeNames.has(event.name)) return false;
+      if (targetWindowId !== null && (event.name === "window_items" || event.name === "set_slot")) {
+        const data = event.data as Record<string, unknown> | undefined;
+        const eventWindowId = typeof data?.windowId === "number" ? Math.trunc(data.windowId) : null;
+        if (eventWindowId !== null && eventWindowId !== targetWindowId && eventWindowId !== 0) {
+          return false;
+        }
+      }
+      return true;
+    };
+    const waitPromise = this.packetMonitor.waitForMatch(source, predicate, {
+      count: 1,
+      timeoutMs: input.timeoutMs,
+      lookbackMs: 0,
+      sinceSequence: baselineSequence,
+    });
+    const clickResult = await this.clickSlot(
+      input.slot,
+      input.mouseButton,
+      input.mode,
+      input.overrides,
+    );
+    const first = await waitPromise;
+    const packets: SessionPacketEvent[] = [...first.packets];
+    let lastSequence = packets.at(-1)?.sequence ?? baselineSequence;
+    if (!first.timedOut && !first.cancelled && input.settleMs > 0) {
+      const started = Date.now();
+      for (;;) {
+        const remaining = input.timeoutMs - (Date.now() - started);
+        if (remaining <= 0) break;
+        const next = await this.packetMonitor.waitForMatch(source, predicate, {
+          count: 1,
+          timeoutMs: Math.min(input.settleMs, remaining),
+          lookbackMs: 0,
+          sinceSequence: lastSequence,
+        });
+        if (next.cancelled || next.packets.length === 0) break;
+        packets.push(...next.packets);
+        lastSequence = next.packets.at(-1)?.sequence ?? lastSequence;
+      }
+    }
+    const outgoingClick = this.packetMonitor
+      .snapshot(source)
+      .filter(
+        (event) =>
+          event.sequence > baselineSequence &&
+          event.direction === "outgoing" &&
+          event.name === "window_click",
+      )
+      .at(-1);
+    const clickPacket =
+      clickResult.packet ??
+      (outgoingClick
+        ? { name: outgoingClick.name, params: outgoingClick.data as Record<string, unknown> }
+        : null);
+    const click = this.formatClickInfo(
+      clickPacket ? (toJsonSafe(clickPacket.params) as Record<string, unknown>) : null,
+      {
+        windowId: beforeLive?.id ?? beforeWindow?.id ?? 0,
+        stateId: beforeWindow?.stateId ?? beforeEntry?.stateId ?? 0,
+        slot: input.slot,
+        mouseButton: input.mouseButton,
+        mode: input.mode,
+        overrides: input.overrides,
+        cursorItem: beforeLive?.cursorItem ?? null,
+      },
+    );
+    const afterLiveRaw = await this.windowFor(source).catch(() => null);
+    const afterLive = this.attachWindowMetadata(afterLiveRaw, source);
+    const afterEntry =
+      this.gui.authoritativeWindow(source) ?? this.gui.latestWindow(source, afterLive?.id);
+    const afterWindow = afterEntry?.open ? afterEntry.window : null;
+    const beforeSnapshot = this.buildSnapshotView(beforeEntry, beforeWindow ?? beforeLive);
+    const afterSnapshot = this.buildSnapshotView(afterEntry, afterWindow ?? afterLive);
+    const diff = diffWindowSnapshots(
+      beforeWindow ?? beforeLive,
+      afterWindow ?? afterLive,
+      beforeWindow !== null || beforeLive !== null,
+      afterEntry ? afterEntry.open : afterWindow !== null || afterLive !== null,
+    );
+    const packetNames = packets.map((event) => event.name);
+    const chatPackets = packets.filter((event) =>
+      [
+        "system_chat",
+        "chat",
+        "player_chat",
+        "profileless_chat",
+        "chat_message",
+        "action_bar",
+      ].includes(event.name),
+    );
+    const beforeStateId = beforeWindow?.stateId ?? beforeEntry?.stateId ?? click.stateId ?? null;
+    const afterStateId = afterWindow?.stateId ?? afterEntry?.stateId ?? null;
+    const stateIdAdvanced =
+      typeof beforeStateId === "number" &&
+      typeof afterStateId === "number" &&
+      afterStateId > beforeStateId;
+    const hasWindowOpen = packetNames.some(
+      (name) => name === "open_window" || name === "open_horse_window",
+    );
+    const hasClose = packetNames.includes("close_window");
+    const hasWindowItems = packetNames.includes("window_items");
+    const hasSlotUpdate = packetNames.some(
+      (name) => name === "set_slot" || name === "set_cursor_item",
+    );
+    const afterWindowId = afterEntry?.windowId ?? afterWindow?.id ?? afterLive?.id ?? null;
+    let outcome:
+      | "accepted"
+      | "rejected_resynced"
+      | "same_window_update"
+      | "window_changed"
+      | "window_closed"
+      | "chat_response"
+      | "timeout" = "timeout";
+    let accepted = false;
+    let rejected = false;
+    let resynced = false;
+    let sameWindowUpdate = false;
+    if (packets.length === 0) {
+      outcome = first.cancelled ? "timeout" : "timeout";
+    } else if (hasClose) {
+      outcome = "window_closed";
+      accepted = true;
+    } else if (
+      hasWindowOpen &&
+      afterWindowId !== null &&
+      targetWindowId !== null &&
+      afterWindowId !== targetWindowId
+    ) {
+      outcome = "window_changed";
+      accepted = true;
+    } else if (hasWindowItems) {
+      if (afterWindowId !== null && targetWindowId !== null && afterWindowId !== targetWindowId) {
+        outcome = "window_changed";
+        accepted = true;
+      } else if (
+        (stateIdAdvanced || diff.slots.length > 0 || diff.cursor.changed || diff.title.changed) &&
+        !(
+          typeof beforeStateId === "number" &&
+          typeof afterStateId === "number" &&
+          afterStateId <= beforeStateId &&
+          diff.slots.length === 0
+        )
+      ) {
+        outcome = "same_window_update";
+        accepted = true;
+        sameWindowUpdate = true;
+      } else {
+        outcome = "rejected_resynced";
+        rejected = true;
+        resynced = true;
+      }
+    } else if (hasSlotUpdate) {
+      outcome = "accepted";
+      accepted = true;
+    } else if (chatPackets.length > 0 && packets.every((event) => chatPackets.includes(event))) {
+      outcome = "chat_response";
+      rejected = true;
+    } else if (diff.changed) {
+      outcome = "same_window_update";
+      accepted = true;
+      sameWindowUpdate = true;
+    } else if (packets.length > 0) {
+      outcome = "accepted";
+      accepted = true;
+    }
+    return {
+      source,
+      timedOut: outcome === "timeout",
+      cancelled: first.cancelled,
+      waitedMs: Math.max(0, Date.now() - startedAt),
+      click,
+      outcome,
+      accepted,
+      rejected,
+      resynced,
+      sameWindowUpdate,
+      stateIdBefore: beforeStateId,
+      stateIdAfter: afterStateId,
+      stateIdAdvanced,
+      before: beforeSnapshot,
+      after: afterSnapshot,
+      changes: diff,
+      serverPackets: packets.map((event) => this.serializeWaitEvent(event, true, false)),
+      chat: chatPackets.map((event) => this.serializeWaitEvent(event, true, false)),
+      latestSequence: this.packetMonitor.latestSequence,
+    };
+  }
+
+  async waitForWindowSettle(input: WindowSettleInput): Promise<Record<string, unknown>> {
+    const source = this.requirePacketSource();
+    const startedAt = Date.now();
+    const filter: WindowFilter = {
+      ...(input.windowId !== undefined ? { windowId: input.windowId } : {}),
+      ...(input.type !== undefined ? { type: input.type } : {}),
+      ...(input.title !== undefined ? { title: input.title } : {}),
+      ...(input.slot !== undefined ? { slot: input.slot } : {}),
+      ...(input.slotEmpty !== undefined ? { slotEmpty: input.slotEmpty } : {}),
+      ...(input.item !== undefined ? { item: input.item } : {}),
+    };
+    const hasPredicate =
+      input.windowId !== undefined ||
+      input.type !== undefined ||
+      input.title !== undefined ||
+      input.slot !== undefined ||
+      input.slotEmpty !== undefined ||
+      input.item !== undefined;
+    const initialLive = await this.readLiveState(source, () => this.windowFor(source));
+    let lastLiveWindow: BotWindowSnapshot | null =
+      initialLive.status === "ready" ? this.attachWindowMetadata(initialLive.value, source) : null;
+    let lastWindow: BotWindowSnapshot | null =
+      this.gui.authoritativeWindow(source)?.window ?? lastLiveWindow;
+    let lastFingerprint = this.combinedWindowFingerprint(source, lastLiveWindow);
+    let lastChangeAt = startedAt;
+    let cancelled = false;
+    let matched = false;
+    let settled = false;
+    let timedOut = false;
+    for (;;) {
+      const live = await this.readLiveState(source, () => this.windowFor(source));
+      if (live.status === "ended") {
+        cancelled = true;
+        break;
+      }
+      if (live.status === "ready") {
+        lastLiveWindow = this.attachWindowMetadata(live.value, source);
+        const authoritative = this.gui.authoritativeWindow(source)?.window ?? null;
+        lastWindow = authoritative ?? lastLiveWindow;
+        const fingerprint = this.combinedWindowFingerprint(source, lastLiveWindow);
+        if (fingerprint !== lastFingerprint) {
+          lastFingerprint = fingerprint;
+          lastChangeAt = Date.now();
+        }
+        if (hasPredicate) {
+          const matchedWindow =
+            (authoritative && windowMatchesFilter(authoritative, filter) ? authoritative : null) ??
+            (lastLiveWindow && windowMatchesFilter(lastLiveWindow, filter) ? lastLiveWindow : null);
+          if (matchedWindow) {
+            matched = true;
+            settled = true;
+            lastWindow = matchedWindow;
+            break;
+          }
+        }
+      }
+      const now = Date.now();
+      if (now - lastChangeAt >= input.quietMs) {
+        settled = true;
+        break;
+      }
+      if (now - startedAt >= input.timeoutMs) {
+        timedOut = true;
+        break;
+      }
+      await new Promise<void>((resolve) =>
+        setTimeout(resolve, Math.min(20, Math.max(1, input.timeoutMs - (Date.now() - startedAt)))),
+      );
+    }
+    const finalEntry =
+      this.gui.authoritativeWindow(source) ??
+      this.gui.latestWindow(source, lastWindow?.id ?? lastLiveWindow?.id);
+    return {
+      source,
+      found: settled,
+      settled,
+      timedOut,
+      cancelled,
+      matched,
+      waitedMs: Math.max(0, Date.now() - startedAt),
+      quietMs: input.quietMs,
+      lastChangeAgoMs: Math.max(0, Date.now() - lastChangeAt),
+      open: lastWindow !== null,
+      window: lastWindow,
+      liveWindow: lastLiveWindow,
+      stateId: finalEntry?.stateId ?? lastWindow?.stateId ?? null,
+      authoritativeWindow: finalEntry?.open ? finalEntry.window : (lastWindow ?? null),
+      snapshot: finalEntry,
+    };
+  }
+
+  getWindowHistory(input: WindowHistoryInput): Record<string, unknown> {
+    const source = this.requirePacketSource();
+    const history = this.gui.windowHistory(source, {
+      ...(input.windowId !== undefined ? { windowId: input.windowId } : {}),
+      limit: input.limit,
+      order: input.order,
+      ...(input.sinceMs !== undefined ? { sinceMs: input.sinceMs } : {}),
+    });
+    return {
+      ...history,
+      snapshots: input.includeItems
+        ? history.snapshots
+        : history.snapshots.map((entry) => ({
+            ...entry,
+            slots: [],
+            containerItems: [],
+            playerItems: [],
+          })),
+    };
+  }
+
+  diffWindow(input: WindowDiffInput): Record<string, unknown> {
+    const source = this.requirePacketSource();
+    let before: FormattedWindowHistoryEntry | null = null;
+    let after: FormattedWindowHistoryEntry | null = null;
+    if (input.fromSnapshotId !== undefined || input.fromSequence !== undefined) {
+      before = this.gui.findHistoryEntry(source, {
+        ...(input.fromSnapshotId !== undefined ? { snapshotId: input.fromSnapshotId } : {}),
+        ...(input.fromSequence !== undefined ? { sequence: input.fromSequence } : {}),
+      });
+    }
+    if (input.toSnapshotId !== undefined || input.toSequence !== undefined) {
+      after = this.gui.findHistoryEntry(source, {
+        ...(input.toSnapshotId !== undefined ? { snapshotId: input.toSnapshotId } : {}),
+        ...(input.toSequence !== undefined ? { sequence: input.toSequence } : {}),
+      });
+    }
+    if (!before || !after) {
+      const entries = this.gui.windowHistory(source, {
+        ...(input.windowId !== undefined ? { windowId: input.windowId } : {}),
+        limit: 400,
+        order: "oldest",
+      }).snapshots;
+      if (!before) before = entries[0] ?? null;
+      if (!after) after = entries.at(-1) ?? null;
+    }
+    if (!before || !after) {
+      throw new BotError(
+        "window_snapshot_not_found",
+        "Window snapshot not found",
+        "Cheese could not resolve both window snapshots to diff.",
+        "Call get_window_history to list snapshotId values, or let the window update to create snapshots.",
+      );
+    }
+    const diff = diffWindowSnapshots(before.window, after.window, before.open, after.open);
+    return {
+      source,
+      found: true,
+      from: {
+        snapshotId: before.snapshotId,
+        sequence: before.sequence,
+        timestamp: before.timestamp,
+        windowId: before.windowId,
+        open: before.open,
+        stateId: before.stateId,
+      },
+      to: {
+        snapshotId: after.snapshotId,
+        sequence: after.sequence,
+        timestamp: after.timestamp,
+        windowId: after.windowId,
+        open: after.open,
+        stateId: after.stateId,
+      },
+      ...diff,
+      diff,
+    };
+  }
+
+  async snapshotWindow(input: SnapshotWindowInput): Promise<Record<string, unknown>> {
+    const source = this.requirePacketSource();
+    const liveWindowRaw = await this.windowFor(source);
+    const liveWindow =
+      this.gui.authoritativeWindow(source)?.window ??
+      this.attachWindowMetadata(liveWindowRaw, source);
+    const inventory = await this.getInventory({ includeEmpty: true });
+    const scoreboard = await this.scoreboardFor(source);
+    const snapshot = this.actionSnapshots.create({
+      timestamp: Date.now(),
+      sequence: this.packetMonitor.latestSequence,
+      source,
+      label: input.label ?? null,
+      windowOpen: liveWindow !== null,
+      stateId: liveWindow?.stateId ?? null,
+      window: liveWindow,
+      inventory: {
+        ...inventory,
+      },
+      cursorItem: liveWindow?.cursorItem ?? inventory.cursorItem,
+      scoreboard,
+    });
+    return { snapshotId: snapshot.id, ...snapshot };
+  }
+
+  diffSnapshot(input: DiffSnapshotInput): Record<string, unknown> {
+    const after =
+      input.toId !== undefined
+        ? this.actionSnapshots.get(input.toId)
+        : this.actionSnapshots.latest();
+    const before =
+      input.fromId !== undefined
+        ? this.actionSnapshots.get(input.fromId)
+        : this.actionSnapshots.previousOf(input.toId);
+    if (!before || !after) {
+      throw new BotError(
+        "window_snapshot_not_found",
+        "Action snapshot not found",
+        "Cheese could not resolve both snapshot_window snapshots to diff.",
+        "Call snapshot_window before and after the action, then pass from_id and to_id.",
+      );
+    }
+    const diff = diffActionSnapshots(before, after);
+    return {
+      found: true,
+      ...diff,
+      inventoryChanges: diff.inventory.slots,
+      windowChanges: diff.window.slots,
+      cursorChanged: diff.cursor.changed,
+      scoreboardChanged: diff.scoreboard.changed,
+      diff,
+    };
+  }
+
+  async sendPacketAndWait(input: SendPacketWaitInput): Promise<Record<string, unknown>> {
+    const source = this.requirePacketSource();
+    const baselineSequence = this.packetMonitor.latestSequence;
+    const expects = new Set(input.expect);
+    const categoryNames: Record<string, Set<string>> = {
+      window: new Set([
+        "open_window",
+        "open_horse_window",
+        "window_items",
+        "set_slot",
+        "set_cursor_item",
+        "close_window",
+      ]),
+      slot: new Set(["window_items", "set_slot"]),
+      dialog: new Set(["show_dialog", "clear_dialog"]),
+      chat: new Set([
+        "system_chat",
+        "chat",
+        "player_chat",
+        "profileless_chat",
+        "chat_message",
+        "action_bar",
+      ]),
+      scoreboard: new Set([
+        "scoreboard_objective",
+        "scoreboard_score",
+        "scoreboard_display_objective",
+        "reset_score",
+      ]),
+    };
+    const waitNames = input.waitNames ?? [];
+    const direction = input.waitDirection ?? "incoming";
+    const waitRegex = input.waitRegex ? compileRegex(input.waitRegex, false) : null;
+    const predicate = (event: SessionPacketEvent): boolean => {
+      if (event.source !== source || event.direction !== direction) return false;
+      if (waitNames.length > 0 && !waitNames.some((name) => matchesTextQuery(event.name, name))) {
+        return false;
+      }
+      let categoryMatched = expects.has("any") || expects.has("packet");
+      if (!categoryMatched) {
+        for (const category of Object.keys(categoryNames)) {
+          if (expects.has(category as never) && categoryNames[category]?.has(event.name)) {
+            categoryMatched = true;
+            break;
+          }
+        }
+      }
+      if (!categoryMatched) return false;
+      if (input.waitContains || waitRegex) {
+        const text = JSON.stringify(toJsonSafe(event.data)) ?? "";
+        if (input.waitContains && !matchesOptionalText(text, input.waitContains, false)) {
+          return false;
+        }
+        if (waitRegex) {
+          waitRegex.lastIndex = 0;
+          if (!waitRegex.test(text)) return false;
+        }
+      }
+      return true;
+    };
+    const waitPromise = this.packetMonitor.waitForMatch(source, predicate, {
+      count: 1,
+      timeoutMs: input.timeoutMs,
+      lookbackMs: 0,
+      sinceSequence: baselineSequence,
+    });
+    const sent = await this.sendPacket(input.name, input.data);
+    const first = await waitPromise;
+    const packets: SessionPacketEvent[] = [...first.packets];
+    let lastSequence = packets.at(-1)?.sequence ?? baselineSequence;
+    if (!first.timedOut && !first.cancelled && input.settleMs > 0) {
+      const started = Date.now();
+      for (;;) {
+        const remaining = input.timeoutMs - (Date.now() - started);
+        if (remaining <= 0) break;
+        const next = await this.packetMonitor.waitForMatch(source, predicate, {
+          count: 1,
+          timeoutMs: Math.min(input.settleMs, remaining),
+          lookbackMs: 0,
+          sinceSequence: lastSequence,
+        });
+        if (next.cancelled || next.packets.length === 0) break;
+        packets.push(...next.packets);
+        lastSequence = next.packets.at(-1)?.sequence ?? lastSequence;
+      }
+    }
+    const afterLive = await this.windowFor(source).catch(() => null);
+    return {
+      source,
+      sent: true,
+      packetName: sent.name,
+      validation: sent,
+      found: packets.length > 0,
+      timedOut: first.timedOut && packets.length === 0,
+      cancelled: first.cancelled,
+      waitedMs: first.waitedMs,
+      expect: input.expect,
+      matched: [
+        ...new Set(
+          packets.flatMap((event) => {
+            const matchedCategories = Object.entries(categoryNames)
+              .filter(([, names]) => names.has(event.name))
+              .map(([category]) => category);
+            return [event.name, ...matchedCategories];
+          }),
+        ),
+      ],
+      count: packets.length,
+      packets: packets.map((event) =>
+        this.serializeWaitEvent(event, input.includeData, input.includeRawHex),
+      ),
+      window: this.attachWindowMetadata(afterLive, source),
+      latestSequence: this.packetMonitor.latestSequence,
+    };
+  }
+
+  async describeWindow(): Promise<Record<string, unknown>> {
+    const source = this.requirePacketSource();
+    const live = await this.windowFor(source).catch(() => null);
+    const entry = this.gui.authoritativeWindow(source) ?? this.gui.latestWindow(source, live?.id);
+    const window = entry?.open ? entry.window : this.attachWindowMetadata(live, source);
+    if (!window) {
+      return {
+        source,
+        open: false,
+        windowId: null,
+        type: null,
+        title: null,
+        stateId: null,
+        containerItems: [],
+        playerItems: [],
+        clickableSlots: [],
+        cursorItem: null,
+        authoritativeWindow: entry?.open ? entry.window : null,
+      };
+    }
+    const containerEntries = listWindowItems(window, "container").map((entryItem) => ({
+      ...entryItem,
+      item: describeItemSemantics(entryItem.item),
+    }));
+    const playerEntries = listWindowItems(window, "player").map((entryItem) => ({
+      ...entryItem,
+      item: describeItemSemantics(entryItem.item),
+    }));
+    return {
+      source,
+      open: true,
+      windowId: window.id,
+      type: window.type,
+      title: window.title,
+      titleMotd: window.titleMotd,
+      stateId: window.stateId ?? null,
+      snapshotId: window.snapshotId ?? null,
+      ranges: {
+        container: {
+          start: 0,
+          end: window.inventoryStart,
+          count: window.containerSlots,
+        },
+        player: {
+          start: window.inventoryStart,
+          end: window.inventoryEnd,
+          count: Math.max(0, window.inventoryEnd - window.inventoryStart),
+        },
+        hotbar: {
+          start: window.hotbarStart,
+          end: window.hotbarStart + 9,
+          count: 9,
+        },
+      },
+      containerSlots: window.containerSlots,
+      inventoryStart: window.inventoryStart,
+      inventoryEnd: window.inventoryEnd,
+      hotbarStart: window.hotbarStart,
+      containerItems: containerEntries,
+      playerItems: playerEntries,
+      clickableSlots: containerEntries.map((entryItem) => entryItem.slot),
+      cursorItem: window.cursorItem
+        ? describeItemSemantics(withItemIndices(window.cursorItem, window, -1) ?? window.cursorItem)
+        : null,
+    };
+  }
+
+  async findInWindow(input: FindInWindowInput): Promise<Record<string, unknown>> {
+    const source = this.requirePacketSource();
+    const live = await this.windowFor(source).catch(() => null);
+    const entry = this.gui.authoritativeWindow(source) ?? this.gui.latestWindow(source, live?.id);
+    const window = entry?.open ? entry.window : this.attachWindowMetadata(live, source);
+    if (!window) {
+      return { source, open: false, windowId: null, title: null, total: 0, count: 0, matches: [] };
+    }
+    const entries = listWindowItems(window, input.region);
+    const matches: Array<Record<string, unknown>> = [];
+    let totalMatches = 0;
+    for (const entryItem of entries) {
+      const item = entryItem.item;
+      const reasons: string[] = [];
+      if (input.query && !itemMatchesText(item, input.query)) continue;
+      if (input.query) reasons.push("query");
+      if (input.name) {
+        const haystack = `${item.name}\n${item.displayName}\n${item.customName ?? ""}`;
+        if (!matchesTextQuery(haystack, input.name)) continue;
+        reasons.push("name");
+      }
+      if (input.lore && !itemMatchesLore(item, input.lore)) continue;
+      if (input.lore) reasons.push("lore");
+      if (input.pdcKey && !itemMatchesPdcKey(item, input.pdcKey)) continue;
+      if (input.pdcKey) reasons.push("pdc_key");
+      if (input.pdcValue) {
+        const haystack = `${flattenSearchText(item.pdc)}\n${flattenSearchText(item.customData)}`;
+        if (!matchesTextQuery(haystack, input.pdcValue)) continue;
+        reasons.push("pdc_value");
+      }
+      totalMatches += 1;
+      if (matches.length >= input.limit) continue;
+      matches.push({
+        slot: entryItem.slot,
+        region: entryItem.slot < window.inventoryStart ? "container" : "player",
+        ...(entryItem.inventorySlot !== undefined
+          ? { inventorySlot: entryItem.inventorySlot }
+          : {}),
+        windowSlot: entryItem.slot,
+        item: describeItemSemantics(item),
+        matchReasons: reasons,
+      });
+    }
+    return {
+      source,
+      open: true,
+      windowId: window.id,
+      title: window.title,
+      stateId: window.stateId ?? null,
+      total: totalMatches,
+      count: matches.length,
+      matches,
+    };
+  }
+
+  async getDialog(): Promise<Record<string, unknown>> {
+    const source = this.requirePacketSource();
+    let liveView: unknown = null;
+    try {
+      const hud = await this.getHud();
+      liveView = hud.hud.dialog ?? null;
+    } catch {
+      liveView = null;
+    }
+    const current =
+      this.gui.currentDialog(source) ??
+      (liveView ? this.gui.fallbackDialog(source, liveView) : null);
+    const mostRecent =
+      current ??
+      this.gui.lastDialog(source) ??
+      (liveView ? this.gui.fallbackDialog(source, liveView) : null);
+    const selected = current ?? mostRecent;
+    const serialize = (record: DialogRecord | null) =>
+      record
+        ? {
+            open: record.open,
+            view: record.view,
+            title: record.view.title,
+            titleMotd: record.view.titleMotd,
+            body: record.view.body,
+            inputs: record.view.inputs,
+            inputKeys: record.inputKeys,
+            actions: record.actions,
+            exitAction: record.exitAction,
+            actionIds: record.actionIds,
+            labels: record.labels,
+            raw: toJsonSafe(record.raw),
+            timestamp: record.timestamp,
+            sequence: record.sequence,
+          }
+        : null;
+    return {
+      source,
+      open: current !== null,
+      current: serialize(current),
+      mostRecent: serialize(mostRecent),
+      dialog: selected?.view ?? null,
+      title: selected?.view.title ?? null,
+      titleMotd: selected?.view.titleMotd ?? null,
+      body: selected?.view.body ?? [],
+      inputs: selected?.view.inputs ?? [],
+      inputKeys: selected?.inputKeys ?? [],
+      actions: selected?.actions ?? [],
+      exitAction: selected?.exitAction ?? null,
+      actionIds: selected?.actionIds ?? [],
+      labels: selected?.labels ?? [],
+      timestamp: selected?.timestamp ?? null,
+      sequence: selected?.sequence ?? null,
+    };
+  }
+
+  async submitDialog(input: DialogSubmitInput): Promise<Record<string, unknown>> {
+    const source = this.requirePacketSource();
+    const dialog = await this.getDialog();
+    const current = this.gui.currentDialog(source);
+    const allActions: DialogActionRecord[] = [...((dialog.actions as DialogActionRecord[]) ?? [])];
+    const exitAction = (dialog.exitAction as DialogActionRecord | null) ?? null;
+    let action: DialogActionRecord | null = null;
+    if (input.buttonIndex !== undefined) {
+      action = allActions[input.buttonIndex] ?? null;
+    } else if (input.label) {
+      action =
+        [...allActions, ...(exitAction ? [exitAction] : [])].find((candidate) =>
+          matchesTextQuery(candidate.label, input.label ?? ""),
+        ) ?? null;
+    } else if (input.actionId) {
+      action =
+        [...allActions, ...(exitAction ? [exitAction] : [])].find(
+          (candidate) => candidate.actionId === input.actionId,
+        ) ?? null;
+    }
+    const actionId = input.actionId ?? action?.actionId ?? null;
+    if (!actionId) {
+      throw new BotError(
+        "dialog_action_unavailable",
+        "Dialog action is unavailable",
+        action
+          ? `The dialog action "${action.label}" has no custom action id in the server dialog.`
+          : "Cheese could not find a dialog action to submit.",
+        "Call get_dialog to inspect action ids and inputs, then pass action_id explicitly.",
+      );
+    }
+    const payload = input.payload !== undefined ? input.payload : action?.payload;
+    const packet = buildDialogClickPacket({
+      actionId,
+      ...(input.inputs !== undefined ? { inputs: input.inputs } : {}),
+      ...(payload !== undefined ? { payload } : {}),
+    });
+    const baselineSequence = this.packetMonitor.latestSequence;
+    const outcomeNames = new Set([
+      "clear_dialog",
+      "show_dialog",
+      "open_window",
+      "open_horse_window",
+      "window_items",
+      "set_slot",
+      "set_cursor_item",
+      "close_window",
+      "system_chat",
+      "chat",
+      "player_chat",
+      "profileless_chat",
+      "chat_message",
+    ]);
+    const predicate = (event: SessionPacketEvent): boolean =>
+      event.source === source && event.direction === "incoming" && outcomeNames.has(event.name);
+    const waitPromise = this.packetMonitor.waitForMatch(source, predicate, {
+      count: 1,
+      timeoutMs: input.timeoutMs,
+      lookbackMs: 0,
+      sinceSequence: baselineSequence,
+    });
+    const sent = await this.sendPacket(packet.name, packet.data);
+    const first = await waitPromise;
+    const packets: SessionPacketEvent[] = [...first.packets];
+    let lastSequence = packets.at(-1)?.sequence ?? baselineSequence;
+    if (!first.timedOut && !first.cancelled && input.settleMs > 0) {
+      const started = Date.now();
+      for (;;) {
+        const remaining = input.timeoutMs - (Date.now() - started);
+        if (remaining <= 0) break;
+        const next = await this.packetMonitor.waitForMatch(source, predicate, {
+          count: 1,
+          timeoutMs: Math.min(input.settleMs, remaining),
+          lookbackMs: 0,
+          sinceSequence: lastSequence,
+        });
+        if (next.cancelled || next.packets.length === 0) break;
+        packets.push(...next.packets);
+        lastSequence = next.packets.at(-1)?.sequence ?? lastSequence;
+      }
+    }
+    const names = packets.map((event) => event.name);
+    let outcome = "timeout";
+    if (names.includes("clear_dialog") || names.includes("login") || names.includes("respawn")) {
+      outcome = "dialog_closed";
+    } else if (names.includes("show_dialog")) {
+      outcome = "dialog_replaced";
+    } else if (names.some((name) => name === "open_window" || name === "open_horse_window")) {
+      outcome = "window_changed";
+    } else if (
+      names.some(
+        (name) => name === "window_items" || name === "set_slot" || name === "set_cursor_item",
+      )
+    ) {
+      outcome = "window_updated";
+    } else if (names.includes("close_window")) {
+      outcome = "window_closed";
+    } else if (packets.length > 0) {
+      outcome = "chat_response";
+    }
+    const afterDialog = this.gui.currentDialog(source);
+    return {
+      source,
+      sent: true,
+      packet: { name: packet.name, data: toJsonSafe(packet.data) },
+      validation: sent,
+      action: action
+        ? { index: action.index, kind: action.kind, label: action.label, actionId }
+        : { actionId },
+      outcome,
+      found: packets.length > 0,
+      timedOut: first.timedOut && packets.length === 0,
+      cancelled: first.cancelled,
+      waitedMs: first.waitedMs,
+      closed: afterDialog === null,
+      beforeDialog: current
+        ? {
+            title: current.view.title,
+            type: current.view.type,
+            inputKeys: current.inputKeys,
+            actionIds: current.actionIds,
+          }
+        : null,
+      afterDialog: afterDialog
+        ? {
+            title: afterDialog.view.title,
+            type: afterDialog.view.type,
+            inputKeys: afterDialog.inputKeys,
+            actionIds: afterDialog.actionIds,
+          }
+        : null,
+      packets: packets.map((event) => this.serializeWaitEvent(event, true, false)),
+      latestSequence: this.packetMonitor.latestSequence,
+    };
+  }
+
+  async waitForSlot(input: SlotWaitInput): Promise<Record<string, unknown>> {
+    const source = this.requirePacketSource();
+    const startedAt = Date.now();
+    const initialLive = await this.readLiveState(source, () => this.windowFor(source));
+    const baselineWindow =
+      initialLive.status === "ready" ? this.attachWindowMetadata(initialLive.value, source) : null;
+    const initialAuthoritative = this.gui.authoritativeWindow(source)?.window ?? null;
+    const baselineFingerprint = windowFingerprint(baselineWindow);
+    const baselineAuthoritativeFingerprint = windowFingerprint(initialAuthoritative);
+    let lastWindow = initialAuthoritative ?? baselineWindow;
+    let lastMatchedSlot: number | null = null;
+    const evaluate = (
+      window: BotWindowSnapshot | null,
+      expectedBaseline: string,
+    ): { matched: boolean; slot: number | null } => {
+      if (!window) return { matched: false, slot: null };
+      if (input.windowId !== undefined && window.id !== input.windowId) {
+        return { matched: false, slot: null };
+      }
+      if (input.type && !matchesTextQuery(window.type, input.type)) {
+        return { matched: false, slot: null };
+      }
+      if (input.title && !matchesTextQuery(`${window.title}\n${window.titleMotd}`, input.title)) {
+        return { matched: false, slot: null };
+      }
+      if (input.expect === "changed" && windowFingerprint(window) === expectedBaseline) {
+        return { matched: false, slot: null };
+      }
+      if (input.cursorPresent !== undefined) {
+        const present = window.cursorItem !== null;
+        if (present !== input.cursorPresent) return { matched: false, slot: null };
+      }
+      if (input.cursorName !== undefined) {
+        if (!itemMatchesText(window.cursorItem, input.cursorName)) {
+          return { matched: false, slot: null };
+        }
+      }
+      const itemPredicates = (item: BotItemStack | null): boolean => {
+        if (input.empty === true) return item === null;
+        if (input.empty === false && item === null) return false;
+        if (
+          input.name !== undefined &&
+          !matchesTextQuery(
+            `${item?.name ?? ""}\n${item?.displayName ?? ""}\n${item?.customName ?? ""}`,
+            input.name,
+          )
+        ) {
+          return false;
+        }
+        if (input.count !== undefined && (item?.count ?? null) !== input.count) return false;
+        if (input.minCount !== undefined && (item?.count ?? 0) < input.minCount) return false;
+        if (input.maxCount !== undefined && (item?.count ?? 0) > input.maxCount) return false;
+        if (input.lore !== undefined && !itemMatchesLore(item, input.lore)) return false;
+        if (input.pdcKey !== undefined && !itemMatchesPdcKey(item, input.pdcKey)) return false;
+        if (input.pdcValue !== undefined) {
+          const haystack = `${flattenSearchText(item?.pdc)}\n${flattenSearchText(item?.customData)}`;
+          if (!matchesTextQuery(haystack, input.pdcValue)) return false;
+        }
+        return true;
+      };
+      const hasItemFilter =
+        input.empty !== undefined ||
+        input.name !== undefined ||
+        input.count !== undefined ||
+        input.minCount !== undefined ||
+        input.maxCount !== undefined ||
+        input.lore !== undefined ||
+        input.pdcKey !== undefined ||
+        input.pdcValue !== undefined;
+      if (input.slot !== undefined) {
+        const item = window.slots[input.slot] ?? null;
+        return { matched: itemPredicates(item), slot: input.slot };
+      }
+      if (hasItemFilter) {
+        for (let slot = 0; slot < window.slots.length; slot += 1) {
+          if (itemPredicates(window.slots[slot] ?? null)) {
+            return { matched: true, slot };
+          }
+        }
+        return { matched: false, slot: null };
+      }
+      const hasMenuOrCursorFilter =
+        input.windowId !== undefined ||
+        input.type !== undefined ||
+        input.title !== undefined ||
+        input.cursorPresent !== undefined ||
+        input.cursorName !== undefined ||
+        input.expect === "changed";
+      return { matched: hasMenuOrCursorFilter, slot: null };
+    };
+    let matched = false;
+    let timedOut = false;
+    let cancelled = false;
+    for (;;) {
+      const live = await this.readLiveState(source, () => this.windowFor(source));
+      if (live.status === "ended") {
+        cancelled = true;
+        break;
+      }
+      if (live.status === "ready") {
+        const liveAttached = this.attachWindowMetadata(live.value, source);
+        const authoritative = this.gui.authoritativeWindow(source)?.window ?? null;
+        lastWindow = authoritative ?? liveAttached;
+        const candidates: Array<{ window: BotWindowSnapshot | null; baseline: string }> = [
+          ...(authoritative
+            ? [{ window: authoritative, baseline: baselineAuthoritativeFingerprint }]
+            : []),
+          { window: liveAttached, baseline: baselineFingerprint },
+        ];
+        let matchedNow = false;
+        for (const candidate of candidates) {
+          const result = evaluate(candidate.window, candidate.baseline);
+          if (result.matched) {
+            matched = true;
+            lastMatchedSlot = result.slot;
+            lastWindow = candidate.window;
+            matchedNow = true;
+            break;
+          }
+        }
+        if (matchedNow) break;
+      }
+      const elapsed = Date.now() - startedAt;
+      if (elapsed >= input.timeoutMs) {
+        timedOut = true;
+        break;
+      }
+      await new Promise<void>((resolve) =>
+        setTimeout(resolve, Math.min(25, Math.max(1, input.timeoutMs - elapsed))),
+      );
+    }
+    const entry =
+      this.gui.authoritativeWindow(source) ?? this.gui.latestWindow(source, lastWindow?.id);
+    return {
+      source,
+      found: matched,
+      timedOut,
+      cancelled,
+      waitedMs: Math.max(0, Date.now() - startedAt),
+      matchedSlot: lastMatchedSlot,
+      open: lastWindow !== null,
+      window: lastWindow,
+      stateId: entry?.stateId ?? lastWindow?.stateId ?? null,
+      authoritativeWindow: entry?.open ? entry.window : (lastWindow ?? null),
+      snapshot: entry,
+      latestSequence: this.packetMonitor.latestSequence,
+    };
+  }
+
+  async waitForChatRegex(input: ChatRegexWaitInput): Promise<Record<string, unknown>> {
+    const source = this.requirePacketSource();
+    const regex = compileRegex(input.pattern, input.caseSensitive);
+    if (!regex) {
+      throw new BotError("invalid_regex", "Invalid regular expression", "Pattern is empty.");
+    }
+    const initialLive = await this.readLiveState(source, () => this.chatStateFor(source));
+    const initial = initialLive.status === "ready" ? initialLive.value : emptyChatState();
+    const baseline =
+      input.afterId ??
+      (input.includeExisting || initialLive.status !== "ready"
+        ? 0
+        : latestChatId(initial.messages));
+    const matches = (message: BotChatMessage): boolean => {
+      if (message.id <= baseline) return false;
+      if (input.channel && message.channel !== input.channel) return false;
+      if (input.sender && !matchesTextQuery(message.sender ?? "", input.sender)) return false;
+      regex.lastIndex = 0;
+      return regex.test(`${message.text}\n${message.motd}`);
+    };
+    let latestId = latestChatId(initial.messages);
+    let latestMatches = initial.messages.filter(matches);
+    if (input.negative) {
+      const outcome = await waitForCondition<BotChatMessage[]>({
+        timeoutMs: input.timeoutMs,
+        read: async () => {
+          const live = await this.readLiveState(source, () => this.chatStateFor(source));
+          if (live.status === "ended")
+            return { done: false, cancelled: true, value: latestMatches };
+          if (live.status === "pending") return { done: false, value: latestMatches };
+          latestId = latestChatId(live.value.messages);
+          latestMatches = live.value.messages.filter(matches);
+          return { done: latestMatches.length >= input.count, value: latestMatches };
+        },
+      });
+      const quiet = outcome.timedOut && !outcome.cancelled;
+      return {
+        source,
+        pattern: input.pattern,
+        negative: true,
+        found: quiet,
+        timedOut: false,
+        cancelled: outcome.cancelled,
+        quiet,
+        waitedMs: outcome.waitedMs,
+        count: latestMatches.length,
+        messages: latestMatches,
+        latestId,
+      };
+    }
+    const outcome = await waitForCondition<BotChatMessage[]>({
+      timeoutMs: input.timeoutMs,
+      read: async () => {
+        const live = await this.readLiveState(source, () => this.chatStateFor(source));
+        if (live.status === "ended") return { done: false, cancelled: true, value: latestMatches };
+        if (live.status === "pending") return { done: false, value: latestMatches };
+        latestId = latestChatId(live.value.messages);
+        latestMatches = live.value.messages.filter(matches);
+        return { done: latestMatches.length >= input.count, value: latestMatches };
+      },
+    });
+    return {
+      source,
+      pattern: input.pattern,
+      negative: false,
+      found: outcome.matched,
+      timedOut: outcome.timedOut,
+      cancelled: outcome.cancelled,
+      waitedMs: outcome.waitedMs,
+      count: outcome.value.length,
+      messages: outcome.value,
+      latestId,
+    };
+  }
+
+  async collectChatUntil(input: CollectChatInput): Promise<Record<string, unknown>> {
+    const source = this.requirePacketSource();
+    const initialLive = await this.readLiveState(source, () => this.chatStateFor(source));
+    const initial = initialLive.status === "ready" ? initialLive.value : emptyChatState();
+    const baseline =
+      input.afterId ??
+      (input.includeExisting || initialLive.status !== "ready"
+        ? 0
+        : latestChatId(initial.messages));
+    const predicate = buildChatPredicate({
+      afterId: baseline,
+      ...(input.channel !== undefined ? { channel: input.channel } : {}),
+      ...(input.sender !== undefined ? { sender: input.sender } : {}),
+      ...(input.contains !== undefined ? { contains: input.contains } : {}),
+      ...(input.regex !== undefined ? { regex: input.regex } : {}),
+      caseSensitive: input.caseSensitive,
+    });
+    const stopContains = input.untilContains;
+    const stopRegex = input.untilRegex ? compileRegex(input.untilRegex, input.caseSensitive) : null;
+    const matchesStop = (message: BotChatMessage): boolean => {
+      if (!stopContains && !stopRegex) return false;
+      const text = `${message.text}\n${message.motd}`;
+      if (stopContains && matchesOptionalText(text, stopContains, input.caseSensitive)) {
+        return true;
+      }
+      if (stopRegex) {
+        stopRegex.lastIndex = 0;
+        if (stopRegex.test(text)) return true;
+      }
+      return false;
+    };
+    const startedAt = Date.now();
+    let latestId = latestChatId(initial.messages);
+    let collected: BotChatMessage[] = [];
+    let stopped = false;
+    let stoppedBy: string | null = null;
+    let timedOut = false;
+    let cancelled = false;
+    for (;;) {
+      const live = await this.readLiveState(source, () => this.chatStateFor(source));
+      if (live.status === "ended") {
+        cancelled = true;
+        break;
+      }
+      if (live.status === "ready") {
+        latestId = latestChatId(live.value.messages);
+        const newMessages = live.value.messages.filter((message) => message.id > baseline);
+        collected = newMessages.filter(predicate);
+        const stopMessage = newMessages.find(matchesStop);
+        if (stopMessage) {
+          if (
+            !collected.some((message) => message.id === stopMessage.id) &&
+            predicate(stopMessage)
+          ) {
+            collected = [...collected, stopMessage].sort((left, right) => left.id - right.id);
+          }
+          stopped = true;
+          stoppedBy = "until";
+          break;
+        }
+        if (input.maxCount !== undefined && collected.length >= input.maxCount) {
+          collected = collected.slice(0, input.maxCount);
+          stopped = true;
+          stoppedBy = "max_count";
+          break;
+        }
+      }
+      const elapsed = Date.now() - startedAt;
+      if (elapsed >= input.timeoutMs) {
+        timedOut = true;
+        break;
+      }
+      await new Promise<void>((resolve) =>
+        setTimeout(resolve, Math.min(25, Math.max(1, input.timeoutMs - elapsed))),
+      );
+    }
+    return {
+      source,
+      found: collected.length > 0,
+      timedOut,
+      cancelled,
+      stopped,
+      stoppedBy,
+      waitedMs: Math.max(0, Date.now() - startedAt),
+      count: collected.length,
+      messages: collected,
+      latestId,
+    };
+  }
+
+  getWindowEvents(input: WindowEventsInput): Record<string, unknown> {
+    const source = this.requirePacketSource();
+    const events = this.gui.events(source, {
+      ...(input.sinceSequence !== undefined ? { sinceSequence: input.sinceSequence } : {}),
+      ...(input.sinceMs !== undefined ? { sinceMs: input.sinceMs } : {}),
+      ...(input.windowId !== undefined ? { windowId: input.windowId } : {}),
+      ...(input.names !== undefined ? { names: input.names } : {}),
+      ...(input.categories !== undefined ? { categories: input.categories } : {}),
+      limit: input.limit,
+      order: input.order,
+    });
+    return {
+      source,
+      total: events.length,
+      count: events.length,
+      order: input.order,
+      events: events.map((event) => ({ ...event, data: toJsonSafe(event.data) })),
+      latestSequence: this.packetMonitor.latestSequence,
+    };
+  }
+
+  getActionTimeline(input: WindowEventsInput): Record<string, unknown> {
+    const source = this.requirePacketSource();
+    const timeline = this.gui.actionTimeline(source, {
+      ...(input.sinceSequence !== undefined ? { sinceSequence: input.sinceSequence } : {}),
+      ...(input.sinceMs !== undefined ? { sinceMs: input.sinceMs } : {}),
+      ...(input.windowId !== undefined ? { windowId: input.windowId } : {}),
+      ...(input.names !== undefined ? { names: input.names } : {}),
+      limit: input.limit,
+      order: input.order,
+    });
+    return {
+      source,
+      total: timeline.events.length,
+      count: timeline.events.length,
+      events: timeline.events.map((event) => ({ ...event, data: toJsonSafe(event.data) })),
+      actions: timeline.actions,
+      latestSequence: this.packetMonitor.latestSequence,
+    };
+  }
+
+  startCapture(input: CaptureFilterInput & { label?: string }): Record<string, unknown> {
+    const source = input.source ?? this.resolveLiveTarget() ?? undefined;
+    return this.gui.startCapture({
+      ...input,
+      ...(source !== undefined ? { source } : {}),
+    });
+  }
+
+  stopCapture(captureId?: string): Record<string, unknown> {
+    return this.gui.stopCapture(captureId);
+  }
+
+  getCapture(captureId?: string, options: CaptureListOptions = {}): Record<string, unknown> {
+    return this.gui.getCapture(captureId, options);
+  }
+
+  private async liveWindowFor(target: SessionPacketSource): Promise<BotWindowSnapshot | null> {
+    return this.windowFor(target);
+  }
+
+  private combinedWindowFingerprint(
+    source: SessionPacketSource,
+    liveWindow: BotWindowSnapshot | null,
+  ): string {
+    const authoritative = this.gui.authoritativeWindow(source)?.window ?? null;
+    return `${windowFingerprint(liveWindow)}\u0000${windowFingerprint(authoritative)}`;
+  }
+
+  private attachWindowMetadata(
+    window: BotWindowSnapshot | null,
+    source: SessionPacketSource,
+  ): BotWindowSnapshot | null {
+    if (!window) return null;
+    const entry = this.gui.latestWindow(source, window.id);
+    if (!entry) return window;
+    return {
+      ...window,
+      stateId: entry.stateId,
+      timestamp: entry.timestamp,
+      sequence: entry.sequence,
+      source,
+      snapshotId: entry.snapshotId,
+    };
+  }
+
+  private mergeInventoryWithWindow(
+    inventory: BotInventorySnapshot,
+    openWindow: BotWindowSnapshot | null,
+  ): {
+    inventory: BotInventorySnapshot;
+    playerSlots: Array<{
+      inventorySlot: number;
+      windowSlot: number | null;
+      item: BotItemStack | null;
+    }>;
+    windowPlayerSlots: Array<{
+      windowSlot: number;
+      inventorySlot: number;
+      item: BotItemStack;
+    }>;
+    metadata: {
+      openWindowId: number | null;
+      windowOpen: boolean;
+      mergedFromWindow: boolean;
+      stateId: number | null;
+    };
+  } {
+    const slots: Array<BotItemStack | null> = [...inventory.slots];
+    while (slots.length < 46) slots.push(null);
+    let mergedFromWindow = false;
+    let windowHasPlayerSection = false;
+    if (openWindow && openWindow.id !== 0) {
+      const playerStart = openWindow.inventoryStart;
+      if (openWindow.slots.length > playerStart) {
+        windowHasPlayerSection = true;
+        mergedFromWindow = true;
+      }
+    }
+    for (let inventorySlot = 0; inventorySlot < 46; inventorySlot += 1) {
+      let windowSlot: number | null = null;
+      if (openWindow && openWindow.id !== 0) {
+        windowSlot = windowSlotForInventoryIndex(openWindow, inventorySlot);
+        if (windowSlot !== null && windowHasPlayerSection && windowSlot < openWindow.slots.length) {
+          slots[inventorySlot] = openWindow.slots[windowSlot] ?? null;
+        }
+      } else {
+        windowSlot = inventorySlot;
+      }
+      const item = slots[inventorySlot];
+      slots[inventorySlot] = item
+        ? {
+            ...item,
+            slot: inventorySlot,
+            inventorySlot,
+            windowSlot:
+              openWindow && openWindow.id !== 0
+                ? windowSlotForInventoryIndex(openWindow, inventorySlot)
+                : inventorySlot,
+          }
+        : null;
+    }
+    const selectedSlot = inventory.selectedSlot;
+    const hotbarStart = inventory.hotbarStart;
+    const main = slots.slice(
+      inventory.inventoryStart,
+      Math.max(inventory.inventoryStart, hotbarStart),
+    );
+    const hotbar = slots.slice(hotbarStart, hotbarStart + 9);
+    const heldItem = hotbar[selectedSlot] ?? inventory.heldItem ?? null;
+    const cursorItem = openWindow ? (openWindow.cursorItem ?? null) : inventory.cursorItem;
+    const mergedInventory: BotInventorySnapshot = {
+      ...inventory,
+      slots,
+      main,
+      hotbar,
+      heldItem,
+      cursorItem,
+    };
+    const playerSlots = slots.slice(0, 46).map((item, inventorySlot) => ({
+      inventorySlot,
+      windowSlot:
+        openWindow && openWindow.id !== 0
+          ? windowSlotForInventoryIndex(openWindow, inventorySlot)
+          : inventorySlot,
+      item,
+    }));
+    const windowPlayerSlots: Array<{
+      windowSlot: number;
+      inventorySlot: number;
+      item: BotItemStack;
+    }> = [];
+    if (openWindow && openWindow.id !== 0) {
+      for (const entry of listWindowItems(openWindow, "player")) {
+        if (entry.inventorySlot === undefined) continue;
+        windowPlayerSlots.push({
+          windowSlot: entry.slot,
+          inventorySlot: entry.inventorySlot,
+          item: entry.item,
+        });
+      }
+    }
+    return {
+      inventory: mergedInventory,
+      playerSlots,
+      windowPlayerSlots,
+      metadata: {
+        openWindowId: openWindow?.id ?? null,
+        windowOpen: openWindow !== null,
+        mergedFromWindow,
+        stateId: openWindow?.stateId ?? null,
+      },
+    };
+  }
+
+  private formatClickInfo(
+    params: Record<string, unknown> | null,
+    fallback: {
+      windowId: number;
+      stateId: number | null;
+      slot: number;
+      mouseButton: number;
+      mode: number;
+      overrides?: ClickSlotOverrides;
+      cursorItem: BotItemStack | null;
+    },
+  ): Record<string, unknown> {
+    if (params) {
+      const cursor = params.cursorItem ?? params.item ?? null;
+      return {
+        name: "window_click",
+        windowId: params.windowId ?? fallback.windowId,
+        stateId: params.stateId ?? fallback.stateId ?? 0,
+        slot: params.slot ?? fallback.slot,
+        mouseButton: params.mouseButton ?? params.button ?? fallback.mouseButton,
+        mode: params.mode ?? fallback.mode,
+        changedSlots: params.changedSlots ?? [],
+        cursorItem: cursor,
+        ...(params.action !== undefined ? { action: params.action } : {}),
+        ...(params.item !== undefined ? { item: params.item } : {}),
+      };
+    }
+    const changedSlots =
+      fallback.overrides?.changedSlots !== undefined ? fallback.overrides.changedSlots : [];
+    const cursor =
+      fallback.overrides?.cursorItem !== undefined
+        ? fallback.overrides.cursorItem
+        : fallback.cursorItem;
+    return {
+      name: "window_click",
+      windowId: fallback.windowId,
+      stateId: fallback.overrides?.stateId ?? fallback.stateId ?? 0,
+      slot: fallback.slot,
+      mouseButton: fallback.mouseButton,
+      mode: fallback.mode,
+      changedSlots,
+      cursorItem: cursor,
+    };
+  }
+
+  private buildSnapshotView(
+    entry: FormattedWindowHistoryEntry | null,
+    fallbackWindow: BotWindowSnapshot | null,
+  ): Record<string, unknown> {
+    const window = entry?.open ? entry.window : fallbackWindow;
+    return {
+      open: entry ? entry.open : fallbackWindow !== null,
+      windowId: window?.id ?? entry?.windowId ?? null,
+      stateId: window?.stateId ?? entry?.stateId ?? null,
+      title: window?.title ?? null,
+      slots: window?.slots ?? [],
+      cursorItem: window?.cursorItem ?? null,
+      snapshotId: entry?.snapshotId ?? null,
+      timestamp: entry?.timestamp ?? window?.timestamp ?? null,
+      sequence: entry?.sequence ?? window?.sequence ?? null,
+      window,
+    };
+  }
+
+  private serializeWaitEvent(
+    event: SessionPacketEvent,
+    includeData: boolean,
+    includeRawHex: boolean,
+  ): Record<string, unknown> {
+    const summary = summarizePacket(event.name, event.direction, event.data, event.version);
+    return {
+      ...serializePacketEvent(event, includeData, includeRawHex),
+      summary: summary.summary,
+      category: summary.category,
+      windowId: summary.windowId,
+      stateId: summary.stateId,
     };
   }
 

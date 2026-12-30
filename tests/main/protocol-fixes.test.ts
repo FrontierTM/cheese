@@ -158,3 +158,59 @@ describe("custom_click_action protocol fix", () => {
     expect(withoutPayload.data).toEqual({ id: "x" });
   });
 });
+
+describe("1.21.11 bees item component protocol fix", () => {
+  test("adds the entity type before each bee's NBT for 1.21.11 only", () => {
+    const getBeesFields = (version: string): unknown => {
+      const protocol = loadVersionData(version).protocol as {
+        types?: { SlotComponent?: unknown };
+      };
+      const slotComponent = protocol.types?.SlotComponent as [
+        string,
+        Array<{ name?: string; type?: unknown }>,
+      ];
+      const dataField = slotComponent[1].find((entry) => entry.name === "data") as {
+        type: [string, { fields: { bees: [string, Array<{ type: unknown }>] } }];
+      };
+      const beesArray = dataField.type[1].fields.bees[1][0]?.type as [
+        string,
+        { type: [string, Array<{ name?: string }>] },
+      ];
+      return beesArray[1].type[1].map((entry) => entry.name);
+    };
+
+    expect(getBeesFields("1.21.11")).toEqual([
+      "entityType",
+      "nbtData",
+      "ticksInHive",
+      "minTicksInHive",
+    ]);
+    expect(getBeesFields("1.21.10")).toEqual(["nbtData", "ticksInHive", "minTicksInHive"]);
+  });
+
+  test("decodes a bee entry with entity type, NBT, and hive ticks", () => {
+    // window_items with one slot: itemCount 1, itemId 1379, one bees component:
+    // one bee (entityType 11, {name:"bee"}, ticksInHive 5, minTicksInHive 600).
+    const raw = Buffer.from("1201010101e30a01004b010b0a0800046e616d6500036265650005d80400", "hex");
+    const decoded = deserializePacket({
+      version: VERSION,
+      state: "play",
+      direction: "incoming",
+      raw,
+    });
+    expect(decoded.name).toBe("window_items");
+    const items = decoded.data.items as Array<{
+      components: Array<{ type: string; data: { bees: Array<Record<string, unknown>> } }>;
+    }>;
+    expect(items[0]?.components[0]?.type).toBe("bees");
+    expect(items[0]?.components[0]?.data.bees[0]).toEqual({
+      entityType: 11,
+      nbtData: {
+        type: "compound",
+        value: { name: { type: "string", value: "bee" } },
+      },
+      ticksInHive: 5,
+      minTicksInHive: 600,
+    });
+  });
+});

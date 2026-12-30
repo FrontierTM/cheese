@@ -1,12 +1,10 @@
 /**
- * A compact 5x7 bitmap font for the in-game HUD. Every glyph is seven rows of
- * five pixels (`#` filled, `.` empty) so the HUD stays crisp at any GUI scale
- * without a font renderer or native canvas dependency.
+ * A compact 5x7 bitmap fallback for code points that are not present in the
+ * vanilla ascii.png font atlas. Primary HUD text uses the real Minecraft glyph
+ * sheet via `MinecraftFontAtlas`; this keeps obscure symbols readable.
  */
-export const PIXEL_FONT_WIDTH = 5;
-export const PIXEL_FONT_HEIGHT = 7;
-export const PIXEL_FONT_ADVANCE = 6;
-export const PIXEL_FONT_LINE_HEIGHT = 9;
+export const FALLBACK_GLYPH_WIDTH = 5;
+export const FALLBACK_GLYPH_HEIGHT = 7;
 
 const RAW_GLYPHS: Record<string, string> = {
   " ": "...../...../...../...../...../...../.....",

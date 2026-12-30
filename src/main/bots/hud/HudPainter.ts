@@ -1,25 +1,32 @@
-import type { Frame } from "mineflayer-headless-render";
-import type { ItemIconResolver } from "./itemIcons";
 import {
-  DEFAULT_TEXT_COLOR,
+  codePointWidth,
+  darkenMinecraftColor,
   hexToRgba,
-  MINECRAFT_COLORS,
-  parseMotd,
-  type StyledChar,
-  TEXT_SHADOW_COLOR,
-} from "./motd";
-import {
-  glyphRows,
-  PIXEL_FONT_ADVANCE,
-  PIXEL_FONT_HEIGHT,
-  PIXEL_FONT_LINE_HEIGHT,
-  PIXEL_FONT_WIDTH,
-} from "./pixelFont";
+  MINECRAFT_FONT_HEIGHT,
+  MINECRAFT_LINE_HEIGHT,
+  type MinecraftStyledLine,
+  type MinecraftTextRun,
+  type MinecraftTextStyle,
+  measureRunsWidth,
+  splitRunsToLines,
+  wrapStyledRuns,
+} from "@shared/minecraft";
+import type { Frame } from "mineflayer-headless-render";
+import { FALLBACK_GLYPH_HEIGHT, FALLBACK_GLYPH_WIDTH, glyphRows } from "./fallbackGlyphs";
+import { type FontAtlasGlyph, getMinecraftFontAtlas } from "./fontAtlas";
+import type { ItemIconResolver } from "./itemIcons";
 
 export type Rgba = [number, number, number, number];
 
-export interface TextDrawOptions {
-  color?: string;
+interface StyledTextMetrics {
+  /** Wrapped lines of styled runs using vanilla glyph metrics. */
+  width: number;
+  height: number;
+  lineCount: number;
+  lines: MinecraftStyledLine[];
+}
+
+interface StyledTextDrawOptions {
   fontScale?: number;
   shadow?: boolean;
   align?: "left" | "center" | "right";
@@ -31,113 +38,14 @@ export interface TextDrawOptions {
   alpha?: number;
 }
 
-export interface TextBlockMetrics {
-  width: number;
-  height: number;
-  lineCount: number;
-  lines: StyledChar[][];
-}
-
-export interface PainterOptions {
+interface PainterOptions {
   scale: number;
   icons: ItemIconResolver;
 }
 
-/** Split MOTD text into wrapped visual lines of styled characters. */
-export function wrapMotd(
-  input: string,
-  maxChars: number,
-  baseColor = DEFAULT_TEXT_COLOR,
-): StyledChar[][] {
-  const styled = parseMotd(input, baseColor);
-  const limit = Math.max(1, Math.floor(maxChars));
-  const lines: StyledChar[][] = [[]];
-  for (const char of styled) {
-    if (char.char === "\n") {
-      lines.push([]);
-      continue;
-    }
-    let current = lines[lines.length - 1]!;
-    if (current.length >= limit) {
-      lines.push([]);
-      current = lines[lines.length - 1]!;
-      if (char.char === " ") continue;
-    }
-    current.push(char);
-  }
-  if (lines.length > 1) {
-    const last = lines[lines.length - 1]!;
-    if (last.length === 0) lines.pop();
-  }
-  return lines;
-}
-
-export function textCharsForWidth(width: number, fontScale = 1): number {
-  return Math.max(1, Math.floor(width / (PIXEL_FONT_ADVANCE * fontScale)));
-}
-
-const COLOR_CODE_BY_HEX = new Map(
-  Object.entries(MINECRAFT_COLORS).map(([code, hex]) => [hex.toUpperCase(), code]),
-);
-
-function isDefaultStyle(style: StyledChar["style"]): boolean {
-  return (
-    style.color.toUpperCase() === DEFAULT_TEXT_COLOR &&
-    !style.bold &&
-    !style.italic &&
-    !style.underline &&
-    !style.strike &&
-    !style.obfuscated
-  );
-}
-
-function encodeStyledLine(line: StyledChar[]): string {
-  let output = "";
-  let previous: StyledChar["style"] | null = null;
-  for (const styled of line) {
-    if (
-      styled.char === "\n" ||
-      !previous ||
-      previous.color !== styled.style.color ||
-      previous.bold !== styled.style.bold ||
-      previous.italic !== styled.style.italic ||
-      previous.underline !== styled.style.underline ||
-      previous.strike !== styled.style.strike ||
-      previous.obfuscated !== styled.style.obfuscated
-    ) {
-      if (isDefaultStyle(styled.style)) {
-        if (previous && !isDefaultStyle(previous)) output += "\u00a7r";
-      } else {
-        output += "\u00a7r";
-        output += `\u00a7${COLOR_CODE_BY_HEX.get(styled.style.color.toUpperCase()) ?? "f"}`;
-        if (styled.style.bold) output += "\u00a7l";
-        if (styled.style.italic) output += "\u00a7o";
-        if (styled.style.underline) output += "\u00a7n";
-        if (styled.style.strike) output += "\u00a7m";
-        if (styled.style.obfuscated) output += "\u00a7k";
-      }
-      previous = styled.style;
-    }
-    output += styled.char;
-  }
-  return output;
-}
-
-export interface WrappedMotdLine {
-  motd: string;
-  length: number;
-}
-
-/** Wrap MOTD text while keeping its formatting, returning text + visible character length. */
-export function wrapMotdLines(
-  input: string,
-  maxChars: number,
-  baseColor = DEFAULT_TEXT_COLOR,
-): WrappedMotdLine[] {
-  return wrapMotd(input, maxChars, baseColor).map((line) => ({
-    motd: encodeStyledLine(line),
-    length: line.length,
-  }));
+function shadowColorFor(style: MinecraftTextStyle, opacity: number): Rgba {
+  const alpha = Math.round(255 * opacity);
+  return hexToRgba(style.shadowColor ?? darkenMinecraftColor(style.color), alpha);
 }
 
 export class HudPainter {
@@ -157,10 +65,6 @@ export class HudPainter {
     this.data = frame.data;
     this.frameWidth = frame.width;
     this.frameHeight = frame.height;
-  }
-
-  color(hex: string, alpha = 255): Rgba {
-    return hexToRgba(hex, alpha);
   }
 
   fillRect(x: number, y: number, w: number, h: number, color: Rgba): void {
@@ -239,83 +143,105 @@ export class HudPainter {
     }
   }
 
-  layoutText(
-    text: string,
-    options: Pick<TextDrawOptions, "color" | "fontScale" | "maxWidth"> = {},
-  ): TextBlockMetrics {
+  /* ------------------------------------------------------------------ */
+  /* Vanilla font rendering for rich styled runs                         */
+  /* ------------------------------------------------------------------ */
+
+  layoutStyled(
+    runs: readonly MinecraftTextRun[],
+    options: Pick<StyledTextDrawOptions, "fontScale" | "maxWidth"> = {},
+  ): StyledTextMetrics {
     const fontScale = Math.max(1, Math.trunc(options.fontScale ?? 1));
-    const maxChars =
+    const lines =
       options.maxWidth === undefined
-        ? Number.POSITIVE_INFINITY
-        : Math.floor(options.maxWidth / (PIXEL_FONT_ADVANCE * fontScale));
-    const lines = wrapMotd(text, maxChars, options.color ?? DEFAULT_TEXT_COLOR);
-    const longest = lines.reduce((max, line) => Math.max(max, line.length), 0);
+        ? splitRunsToLines(runs)
+        : wrapStyledRuns(runs, Math.max(1, options.maxWidth / fontScale));
+    const width = lines.reduce((max, line) => Math.max(max, measureRunsWidth(line, fontScale)), 0);
     return {
       lines,
       lineCount: lines.length,
-      width: longest * PIXEL_FONT_ADVANCE * fontScale,
-      height: lines.length * PIXEL_FONT_LINE_HEIGHT * fontScale,
+      width,
+      height: lines.length * MINECRAFT_LINE_HEIGHT * fontScale,
     };
   }
 
-  drawTextBlock(
-    metrics: TextBlockMetrics,
+  drawStyledLines(
+    lines: readonly MinecraftStyledLine[],
     x: number,
     y: number,
-    options: TextDrawOptions = {},
+    options: StyledTextDrawOptions = {},
   ): void {
     const fontScale = Math.max(1, Math.trunc(options.fontScale ?? 1));
-    const advance = PIXEL_FONT_ADVANCE * fontScale;
-    const lineHeight = options.lineHeight ?? PIXEL_FONT_LINE_HEIGHT * fontScale;
+    const lineHeight = options.lineHeight ?? MINECRAFT_LINE_HEIGHT * fontScale;
     const shadow = options.shadow !== false;
     const align = options.align ?? "left";
-    const sourceLines = metrics.lines;
-    let lines = sourceLines;
-    if (options.maxLines !== undefined && sourceLines.length > options.maxLines) {
-      lines =
+    let visibleLines = lines;
+    if (options.maxLines !== undefined && lines.length > options.maxLines) {
+      visibleLines =
         options.maxLinesMode === "last"
-          ? sourceLines.slice(sourceLines.length - options.maxLines)
-          : sourceLines.slice(0, options.maxLines);
+          ? lines.slice(lines.length - options.maxLines)
+          : lines.slice(0, options.maxLines);
     }
     const opacity = Math.max(0, Math.min(255, options.alpha ?? 255)) / 255;
-    const [shadowR, shadowG, shadowB] = hexToRgba(TEXT_SHADOW_COLOR, 210);
-    for (let lineIndex = 0; lineIndex < lines.length; lineIndex += 1) {
-      const line = lines[lineIndex]!;
-      const lineWidth = line.length * advance;
+    const atlas = getMinecraftFontAtlas();
+
+    for (let lineIndex = 0; lineIndex < visibleLines.length; lineIndex += 1) {
+      const line = visibleLines[lineIndex]!;
+      const lineWidth = measureRunsWidth(line, fontScale);
       const startX = align === "center" ? x - lineWidth / 2 : align === "right" ? x - lineWidth : x;
       const lineY = y + lineIndex * lineHeight;
-      for (let charIndex = 0; charIndex < line.length; charIndex += 1) {
-        const styled = line[charIndex]!;
-        const rows = glyphRows(styled.char);
-        const charX = startX + charIndex * advance;
-        const [colorR, colorG, colorB] = hexToRgba(styled.style.color);
-        const color: Rgba = [colorR, colorG, colorB, Math.round(255 * opacity)];
-        const shadowAlpha = Math.round(210 * opacity);
-        if (shadow) {
-          this.drawGlyph(
-            rows,
-            charX + fontScale,
-            lineY + fontScale,
-            fontScale,
-            [shadowR, shadowG, shadowB, shadowAlpha],
-            styled.style.bold,
-          );
+      if (shadow) {
+        this.drawStyledLinePass(line, startX, lineY, fontScale, opacity, atlas, true);
+      }
+      this.drawStyledLinePass(line, startX, lineY, fontScale, opacity, atlas, false);
+    }
+  }
+
+  private drawStyledLinePass(
+    line: MinecraftStyledLine,
+    startX: number,
+    lineY: number,
+    fontScale: number,
+    opacity: number,
+    atlas: ReturnType<typeof getMinecraftFontAtlas>,
+    shadow: boolean,
+  ): void {
+    let penX = startX;
+    const offset = shadow ? fontScale : 0;
+    for (const run of line) {
+      const style = run.style;
+      const color = shadow
+        ? shadowColorFor(style, opacity)
+        : hexToRgba(style.color, Math.round(255 * opacity));
+      const runStart = penX;
+      for (const char of run.text) {
+        const advance = codePointWidth(char, style) * fontScale;
+        if (char !== " " && char !== "\t") {
+          const glyph = atlas?.glyph(char) ?? null;
+          if (glyph) {
+            this.drawAtlasGlyph(glyph, penX + offset, lineY + offset, fontScale, color, style);
+          } else {
+            this.drawFallbackGlyph(char, penX + offset, lineY + offset, fontScale, color, style);
+          }
         }
-        this.drawGlyph(rows, charX, lineY, fontScale, color, styled.style.bold);
-        if (styled.style.underline) {
+        penX += advance;
+      }
+      if (style.underline || style.strike) {
+        const runWidth = penX - runStart;
+        if (style.underline) {
           this.fillRect(
-            charX,
-            lineY + (PIXEL_FONT_HEIGHT + 1) * fontScale,
-            advance,
+            runStart + offset,
+            lineY + MINECRAFT_FONT_HEIGHT * fontScale + offset,
+            runWidth,
             fontScale,
             color,
           );
         }
-        if (styled.style.strike) {
+        if (style.strike) {
           this.fillRect(
-            charX,
-            lineY + Math.floor(PIXEL_FONT_HEIGHT / 2) * fontScale,
-            advance,
+            runStart + offset,
+            lineY + 4 * fontScale + offset,
+            runWidth,
             fontScale,
             color,
           );
@@ -324,35 +250,65 @@ export class HudPainter {
     }
   }
 
-  private drawGlyph(
-    rows: readonly string[],
+  private drawAtlasGlyph(
+    glyph: FontAtlasGlyph,
     x: number,
     y: number,
     fontScale: number,
     color: Rgba,
-    bold: boolean,
+    style: MinecraftTextStyle,
   ): void {
-    for (let row = 0; row < PIXEL_FONT_HEIGHT; row += 1) {
-      const line = rows[row] ?? "";
-      for (let col = 0; col < PIXEL_FONT_WIDTH; col += 1) {
-        if (line[col] !== "#") continue;
-        this.fillRect(x + col * fontScale, y + row * fontScale, fontScale, fontScale, color);
-        if (bold) {
-          this.fillRect(
-            x + (col + 1) * fontScale,
-            y + row * fontScale,
-            fontScale,
-            fontScale,
-            color,
-          );
+    for (let row = 0; row < 8; row += 1) {
+      const italicShift = style.italic ? Math.floor((7 - row) / 2) : 0;
+      for (let col = 0; col < 8; col += 1) {
+        const coverage = glyph.pixels[row * 8 + col] ?? 0;
+        if (coverage <= 0) continue;
+        const pixelColor: Rgba =
+          coverage >= 255
+            ? color
+            : [color[0], color[1], color[2], Math.round((color[3] * coverage) / 255)];
+        const px = x + (col + italicShift) * fontScale;
+        const py = y + row * fontScale;
+        this.fillRect(px, py, fontScale, fontScale, pixelColor);
+        if (style.bold) {
+          this.fillRect(px + fontScale, py, fontScale, fontScale, pixelColor);
         }
       }
     }
   }
 
-  drawText(text: string, x: number, y: number, options: TextDrawOptions = {}): TextBlockMetrics {
-    const metrics = this.layoutText(text, options);
-    this.drawTextBlock(metrics, x, y, options);
+  private drawFallbackGlyph(
+    char: string,
+    x: number,
+    y: number,
+    fontScale: number,
+    color: Rgba,
+    style: MinecraftTextStyle,
+  ): void {
+    const rows = glyphRows(char);
+    for (let row = 0; row < FALLBACK_GLYPH_HEIGHT; row += 1) {
+      const line = rows[row] ?? "";
+      const italicShift = style.italic ? Math.floor((7 - row) / 2) : 0;
+      for (let col = 0; col < FALLBACK_GLYPH_WIDTH; col += 1) {
+        if (line[col] !== "#") continue;
+        const px = x + (col + italicShift) * fontScale;
+        const py = y + row * fontScale;
+        this.fillRect(px, py, fontScale, fontScale, color);
+        if (style.bold) {
+          this.fillRect(px + fontScale, py, fontScale, fontScale, color);
+        }
+      }
+    }
+  }
+
+  drawStyledText(
+    runs: readonly MinecraftTextRun[],
+    x: number,
+    y: number,
+    options: StyledTextDrawOptions = {},
+  ): StyledTextMetrics {
+    const metrics = this.layoutStyled(runs, options);
+    this.drawStyledLines(metrics.lines, x, y, options);
     return metrics;
   }
 

@@ -7,22 +7,26 @@ import type {
 } from "@shared/contracts/models";
 import { parseSearchQuery } from "@shared/search";
 import { Info } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { PacketRenderTab } from "@/renderer/features/monitor/render/PacketRenderTab";
 import { WikiTab } from "@/renderer/features/monitor/wiki/WikiTab";
 import { ExportLocationDialog } from "@/renderer/features/transfer/ExportLocationDialog";
 import { useAppStore } from "@/renderer/store/appStore";
 import { PacketDetailActions } from "./PacketDetailActions";
 import { PacketDetailHeader } from "./PacketDetailHeader";
 import { DetailEmpty, DetailErrorState, DetailSkeleton, MatchBar } from "./PacketDetailParts";
-import { type DetailTab, PacketDetailTabs } from "./PacketDetailTabs";
+import { PacketDetailTabs } from "./PacketDetailTabs";
 import { PreviewPane } from "./PacketPreviewPane";
 import {
   buildMatchIndexByView,
   clipMatchesToPreview,
+  type DetailTab,
   getPacketActionState,
+  hasPacketRender,
   otherContentViewsWithMatches,
   type PacketActionKind,
   pickAutoContentTab,
+  resolveVisibleDetailTab,
 } from "./packetDetailModel";
 import { usePacketFieldLink } from "./usePacketFieldLink";
 
@@ -63,7 +67,22 @@ export function PacketDetailPanel({ stacked }: { stacked: boolean }) {
   } | null>(null);
   const [matchCursors, setMatchCursors] =
     useState<Record<ContentView, number>>(EMPTY_MATCH_CURSORS);
+  const [renderUnavailableIds, setRenderUnavailableIds] = useState<ReadonlySet<number>>(
+    () => new Set(),
+  );
   const autoTabKeyRef = useRef<string | null>(null);
+
+  const markRenderUnavailable = useCallback((detailId: number) => {
+    setRenderUnavailableIds((current) => {
+      if (current.has(detailId)) return current;
+      const next = new Set(current);
+      next.add(detailId);
+      return next;
+    });
+  }, []);
+  const renderAvailable =
+    hasPacketRender(summary, detail) && !(detail !== null && renderUnavailableIds.has(detail.id));
+  const visibleTab = resolveVisibleDetailTab(activeTab, renderAvailable);
 
   /* ------------------- Field map and Hex ↔ JSON linking ------------------ */
 
@@ -127,6 +146,11 @@ export function PacketDetailPanel({ stacked }: { stacked: boolean }) {
     const target = pickAutoContentTab(appliedParsed.preferredViews, matchesForPacket.counts);
     if (target) setActiveTab(target);
   }, [matchesKey, matchesForPacket, appliedParsed.preferredViews]);
+
+  // When Render is open and the selected packet cannot be rendered, fall back to Json.
+  useEffect(() => {
+    if (visibleTab !== activeTab) setActiveTab(visibleTab);
+  }, [visibleTab, activeTab]);
 
   // Byte offsets beyond the 64 KB preview cannot be highlighted in the hex/strings viewers.
   const previewBytes = detail ? detail.preview.rawHex.length / 2 : 0;
@@ -201,7 +225,8 @@ export function PacketDetailPanel({ stacked }: { stacked: boolean }) {
       : undefined);
   const validationDiagnostic =
     validation?.diagnostic ?? summary.diagnostic ?? "Packet could not be decoded.";
-  const activeView: ContentView | null = activeTab === "wiki" ? null : activeTab;
+  const activeView: ContentView | null =
+    visibleTab === "hex" || visibleTab === "json" || visibleTab === "strings" ? visibleTab : null;
   const matchCounts = {
     hex: hexMatches.length,
     json: jsonMatches.length,
@@ -224,9 +249,10 @@ export function PacketDetailPanel({ stacked }: { stacked: boolean }) {
         />
 
         <PacketDetailTabs
-          activeTab={activeTab}
+          activeTab={visibleTab}
           onTabChange={setActiveTab}
           matchesForPacket={matchesForPacket}
+          showRender={renderAvailable}
         />
 
         {matchesForPacket && activeView ? (
@@ -256,13 +282,13 @@ export function PacketDetailPanel({ stacked }: { stacked: boolean }) {
 
         {/* Tab content */}
         <div className="relative flex min-h-0 flex-1 flex-col">
-          {activeTab === "wiki" ? (
+          {visibleTab === "wiki" ? (
             <WikiTab packet={summary} wikiUrl={wikiUrl} />
           ) : metadataOnly ? (
             <div
               role="tabpanel"
-              id={`detail-panel-${activeTab}`}
-              aria-labelledby={`detail-tab-${activeTab}`}
+              id={`detail-panel-${visibleTab}`}
+              aria-labelledby={`detail-tab-${visibleTab}`}
               className="flex min-h-0 flex-1 flex-col items-center justify-center gap-2 border-t border-line px-6 py-8 text-center"
             >
               <Info className="size-5 text-amber-300" aria-hidden="true" />
@@ -279,10 +305,16 @@ export function PacketDetailPanel({ stacked }: { stacked: boolean }) {
             />
           ) : !detail ? (
             <DetailSkeleton />
+          ) : visibleTab === "render" ? (
+            <PacketRenderTab
+              key={detail.id}
+              detail={detail}
+              onUnsupported={() => markRenderUnavailable(detail.id)}
+            />
           ) : (
             <PreviewPane
-              key={activeTab}
-              tab={activeTab}
+              key={visibleTab}
+              tab={visibleTab}
               detail={detail}
               hexMatches={hexMatches}
               stringMatches={stringMatches}

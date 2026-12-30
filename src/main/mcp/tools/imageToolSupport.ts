@@ -105,6 +105,10 @@ const hudOptionsSchema = z
       .boolean()
       .optional()
       .describe("Draw an open container/inventory menu (default true)."),
+    showDialog: z
+      .boolean()
+      .optional()
+      .describe("Draw an active 1.21.6+ dialog screen (default true)."),
     showTitle: z.boolean().optional().describe("Draw title and subtitle text (default true)."),
     showCrosshair: z.boolean().optional().describe("Draw the crosshair (default true)."),
     showEffects: z.boolean().optional().describe("Draw active potion effects (default true)."),
@@ -134,6 +138,7 @@ function compactHudOptions(input: z.infer<typeof hudOptionsSchema>): HudRenderOp
     ...(input.showActionBar !== undefined ? { showActionBar: input.showActionBar } : {}),
     ...(input.showHotbar !== undefined ? { showHotbar: input.showHotbar } : {}),
     ...(input.showMenu !== undefined ? { showMenu: input.showMenu } : {}),
+    ...(input.showDialog !== undefined ? { showDialog: input.showDialog } : {}),
     ...(input.showTitle !== undefined ? { showTitle: input.showTitle } : {}),
     ...(input.showCrosshair !== undefined ? { showCrosshair: input.showCrosshair } : {}),
     ...(input.showEffects !== undefined ? { showEffects: input.showEffects } : {}),

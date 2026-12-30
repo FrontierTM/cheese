@@ -47,6 +47,7 @@ import { AppSettingsService } from "@/main/app/settings/AppSettingsService";
 import { TransferRequestBroker } from "@/main/app/transfer/transferRequests";
 import { ActiveSessionService } from "@/main/bots/ActiveSessionService";
 import { BotService } from "@/main/bots/BotService";
+import { GuiDebugService } from "@/main/bots/gui/GuiDebugService";
 import { RenderService } from "@/main/bots/RenderService";
 import { SessionPacketMonitor } from "@/main/bots/SessionPacketMonitor";
 import { SessionRenderService } from "@/main/bots/SessionRenderService";
@@ -109,6 +110,7 @@ export class AppService {
   private readonly accountActions: AccountActionsService;
   private readonly captureTransfer: CaptureTransferService;
   private readonly packetMonitor: SessionPacketMonitor;
+  private readonly guiDebug: GuiDebugService;
   private readonly renderService: RenderService;
   private readonly sessionRender: SessionRenderService;
   private readonly bots: BotService;
@@ -181,6 +183,7 @@ export class AppService {
       onChanged: (snapshot) => this.emit("interceptChanged", { snapshot }),
     });
     this.packetMonitor = new SessionPacketMonitor({ now: this.now });
+    this.guiDebug = new GuiDebugService(this.packetMonitor, this.now);
     this.renderService = new RenderService({
       dataDir: options.dataDir,
       downloadsDir: options.downloadsDir,
@@ -274,6 +277,7 @@ export class AppService {
       this.sessionRender,
       this.renderService,
       this.packetMonitor,
+      this.guiDebug,
     );
     this.liveView = new LiveViewService({
       dataDir: options.dataDir,
@@ -299,6 +303,10 @@ export class AppService {
 
   getActiveSessionService(): ActiveSessionService {
     return this.activeSession;
+  }
+
+  getGuiDebugService(): GuiDebugService {
+    return this.guiDebug;
   }
 
   getLiveViewState(): LiveViewState {
@@ -805,6 +813,7 @@ export class AppService {
     await this.mcp.dispose();
     await this.bots.dispose();
     this.sessionRender.dispose();
+    this.guiDebug.dispose();
     this.packetMonitor.dispose();
     await this.stopListening();
     this.transferRequests.cancelAll();

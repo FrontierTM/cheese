@@ -1114,7 +1114,8 @@ describe("proxied session rendering", () => {
       });
       expect(doubleClick.clicked).toBe(true);
       await waitUntil(
-        () => clicks.some((packet) => packet.mode === 5) && clicks.some((packet) => packet.mode === 6),
+        () =>
+          clicks.some((packet) => packet.mode === 5) && clicks.some((packet) => packet.mode === 6),
         3000,
         "drag and double click packets",
       );

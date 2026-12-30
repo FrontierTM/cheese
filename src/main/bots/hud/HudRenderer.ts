@@ -1,3 +1,14 @@
+import {
+  type DialogView,
+  defaultTextStyle,
+  hexToRgba,
+  type MinecraftStyledLine,
+  type MinecraftTextRun,
+  measureRunsWidth,
+  measureTextWidth,
+  parseLegacyRuns,
+  wrapStyledRuns,
+} from "@shared/minecraft";
 import type { Frame } from "mineflayer-headless-render";
 import { clamp } from "../entities/geometry";
 import type {
@@ -6,15 +17,15 @@ import type {
   BotHudState,
   BotItemStack,
   BotScoreboard,
+  BotTabListPlayer,
   BotWindowSnapshot,
   HudRenderOptions,
 } from "../types";
-import { HudPainter, type Rgba, textCharsForWidth, wrapMotdLines } from "./HudPainter";
+import { HudPainter, type Rgba } from "./HudPainter";
 import { ItemIconResolver } from "./itemIcons";
-import { DEFAULT_TEXT_COLOR, hexToRgba } from "./motd";
 import { ARMOR_SPRITE, BUBBLE_SPRITE, HEART_SPRITE, HUNGER_SPRITE } from "./sprites";
 
-export interface HudRenderResult {
+interface HudRenderResult {
   surfaces: string[];
   scale: number;
 }
@@ -59,9 +70,24 @@ const BUBBLE_PALETTE: Record<string, Rgba> = {
   B: hexToRgba("#49A8FF"),
   W: hexToRgba("#D6F2FF"),
 };
+const EFFECT_COLOR = "#AAAAAA";
+const SCORE_COLOR = "#FF5555";
 
 function chooseScale(width: number): number {
   return clamp(Math.round(width / 640), 1, 3);
+}
+
+function motdToRuns(motd: string, color?: string): MinecraftTextRun[] {
+  return parseLegacyRuns(motd, defaultTextStyle(color ? { color } : {}));
+}
+
+function wrapRuns(
+  runs: readonly MinecraftTextRun[],
+  maxWidth: number,
+  maxLines?: number,
+): MinecraftStyledLine[] {
+  const lines = wrapStyledRuns(runs, Math.max(1, maxWidth));
+  return maxLines === undefined ? lines : lines.slice(0, maxLines);
 }
 
 function drawCrosshair(painter: HudPainter): void {
@@ -90,7 +116,8 @@ function drawTitle(painter: HudPainter, hud: BotHudState): boolean {
   let y = painter.height < 200 ? 18 : 42;
   if (title.title) {
     const fontScale = painter.width >= 420 ? 2 : 1;
-    const metrics = painter.drawText(title.title, centerX, y, {
+    const runs = motdToRuns(title.title);
+    const metrics = painter.drawStyledText(runs, centerX, y, {
       fontScale,
       align: "center",
       maxWidth: painter.width - 24,
@@ -99,7 +126,7 @@ function drawTitle(painter: HudPainter, hud: BotHudState): boolean {
     y += Math.min(metrics.lineCount, 2) * 9 * fontScale + 4;
   }
   if (title.subtitle) {
-    painter.drawText(title.subtitle, centerX, y, {
+    painter.drawStyledText(motdToRuns(title.subtitle), centerX, y, {
       align: "center",
       maxWidth: painter.width - 24,
       maxLines: 2,
@@ -114,10 +141,8 @@ function drawBossBars(painter: HudPainter, bars: BotBossBar[]): boolean {
   const x = Math.round((painter.width - barWidth) / 2);
   let y = 8;
   for (const bar of bars.slice(0, 5)) {
-    const titleMetrics = painter.layoutText(bar.titleMotd || bar.title, {
-      maxWidth: barWidth,
-    });
-    painter.drawTextBlock(titleMetrics, painter.width / 2, y, {
+    const runs = motdToRuns(bar.titleMotd || bar.title);
+    painter.drawStyledLines(wrapRuns(runs, barWidth, 1), painter.width / 2, y, {
       align: "center",
       maxLines: 1,
       shadow: true,
@@ -145,29 +170,39 @@ function drawScoreboard(painter: HudPainter, sidebar: BotScoreboard | null): boo
   const items = sidebar.items.slice(0, 15);
   const padding = 4;
   const maxPanelWidth = Math.min(236, Math.max(96, painter.width * 0.46));
-  const scoreWidth = Math.max(0, ...items.map((item) => String(item.value).length)) * 6;
-  const maxTextChars = Math.max(
-    8,
-    Math.floor((maxPanelWidth - padding * 2 - (scoreWidth > 0 ? scoreWidth + 4 : 0)) / 6),
+  const scoreWidth = Math.max(
+    0,
+    ...items.map((item) =>
+      item.value === 0 ? 0 : measureTextWidth(String(item.value), { bold: false }),
+    ),
   );
-  const titleChars = textCharsForWidth(maxPanelWidth - padding * 2);
-  const titleLines = wrapMotdLines(sidebar.titleMotd || sidebar.title, titleChars);
-  const itemLines: Array<{ motd: string; length: number; score: number | null }> = [];
+  const maxTextWidth = Math.max(
+    16,
+    maxPanelWidth - padding * 2 - (scoreWidth > 0 ? scoreWidth + 4 : 0),
+  );
+  const titleLines = wrapRuns(
+    motdToRuns(sidebar.titleMotd || sidebar.title),
+    maxPanelWidth - padding * 2,
+    2,
+  );
+  const itemLines: Array<{ line: MinecraftStyledLine; score: number | null }> = [];
   for (const item of items) {
-    const wrapped = wrapMotdLines(item.displayMotd || item.displayName, maxTextChars);
+    const wrapped = wrapRuns(motdToRuns(item.displayMotd || item.displayName), maxTextWidth);
     wrapped.forEach((line, index) => {
       itemLines.push({
-        ...line,
+        line,
         score: index === wrapped.length - 1 ? item.value : null,
       });
     });
   }
   const longest = Math.max(
-    ...titleLines.map((line) => line.length * 6),
-    ...itemLines.map((line) => line.length * 6 + (line.score === null ? 0 : scoreWidth + 4)),
     0,
+    ...titleLines.map((line) => measureRunsWidth(line)),
+    ...itemLines.map(
+      (entry) => measureRunsWidth(entry.line) + (entry.score === null ? 0 : scoreWidth + 4),
+    ),
   );
-  const panelWidth = Math.min(maxPanelWidth, longest + padding * 2);
+  const panelWidth = Math.min(maxPanelWidth, Math.max(32, longest + padding * 2));
   const titleHeight = titleLines.length * 9;
   const panelHeight =
     padding * 2 + titleHeight + (itemLines.length > 0 ? 2 : 0) + itemLines.length * 9;
@@ -176,21 +211,18 @@ function drawScoreboard(painter: HudPainter, sidebar: BotScoreboard | null): boo
   painter.fillRect(x, y, panelWidth, panelHeight, hexToRgba("#000000", 128));
 
   let cursorY = y + padding;
-  const titleMetrics = painter.layoutText(sidebar.titleMotd || sidebar.title, {
-    maxWidth: panelWidth - padding * 2,
-  });
-  painter.drawTextBlock(titleMetrics, x + panelWidth / 2, cursorY, {
+  painter.drawStyledLines(titleLines, x + panelWidth / 2, cursorY, {
     align: "center",
     maxLines: 2,
   });
   cursorY += titleHeight + 2;
-  for (const line of itemLines) {
-    painter.drawText(line.motd, x + padding, cursorY, { shadow: true, maxLines: 1 });
-    if (line.score !== null) {
-      painter.drawText(String(line.score), x + panelWidth - padding, cursorY, {
-        color: "#FF5555",
+  for (const entry of itemLines) {
+    painter.drawStyledLines([entry.line], x + padding, cursorY, { maxLines: 1 });
+    if (entry.score !== null) {
+      const scoreRuns = motdToRuns(String(entry.score), SCORE_COLOR);
+      painter.drawStyledLines([scoreRuns], x + panelWidth - padding, cursorY, {
         align: "right",
-        shadow: true,
+        maxLines: 1,
       });
     }
     cursorY += 9;
@@ -201,11 +233,11 @@ function drawScoreboard(painter: HudPainter, sidebar: BotScoreboard | null): boo
 function drawChat(painter: HudPainter, hud: BotHudState): boolean {
   if (hud.chat.length === 0) return false;
   const maxLines = 10;
-  const usableChars = textCharsForWidth(painter.width - 12);
-  const lines: string[] = [];
+  const maxWidth = Math.max(16, painter.width - 12);
+  const lines: MinecraftStyledLine[] = [];
   for (const message of hud.chat) {
-    const wrapped = wrapMotdLines(message.motd || message.text, usableChars);
-    for (const line of wrapped) lines.push(line.motd);
+    const wrapped = wrapRuns(motdToRuns(message.motd || message.text), maxWidth);
+    for (const line of wrapped) lines.push(line);
   }
   const visible = lines.slice(-maxLines);
   if (visible.length === 0) return false;
@@ -214,7 +246,10 @@ function drawChat(painter: HudPainter, hud: BotHudState): boolean {
   const y = Math.round(painter.height - 44 - bandHeight);
   painter.fillRect(0, y, painter.width, bandHeight, hexToRgba("#000000", 118));
   visible.forEach((line, index) => {
-    painter.drawText(line, 4, y + 2 + index * lineHeight, { shadow: true, maxLines: 1 });
+    painter.drawStyledLines([line], 4, y + 2 + index * lineHeight, {
+      shadow: true,
+      maxLines: 1,
+    });
   });
   return true;
 }
@@ -226,15 +261,22 @@ function pingColor(ping: number | null): string {
   return "#FF5555";
 }
 
+function tabPlayerRuns(player: BotTabListPlayer): MinecraftTextRun[] {
+  return motdToRuns(player.displayNameMotd || player.displayName || player.name);
+}
+
 function drawTabList(painter: HudPainter, hud: BotHudState): boolean {
   const { tabList } = hud;
   if (tabList.players.length === 0 && !tabList.header && !tabList.footer) return false;
   const panelWidth = Math.min(painter.width - 20, 360);
   const padding = 6;
   const innerWidth = panelWidth - padding * 2;
-  const chars = textCharsForWidth(innerWidth);
-  const headerLines = tabList.header ? wrapMotdLines(tabList.headerMotd, chars) : [];
-  const footerLines = tabList.footer ? wrapMotdLines(tabList.footerMotd, chars) : [];
+  const headerLines = tabList.header
+    ? wrapRuns(motdToRuns(tabList.headerMotd || tabList.header), innerWidth, 4)
+    : [];
+  const footerLines = tabList.footer
+    ? wrapRuns(motdToRuns(tabList.footerMotd || tabList.footer), innerWidth, 4)
+    : [];
   const maxRows = Math.max(4, Math.floor((painter.height - 82) / 9));
   const players = tabList.players.slice(0, 120);
   const rowsPerColumn = Math.max(1, Math.min(20, maxRows));
@@ -254,10 +296,12 @@ function drawTabList(painter: HudPainter, hud: BotHudState): boolean {
   painter.fillRect(x, y, 1, panelHeight, hexToRgba("#FFFFFF", 40));
   painter.fillRect(x + panelWidth - 1, y, 1, panelHeight, hexToRgba("#000000", 140));
   let cursorY = y + padding;
-  for (const line of headerLines.slice(0, 4)) {
-    painter.drawText(line.motd, x + panelWidth / 2, cursorY, { align: "center", shadow: true });
-    cursorY += 9;
-  }
+  painter.drawStyledLines(headerLines, x + panelWidth / 2, cursorY, {
+    align: "center",
+    shadow: true,
+    maxLines: 4,
+  });
+  cursorY += headerLines.length * 9;
   if (headerLines.length > 0) cursorY += 2;
   const columnWidth = innerWidth / columns;
   players.forEach((player, index) => {
@@ -266,24 +310,34 @@ function drawTabList(painter: HudPainter, hud: BotHudState): boolean {
     if (column >= columns || row >= rows) return;
     const px = x + padding + column * columnWidth;
     const py = cursorY + row * 9;
-    const nameChars = Math.max(4, Math.floor(columnWidth / 6) - (player.ping === null ? 0 : 4));
-    const name =
-      player.name.length > nameChars ? `${player.name.slice(0, nameChars - 1)}…` : player.name;
-    painter.drawText(name, px, py, { shadow: true });
+    const pingWidth =
+      player.ping === null ? 0 : measureTextWidth(String(player.ping), { bold: false }) + 4;
+    const nameMaxWidth = Math.max(12, columnWidth - pingWidth - 2);
+    const nameLines = painter.layoutStyled(tabPlayerRuns(player), {
+      maxWidth: nameMaxWidth,
+    });
+    if (nameLines.lines[0]) {
+      painter.drawStyledLines([nameLines.lines[0]], px, py, {
+        shadow: true,
+        maxLines: 1,
+      });
+    }
     if (player.ping !== null) {
-      painter.drawText(String(player.ping), px + columnWidth - 3, py, {
-        color: pingColor(player.ping),
+      const pingRuns = motdToRuns(String(player.ping), pingColor(player.ping));
+      painter.drawStyledLines([pingRuns], px + columnWidth - 3, py, {
         align: "right",
         shadow: true,
+        maxLines: 1,
       });
     }
   });
   cursorY += playersHeight;
   if (footerLines.length > 0) cursorY += 2;
-  for (const line of footerLines.slice(0, 4)) {
-    painter.drawText(line.motd, x + panelWidth / 2, cursorY, { align: "center", shadow: true });
-    cursorY += 9;
-  }
+  painter.drawStyledLines(footerLines, x + panelWidth / 2, cursorY, {
+    align: "center",
+    shadow: true,
+    maxLines: 4,
+  });
   return true;
 }
 
@@ -305,7 +359,7 @@ function drawItemStack(
     }
     if (item.count > 1) {
       const countText = String(item.count);
-      painter.drawText(countText, x + size - 1, y + size - 9, {
+      painter.drawStyledLines([motdToRuns(countText)], x + size - 1, y + size - 9, {
         align: "right",
         shadow: true,
       });
@@ -341,7 +395,7 @@ function drawHotbar(painter: HudPainter, hud: BotHudState): { hotbarTop: number 
 
   // Selected item name, shown above the status bars.
   if (hud.heldItem) {
-    painter.drawText(hud.heldItem.displayName, W / 2, y - 39, {
+    painter.drawStyledText(motdToRuns(hud.heldItem.displayName), W / 2, y - 39, {
       align: "center",
       maxWidth: W - 20,
       maxLines: 1,
@@ -359,11 +413,15 @@ function drawHotbar(painter: HudPainter, hud: BotHudState): { hotbarTop: number 
     hexToRgba("#7CFC00"),
   );
   if (hud.experience.level > 0) {
-    painter.drawText(String(hud.experience.level), W / 2, xpY - 10, {
-      color: "#80FF20",
-      align: "center",
-      shadow: true,
-    });
+    painter.drawStyledLines(
+      [motdToRuns(String(hud.experience.level), "#80FF20")],
+      W / 2,
+      xpY - 10,
+      {
+        align: "center",
+        shadow: true,
+      },
+    );
   }
 
   // Status bars: hearts, armor, hunger, air, absorption.
@@ -452,12 +510,17 @@ function drawEffects(painter: HudPainter, effects: BotEffectState[]): boolean {
     const level = effect.amplifier > 0 ? ` ${effect.amplifier + 1}` : "";
     return `${effect.name}${level}  ${formatEffectDuration(effect)}`;
   });
-  const width = Math.max(...lines.map((line) => line.length * 6)) + 8;
+  const runs = lines.map((line) => motdToRuns(line, EFFECT_COLOR));
+  const width = Math.max(0, ...runs.map((line) => measureRunsWidth(line))) + 8;
   const x = Math.round(painter.width - width - 4);
   const y = 6;
   painter.fillRect(x, y, width, lines.length * 9 + 4, hexToRgba("#000000", 120));
-  lines.forEach((line, index) => {
-    painter.drawText(line, x + width - 4, y + 2 + index * 9, { align: "right", shadow: true });
+  runs.forEach((line, index) => {
+    painter.drawStyledLines([line], x + width - 4, y + 2 + index * 9, {
+      align: "right",
+      shadow: true,
+      maxLines: 1,
+    });
   });
   return true;
 }
@@ -481,12 +544,12 @@ function drawMenu(painter: HudPainter, menu: BotWindowSnapshot): void {
   );
   const padding = 7;
   const panelWidth = 9 * slotSize + padding * 2;
-  const titleMetrics = painter.layoutText(menu.titleMotd || menu.title, {
-    color: "#404040",
-    maxWidth: panelWidth - padding * 2,
-  });
-  const titleLines = Math.min(2, titleMetrics.lineCount);
-  const titleHeight = titleLines * 9;
+  const titleRuns = parseLegacyRuns(
+    menu.titleMotd || menu.title,
+    defaultTextStyle({ color: "#404040" }),
+  );
+  const titleLines = wrapRuns(titleRuns, panelWidth - padding * 2, 2);
+  const titleHeight = titleLines.length * 9;
   const contentHeight =
     (containerRows > 0 ? containerRows * slotSize : 0) +
     (containerRows > 0 && inventorySlots.length > 0 ? 6 : 0) +
@@ -504,7 +567,7 @@ function drawMenu(painter: HudPainter, menu: BotWindowSnapshot): void {
   painter.fillRect(panelX + panelWidth - 1, panelY, 1, panelHeight, hexToRgba("#555555"));
   painter.fillRect(panelX, panelY + panelHeight - 1, panelWidth, 1, hexToRgba("#555555"));
 
-  painter.drawTextBlock(titleMetrics, panelX + panelWidth / 2, panelY + padding, {
+  painter.drawStyledLines(titleLines, panelX + panelWidth / 2, panelY + padding, {
     align: "center",
     shadow: false,
     maxLines: 2,
@@ -546,14 +609,222 @@ function drawMenu(painter: HudPainter, menu: BotWindowSnapshot): void {
   }
 }
 
+/* ------------------------------------------------------------------ */
+/* 1.21.6+ dialog overlay                                              */
+/* ------------------------------------------------------------------ */
+
+function drawBevelButton(
+  painter: HudPainter,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  fill: Rgba,
+  light: Rgba,
+  dark: Rgba,
+): void {
+  painter.fillRect(x - 1, y - 1, w + 2, h + 2, BLACK);
+  painter.bevelRect(x, y, w, h, fill, light, dark);
+}
+
+/** Draw a Minecraft-styled 1.21.6+ dialog screen over the frame. */
+function drawDialog(painter: HudPainter, dialog: DialogView): void {
+  const screenW = painter.width;
+  const screenH = painter.height;
+  painter.fillRect(0, 0, screenW, screenH, hexToRgba("#000000", 155));
+
+  const padding = 10;
+  const panelWidth = Math.max(140, Math.min(screenW - 16, 320));
+  const innerWidth = panelWidth - padding * 2;
+  const titleLines = wrapRuns(parseLegacyRuns(dialog.titleMotd || dialog.title), innerWidth, 2);
+  const bodyLayouts: Array<{
+    entry: DialogView["body"][number];
+    lines: MinecraftStyledLine[];
+    height: number;
+  }> = [];
+  for (const entry of dialog.body.slice(0, 8)) {
+    const item = entry.kind === "item";
+    const lines = wrapRuns(
+      parseLegacyRuns(entry.textMotd || entry.text),
+      Math.max(16, innerWidth - (item ? 22 : 0)),
+      5,
+    );
+    const height = item ? Math.max(18, lines.length * 9) + 2 : Math.max(9, lines.length * 9);
+    bodyLayouts.push({ entry, lines, height });
+  }
+
+  const inputRows = dialog.inputs.slice(0, 8).map((input) => {
+    const labelRuns = parseLegacyRuns(input.labelMotd || input.label);
+    const valueRuns = parseLegacyRuns(input.valueMotd || input.valueText);
+    const interactive = input.type === "boolean" || input.type === "single_option";
+    return {
+      input,
+      labelLines: input.labelVisible
+        ? painter.layoutStyled(labelRuns, { maxWidth: innerWidth - 8 }).lines.slice(0, 1)
+        : [],
+      valueRuns,
+      valueLines: interactive
+        ? wrapRuns(valueRuns, innerWidth - 12, 1)
+        : painter.layoutStyled(valueRuns, { maxWidth: innerWidth - 12 }).lines.slice(0, 1),
+      height: (input.labelVisible ? 10 : 0) + (interactive ? 14 : 13) + 3,
+      interactive,
+    };
+  });
+
+  const buttonItems = [...dialog.buttons];
+  if (dialog.exitButton) buttonItems.push(dialog.exitButton);
+  const columns = Math.max(1, Math.min(3, dialog.columns || 1, Math.max(1, buttonItems.length)));
+  const gap = 4;
+  const buttonWidth = Math.floor((innerWidth - gap * (columns - 1)) / columns);
+  const buttonHeight = 16;
+  const buttonRows = Math.ceil(buttonItems.slice(0, 12).length / columns);
+  const buttonAreaHeight = buttonRows > 0 ? buttonRows * (buttonHeight + gap) + 4 : 0;
+
+  const titleHeight = titleLines.length > 0 ? titleLines.length * 9 + 4 : 0;
+  const bodyHeight = bodyLayouts.reduce((sum, item) => sum + item.height + 2, 0);
+  const inputsHeight = inputRows.reduce((sum, row) => sum + row.height, 0);
+  const panelHeight = Math.min(
+    screenH - 12,
+    padding * 2 + titleHeight + bodyHeight + inputsHeight + buttonAreaHeight,
+  );
+  const panelX = Math.round((screenW - panelWidth) / 2);
+  const panelY = Math.round((screenH - panelHeight) / 2);
+
+  painter.fillRect(panelX - 2, panelY - 2, panelWidth + 4, panelHeight + 4, BLACK);
+  painter.fillRect(panelX, panelY, panelWidth, panelHeight, hexToRgba("#1A1A1A", 238));
+  painter.fillRect(panelX, panelY, panelWidth, 1, hexToRgba("#FFFFFF", 48));
+  painter.fillRect(panelX, panelY, 1, panelHeight, hexToRgba("#FFFFFF", 48));
+  painter.fillRect(panelX, panelY + panelHeight - 2, panelWidth, 2, hexToRgba("#000000", 210));
+  painter.fillRect(panelX + panelWidth - 2, panelY, 2, panelHeight, hexToRgba("#000000", 180));
+
+  let cursorY = panelY + padding;
+  if (titleLines.length > 0) {
+    painter.drawStyledLines(titleLines, panelX + panelWidth / 2, cursorY, {
+      align: "center",
+      shadow: true,
+      maxLines: 2,
+    });
+    cursorY += titleHeight;
+  }
+  // Divider under the title.
+  if (titleLines.length > 0) {
+    painter.fillRect(panelX + padding, cursorY - 2, innerWidth, 1, hexToRgba("#FFFFFF", 26));
+  }
+
+  for (const body of bodyLayouts) {
+    const item = body.entry.kind === "item";
+    let textX = panelX + padding;
+    if (item) {
+      const iconSize = 16;
+      const itemId = body.entry.itemId ?? "minecraft:stone";
+      if (!painter.drawItem(itemId, textX, cursorY + 1, iconSize)) {
+        drawSlotFrame(painter, textX, cursorY + 1, iconSize);
+      }
+      if ((body.entry.itemCount ?? 1) > 1) {
+        painter.drawStyledLines(
+          [motdToRuns(String(body.entry.itemCount))],
+          textX + iconSize - 1,
+          cursorY + iconSize - 8,
+          { align: "right", shadow: true },
+        );
+      }
+      textX += iconSize + 6;
+    }
+    painter.drawStyledLines(body.lines, textX, cursorY, { shadow: true });
+    cursorY += body.height + 2;
+  }
+
+  for (const row of inputRows) {
+    let y = cursorY;
+    if (row.input.labelVisible && row.labelLines[0]) {
+      painter.drawStyledLines(row.labelLines, panelX + padding, y, {
+        shadow: true,
+        maxLines: 1,
+      });
+      y += 10;
+    }
+    const fieldX = panelX + padding;
+    const fieldWidth = innerWidth;
+    if (row.interactive) {
+      drawBevelButton(
+        painter,
+        fieldX,
+        y,
+        fieldWidth,
+        13,
+        hexToRgba("#5E5E5E", 245),
+        hexToRgba("#8C8C8C", 255),
+        hexToRgba("#2B2B2B", 255),
+      );
+      painter.drawStyledLines(row.valueLines, fieldX + fieldWidth / 2, y + 2, {
+        align: "center",
+        shadow: true,
+        maxLines: 1,
+      });
+      if (row.input.type === "boolean") {
+        painter.fillRect(
+          fieldX + fieldWidth - 5,
+          y + 3,
+          2,
+          2,
+          row.input.initial === true ? hexToRgba("#55FF55") : hexToRgba("#555555"),
+        );
+      }
+    } else {
+      painter.fillRect(fieldX - 1, y - 1, fieldWidth + 2, 14, BLACK);
+      painter.fillRect(fieldX, y, fieldWidth, 12, hexToRgba("#0C0C0C", 245));
+      painter.fillRect(fieldX, y, fieldWidth, 1, hexToRgba("#000000", 255));
+      painter.fillRect(fieldX, y, 1, 12, hexToRgba("#000000", 255));
+      painter.fillRect(fieldX, y + 11, fieldWidth, 1, hexToRgba("#FFFFFF", 35));
+      painter.drawStyledLines(row.valueLines, fieldX + 4, y + 2, {
+        maxLines: 1,
+        shadow: true,
+      });
+    }
+    cursorY += row.height;
+  }
+
+  if (buttonItems.length > 0) {
+    cursorY += 4;
+    const visibleButtons = buttonItems.slice(0, 12);
+    visibleButtons.forEach((button, index) => {
+      const col = index % columns;
+      const rowIndex = Math.floor(index / columns);
+      const bx = panelX + padding + col * (buttonWidth + gap);
+      const by = cursorY + rowIndex * (buttonHeight + gap);
+      drawBevelButton(
+        painter,
+        bx,
+        by,
+        buttonWidth,
+        buttonHeight,
+        hexToRgba("#6E6E6E", 250),
+        hexToRgba("#A8A8A8", 255),
+        hexToRgba("#303030", 255),
+      );
+      const labelLines = wrapRuns(
+        parseLegacyRuns(button.labelMotd || button.label),
+        Math.max(8, buttonWidth - 6),
+        1,
+      );
+      painter.drawStyledLines(labelLines, bx + buttonWidth / 2, by + 4, {
+        align: "center",
+        shadow: true,
+        maxLines: 1,
+      });
+    });
+  }
+}
+
 function drawDebug(painter: HudPainter, lines: string[]): boolean {
   if (lines.length === 0) return false;
-  const width = Math.max(...lines.map((line) => line.length * 6)) + 10;
+  const parsed = lines.map((line) => motdToRuns(line));
+  const width = Math.max(0, ...parsed.map((line) => measureRunsWidth(line))) + 10;
   const height = lines.length * 9 + 6;
   painter.fillRect(3, 3, width, height, hexToRgba("#000000", 145));
   painter.fillRect(3, 3, width, 1, hexToRgba("#FFFFFF", 42));
-  lines.forEach((line, index) => {
-    painter.drawText(line, 8, 6 + index * 9, { shadow: true, maxLines: 1 });
+  parsed.forEach((line, index) => {
+    painter.drawStyledLines([line], 8, 6 + index * 9, { shadow: true, maxLines: 1 });
   });
   return true;
 }
@@ -583,11 +854,16 @@ export function renderBotHud(
     hotbarTop = drawHotbar(painter, hud).hotbarTop;
   }
   if (options.showActionBar !== false && hud.actionBar?.text) {
-    painter.drawText(hud.actionBar.motd || hud.actionBar.text, painter.width / 2, hotbarTop - 55, {
-      align: "center",
-      maxWidth: painter.width - 16,
-      maxLines: 2,
-    });
+    painter.drawStyledText(
+      motdToRuns(hud.actionBar.motd || hud.actionBar.text),
+      painter.width / 2,
+      hotbarTop - 55,
+      {
+        align: "center",
+        maxWidth: painter.width - 16,
+        maxLines: 2,
+      },
+    );
     surfaces.push("actionBar");
   }
   if (options.showChat !== false && drawChat(painter, hud)) surfaces.push("chat");
@@ -601,12 +877,15 @@ export function renderBotHud(
     drawMenu(painter, hud.menu);
     surfaces.push("menu");
   }
-  if (options.showCrosshair !== false && !menuOpen) {
+  const dialogOpen = options.showDialog !== false && hud.dialog !== null;
+  if (dialogOpen && hud.dialog) {
+    drawDialog(painter, hud.dialog);
+    surfaces.push("dialog");
+  }
+  if (options.showCrosshair !== false && !menuOpen && !dialogOpen) {
     drawCrosshair(painter);
     surfaces.push("crosshair");
   }
   if (options.showHotbar !== false) surfaces.push("hotbar", "statusBars");
   return { surfaces, scale };
 }
-
-export { DEFAULT_TEXT_COLOR };

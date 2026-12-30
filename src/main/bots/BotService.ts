@@ -69,6 +69,7 @@ import type {
   ScreenshotInput,
   ScreenshotResult,
 } from "./types";
+import type { ClickSlotOverrides } from "./windowClick";
 
 export interface BotServiceOptions {
   dataDir: string;
@@ -1048,16 +1049,18 @@ export class BotService {
     slot: number,
     mouseButton: number,
     mode: number,
+    overrides?: ClickSlotOverrides,
   ): Promise<{
     clicked: true;
     slot: number;
     mouseButton: number;
     mode: number;
     menu: BotWindowSnapshot | null;
+    packet?: { name: string; params: Record<string, unknown> };
   }> {
     const session = this.resolveSession();
     const username = session.getInfo().username;
-    await session.clickSlot(slot, mouseButton, mode);
+    const result = await session.clickSlot(slot, mouseButton, mode, overrides);
     this.recordActivity({
       username,
       kind: "action",
@@ -1070,6 +1073,7 @@ export class BotService {
       mouseButton,
       mode,
       menu: serializeWindow(session.bot.currentWindow),
+      ...(result.packet ? { packet: result.packet } : {}),
     };
   }
 

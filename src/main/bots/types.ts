@@ -1,5 +1,6 @@
 import type { EventEmitter } from "node:events";
 import type { BotAuthMode, BotInfo, Point3 } from "@shared/contracts/bots";
+import type { DialogView } from "@shared/minecraft";
 
 export type {
   BotAuthMode,
@@ -28,6 +29,18 @@ export interface BotItemStack {
   maxDurability: number | null;
   enchanted: boolean;
   customName: string | null;
+  /** Flattened lore lines as plain text. */
+  lore: string[];
+  /** Flattened lore lines as legacy MOTD text. */
+  loreMotd: string[];
+  /** Simplified custom_data component / legacy custom NBT payload. */
+  customData: unknown;
+  /** Persistent-data-like payload from custom_data, when present. */
+  pdc: unknown;
+  /** Inventory slot index (9–44 for main/hotbar) when an item was mapped from a container window. */
+  inventorySlot?: number;
+  /** Window slot index where this item appeared, when it came from an open window snapshot. */
+  windowSlot?: number | null;
 }
 
 export interface BotWindowSnapshot {
@@ -42,8 +55,16 @@ export interface BotWindowSnapshot {
   hotbarStart: number;
   /** Item currently held on the mouse cursor inside this window. */
   cursorItem: BotItemStack | null;
-  /** @deprecated Use cursorItem; retained for older callers. */
-  selectedItem: BotItemStack | null;
+  /** Server window state id when known from a packet-derived snapshot. */
+  stateId?: number | null;
+  /** Unix epoch millisecond timestamp for packet-derived snapshots. */
+  timestamp?: number;
+  /** Live session packet sequence for packet-derived snapshots. */
+  sequence?: number;
+  /** Session source for packet-derived snapshots. */
+  source?: "bot" | "session";
+  /** Monotonic snapshot id inside the GUI debugger. */
+  snapshotId?: number;
 }
 
 export interface BotArmorSlots {
@@ -155,6 +176,10 @@ export interface BotTitleState {
 
 export interface BotTabListPlayer {
   name: string;
+  /** Formatted display name (component text), when the server sent one. */
+  displayName?: string;
+  /** Formatted display name as legacy MOTD text. */
+  displayNameMotd?: string;
   ping: number | null;
   gamemode: string | null;
 }
@@ -218,6 +243,8 @@ export interface BotHudState {
   title: BotTitleState | null;
   tabList: BotTabList;
   menu: BotWindowSnapshot | null;
+  /** Active 1.21.6+ dialog, when the server opened one with inline data. */
+  dialog: DialogView | null;
   effects: BotEffectState[];
   world: BotWorldState;
 }
@@ -467,6 +494,7 @@ export interface HudRenderOptions {
   showActionBar?: boolean;
   showHotbar?: boolean;
   showMenu?: boolean;
+  showDialog?: boolean;
   showTabList?: boolean;
   showTitle?: boolean;
   showCrosshair?: boolean;

@@ -1,11 +1,17 @@
 import { describe, expect, test } from "bun:test";
 import { EventEmitter } from "node:events";
+import {
+  measureRunsWidth,
+  parseLegacyRuns,
+  runsToMotd,
+  runsToPlainText,
+  wrapStyledRuns,
+} from "@shared/minecraft";
 import { BotSession } from "@/main/bots/BotSession";
 import { collectNearbyEntities, serializeWindow } from "@/main/bots/botState";
-import { HudPainter, textCharsForWidth, wrapMotdLines } from "@/main/bots/hud/HudPainter";
+import { HudPainter } from "@/main/bots/hud/HudPainter";
 import { renderBotHud } from "@/main/bots/hud/HudRenderer";
 import { ItemIconResolver } from "@/main/bots/hud/itemIcons";
-import { parseMotd } from "@/main/bots/hud/motd";
 import type { BotHudState, HudRenderOptions } from "@/main/bots/types";
 import { createFakeMineflayerBot, emitSampleHudEvents } from "../support/botFixtures";
 
@@ -233,12 +239,11 @@ describe("packet-derived HUD rendering", () => {
   });
 
   test("parses MOTD formatting and wraps text without losing colors", () => {
-    const parsed = parseMotd("\u00a7aGreen \u00a7lBold\u00a7r Plain");
-    const text = parsed.map((entry) => entry.char).join("");
-    expect(text).toBe("Green Bold Plain");
-    expect(parsed[0]?.style.color).toBe("#55FF55");
-    expect(parsed.find((entry) => entry.char === "B")?.style.bold).toBe(true);
-    expect(parsed.find((entry) => entry.char === "P")?.style).toEqual({
+    const runs = parseLegacyRuns("\u00a7aGreen \u00a7lBold\u00a7r Plain");
+    expect(runsToPlainText(runs)).toBe("Green Bold Plain");
+    expect(runs[0]?.style.color).toBe("#55FF55");
+    expect(runs.find((run) => run.text.includes("Bold"))?.style.bold).toBe(true);
+    expect(runs.find((run) => run.text.includes("Plain"))?.style).toEqual({
       color: "#FFFFFF",
       bold: false,
       italic: false,
@@ -247,11 +252,12 @@ describe("packet-derived HUD rendering", () => {
       obfuscated: false,
     });
 
-    const wrapped = wrapMotdLines("\u00a7aAAA BBB", 3);
-    expect(wrapped.map((line) => line.length)).toEqual([3, 3]);
-    expect(wrapped[0]?.motd).toContain("\u00a7a");
-    expect(wrapped[1]?.motd).toContain("\u00a7a");
-    expect(textCharsForWidth(300)).toBe(50);
+    const wrapped = wrapStyledRuns(parseLegacyRuns("\u00a7aAAA BBB"), 18);
+    expect(wrapped.map((line) => runsToPlainText(line).trim())).toEqual(["AAA", "BBB"]);
+    expect(wrapped.every((line) => measureRunsWidth(line) <= 18)).toBe(true);
+    for (const line of wrapped) {
+      expect(parseLegacyRuns(runsToMotd(line))[0]?.style.color).toBe("#55FF55");
+    }
     expect(
       new HudPainter(makeFrame(640, 360), {
         scale: 1,
@@ -262,10 +268,10 @@ describe("packet-derived HUD rendering", () => {
   });
 
   test("parses hex MOTD colors and hides unknown scoreboard formatting codes", () => {
-    const parsed = parseMotd("\u00a7#ff55ffEU \u00a7lPractice\u00a7v\u00a7?");
-    expect(parsed.map((entry) => entry.char).join("")).toBe("EU Practice");
-    expect(parsed[0]?.style.color).toBe("#FF55FF");
-    expect(parsed.find((entry) => entry.char === "P")?.style).toMatchObject({
+    const runs = parseLegacyRuns("\u00a7#ff55ffEU \u00a7lPractice\u00a7v\u00a7?");
+    expect(runsToPlainText(runs)).toBe("EU Practice");
+    expect(runs[0]?.style.color).toBe("#FF55FF");
+    expect(runs.find((run) => run.text.includes("Practice"))?.style).toMatchObject({
       color: "#FF55FF",
       bold: true,
     });

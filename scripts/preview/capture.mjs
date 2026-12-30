@@ -253,6 +253,62 @@ const scenarios = {
     await clickTab("Json");
     await sleep(250);
   },
+  async "monitor-render"() {
+    await load("live");
+    await waitForText("Follow tail");
+    await selectRow("player_chat");
+    await waitForText("Minecraft.Wiki");
+    await clickTab("Render");
+    await waitForText("Player chat");
+    await sleep(450);
+  },
+  async "monitor-render-outgoing"() {
+    await load("live");
+    await waitForText("Follow tail");
+    await selectRow("chat_message");
+    await waitForText("Minecraft.Wiki");
+    await clickTab("Render");
+    await waitForText("Outgoing chat");
+    await sleep(450);
+  },
+  async "monitor-render-gui"() {
+    await load("live");
+    await waitForText("Follow tail");
+    await selectRowVisible("window_items");
+    await waitForText("Minecraft.Wiki");
+    await clickTab("Render");
+    await waitForText("Container contents");
+    await sleep(450);
+  },
+  async "monitor-render-tab"() {
+    await load("live");
+    await waitForText("Follow tail");
+    await selectRowVisible("player_info");
+    await waitForText("Minecraft.Wiki");
+    await clickTab("Render");
+    await waitForText("Tab list players");
+    await sleep(450);
+  },
+  async "monitor-render-bossbar"() {
+    await load("live");
+    await waitForText("Follow tail");
+    await selectRowVisible("boss_bar");
+    await waitForText("Minecraft.Wiki");
+    await clickTab("Render");
+    await waitForText("Boss bar");
+    await sleep(450);
+  },
+  async "monitor-render-fallback"() {
+    await load("live");
+    await waitForText("Follow tail");
+    await selectRow("player_chat");
+    await waitForText("Minecraft.Wiki");
+    await clickTab("Render");
+    await waitForText("Player chat");
+    await selectRowVisible("keep_alive");
+    await waitForText("Json");
+    await sleep(450);
+  },
   async "monitor-strings"() {
     await load("live");
     await waitForText("Follow tail");

@@ -32,10 +32,10 @@ function hashProtocol(value: unknown): string {
   return createHash("sha256").update(JSON.stringify(value)).digest("hex");
 }
 
-function expectedSlimProtocolHash(protocol: unknown): string {
+function expectedSlimProtocolHash(protocol: unknown, version: string): string {
   const types = (protocol as { types?: Record<string, unknown> })?.types;
   if (!types?.packet_common_custom_click_action) return hashProtocol(protocol);
-  return hashProtocol(applyProtocolDataFixes(structuredClone(protocol)));
+  return hashProtocol(applyProtocolDataFixes(structuredClone(protocol), version));
 }
 
 describe("slim protocol runtime parity", () => {
@@ -63,7 +63,9 @@ describe("slim protocol runtime parity", () => {
       expect(slim.version.minecraftVersion).toBe(real.version.minecraftVersion);
       expect(slim.version.majorVersion).toBe(real.version.majorVersion);
       expect(slim.version.dataVersion).toBe(real.version.dataVersion);
-      expect(hashProtocol(slim.protocol)).toBe(expectedSlimProtocolHash(real.protocol));
+      expect(hashProtocol(slim.protocol)).toBe(
+        expectedSlimProtocolHash(real.protocol, real.version.minecraftVersion ?? version),
+      );
 
       for (const feature of featureNames) {
         const realSupport = real.supportFeature as (name: string) => unknown;
@@ -90,7 +92,7 @@ describe("slim protocol runtime parity", () => {
       expect(slim.version.minecraftVersion).toBe(branchVersion.minecraftVersion);
       expect(slim.version.majorVersion).toBe(branchVersion.majorVersion);
       expect(hashProtocol(slim.protocol)).toBe(
-        hashProtocol(applyProtocolDataFixes(branchProtocol)),
+        hashProtocol(applyProtocolDataFixes(branchProtocol, entry.version)),
       );
     }
 

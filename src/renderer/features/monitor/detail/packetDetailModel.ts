@@ -1,7 +1,10 @@
-import type { ByteRange, ContentView, PacketSummary } from "@shared/contracts/models";
+import type { ByteRange, ContentView, PacketDetail, PacketSummary } from "@shared/contracts/models";
+import { buildPacketRenderScene, hasDedicatedPacketRenderer } from "@shared/minecraft";
 import { isResendableState, stateLabel } from "@/renderer/lib/packets/protocol";
 
 const CONTENT_TAB_FALLBACK: readonly ContentView[] = ["strings", "json", "hex"];
+
+export type DetailTab = "hex" | "json" | "render" | "strings" | "wiki";
 
 export type PacketActionKind = "delete" | "save" | "resend" | "hide";
 
@@ -103,11 +106,52 @@ export function resolveDetailTabNavigation(
   key: string,
   tabCount: number,
 ): number | null {
+  if (tabCount <= 0) return null;
   if (key === "ArrowLeft") return (index - 1 + tabCount) % tabCount;
   if (key === "ArrowRight") return (index + 1) % tabCount;
   if (key === "Home") return 0;
   if (key === "End") return tabCount - 1;
   return null;
+}
+
+/** Switch away from Render when the selected packet has no renderable scene. */
+export function resolveVisibleDetailTab(activeTab: DetailTab, renderAvailable: boolean): DetailTab {
+  return activeTab === "render" && !renderAvailable ? "json" : activeTab;
+}
+
+function previewJsonValue(text: string): { ok: true; value: unknown } | { ok: false } {
+  const trimmed = text.trim();
+  if (!trimmed) return { ok: false };
+  try {
+    return { ok: true, value: JSON.parse(trimmed) as unknown };
+  } catch {
+    return { ok: false };
+  }
+}
+
+/**
+ * Whether the Render tab should be shown for the selected packet. Static packet
+ * support hides unrelated packets immediately; once the preview is available we
+ * also hide data-dependent fallbacks (for example a registry-only dialog id).
+ */
+export function hasPacketRender(
+  summary: PacketSummary | null,
+  detail: PacketDetail | null,
+): boolean {
+  if (!summary || summary.metadataOnly) return false;
+  if (!hasDedicatedPacketRenderer(summary.name, summary.direction)) return false;
+  if (!detail || detail.id !== summary.id) return true;
+  if (detail.preview.jsonTruncated) return true;
+  const preview = previewJsonValue(detail.preview.json);
+  if (!preview.ok) return false;
+  const scene = buildPacketRenderScene({
+    version: detail.version,
+    state: detail.state,
+    direction: detail.direction,
+    name: detail.name,
+    data: preview.value,
+  });
+  return scene.kind !== "unsupported";
 }
 
 /** Pick the first content view with matches, honoring search-query preference order. */

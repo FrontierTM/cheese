@@ -1,6 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import {
   defaultTextStyle,
+  findMinecraftBitmapGlyph,
+  glyphWidth,
   linesWidth,
   normalizeMinecraftColor,
   parseLegacyRuns,
@@ -231,6 +233,29 @@ describe("Minecraft rich text", () => {
     const normalWidth = runsWidth(parseLegacyRuns("A"));
     const boldWidth = runsWidth(parseLegacyRuns("\u00a7lA"));
     expect(boldWidth).toBeGreaterThan(normalWidth);
+  });
+
+  test("uses vanilla bitmap font sheets and advances for non-ASCII glyphs", () => {
+    expect(findMinecraftBitmapGlyph(0x00e9)).toMatchObject({
+      provider: { file: "accented.png" },
+      advance: 6,
+    });
+    expect(findMinecraftBitmapGlyph(0x0416)).toMatchObject({
+      provider: { file: "nonlatin_european.png" },
+    });
+    expect(findMinecraftBitmapGlyph(0x2605)).toMatchObject({
+      provider: { file: "nonlatin_european.png" },
+      advance: 8,
+    });
+    expect(findMinecraftBitmapGlyph(0x1f525)).toMatchObject({
+      provider: { file: "nonlatin_european.png" },
+    });
+    expect(glyphWidth(" ")).toBe(4);
+    expect(glyphWidth("A")).toBe(6);
+    expect(glyphWidth("ą")).toBe(6);
+    expect(glyphWidth("Ж")).toBe(8);
+    expect(glyphWidth("★")).toBe(8);
+    expect(glyphWidth("中")).toBe(9);
   });
 
   test("keeps default style objects free of undefined shadow keys", () => {

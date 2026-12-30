@@ -21,7 +21,7 @@ import {
 } from "node:fs";
 import { join, relative, resolve, sep } from "node:path";
 
-const FORMAT_VERSION = 2;
+const FORMAT_VERSION = 3;
 const ROOT_PACKAGES = [
   "mineflayer",
   "mineflayer-pathfinder",
@@ -31,6 +31,9 @@ const ROOT_PACKAGES = [
   "pngjs",
 ] as const;
 const RENDER_ASSET_VERSION = "1.21.4";
+// The 1.16.4 data set still ships the extracted GNU Unifont BMP pages used as
+// the HUD's fallback glyph atlas for characters outside the three bitmap sheets.
+const UNICODE_FONT_VERSION = "1.16.4";
 const PROJECT_ROOT = resolve(import.meta.dirname, "..");
 const NODE_MODULES = join(PROJECT_ROOT, "node_modules");
 const RUNTIME_ROOT = join(PROJECT_ROOT, ".hutch", "bot-runtime");
@@ -177,6 +180,25 @@ function copyPackage(node: PackageNode, targetDir: string): void {
         dereference: true,
       });
     }
+    const unicodeFontRoot = join(
+      node.realDir,
+      "minecraft-assets",
+      "data",
+      UNICODE_FONT_VERSION,
+      "font",
+    );
+    if (existsSync(unicodeFontRoot)) {
+      cpSync(
+        unicodeFontRoot,
+        join(targetDir, "minecraft-assets", "data", UNICODE_FONT_VERSION, "font"),
+        {
+          recursive: true,
+          dereference: true,
+          filter: (source) =>
+            statSync(source).isDirectory() || /[/\\]unicode_page_[0-9a-f]{2}\.png$/.test(source),
+        },
+      );
+    }
     writePrunedAssetsIndex(targetDir);
     return;
   }
@@ -242,6 +264,7 @@ function installNode(node: PackageNode, targetDir: string, depth = 0): void {
 const marker = {
   format: FORMAT_VERSION,
   renderAssetVersion: RENDER_ASSET_VERSION,
+  unicodeFontVersion: UNICODE_FONT_VERSION,
   roots: Object.fromEntries(
     ROOT_PACKAGES.map((name) => [name, topNodes.get(name)?.version ?? "missing"]),
   ),
@@ -252,6 +275,7 @@ const existingMarker = existsSync(RUNTIME_MARKER)
 const ready =
   existingMarker?.format === marker.format &&
   existingMarker?.renderAssetVersion === marker.renderAssetVersion &&
+  existingMarker?.unicodeFontVersion === marker.unicodeFontVersion &&
   JSON.stringify(existingMarker?.roots) === JSON.stringify(marker.roots) &&
   existsSync(join(RUNTIME_NODE_MODULES, "mineflayer", "package.json")) &&
   existsSync(join(RUNTIME_NODE_MODULES, "minecraft-data", "index.js")) &&

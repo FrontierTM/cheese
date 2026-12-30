@@ -1,7 +1,6 @@
 /**
- * A compact 5x7 bitmap fallback for code points that are not present in the
- * vanilla ascii.png font atlas. Primary HUD text uses the real Minecraft glyph
- * sheet via `MinecraftFontAtlas`; this keeps obscure symbols readable.
+ * A compact 5x7 bitmap fallback used only when the vanilla bitmap/Unicode font
+ * atlas is unavailable. Missing code points render as a single box in the HUD.
  */
 export const FALLBACK_GLYPH_WIDTH = 5;
 export const FALLBACK_GLYPH_HEIGHT = 7;
@@ -104,14 +103,13 @@ const RAW_GLYPHS: Record<string, string> = {
   "~": "...../...../.##.#/#.##./...../...../.....",
 };
 
-const glyphCache = new Map<string, readonly string[]>();
+const glyphCache = new Map<string, readonly string[] | null>();
 
-export function glyphRows(char: string): readonly string[] {
-  const key = char.length === 1 ? char : "?";
-  const cached = glyphCache.get(key);
-  if (cached) return cached;
-  const fallback = glyphCache.get("?") ?? RAW_GLYPHS["?"]!.split("/");
-  const rows = RAW_GLYPHS[key]?.split("/") ?? fallback;
-  glyphCache.set(key, rows);
+export function glyphRows(char: string): readonly string[] | null {
+  if (char.length !== 1) return null;
+  const cached = glyphCache.get(char);
+  if (cached !== undefined) return cached;
+  const rows = RAW_GLYPHS[char]?.split("/") ?? null;
+  glyphCache.set(char, rows);
   return rows;
 }

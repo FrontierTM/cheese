@@ -43,6 +43,8 @@ interface PainterOptions {
   icons: ItemIconResolver;
 }
 
+const BASELINE_PX = MINECRAFT_FONT_HEIGHT - 1;
+
 function shadowColorFor(style: MinecraftTextStyle, opacity: number): Rgba {
   const alpha = Math.round(255 * opacity);
   return hexToRgba(style.shadowColor ?? darkenMinecraftColor(style.color), alpha);
@@ -216,10 +218,12 @@ export class HudPainter {
       const runStart = penX;
       for (const char of run.text) {
         const advance = codePointWidth(char, style) * fontScale;
+        if (advance <= 0) continue;
         if (char !== " " && char !== "\t") {
           const glyph = atlas?.glyph(char) ?? null;
           if (glyph) {
-            this.drawAtlasGlyph(glyph, penX + offset, lineY + offset, fontScale, color, style);
+            const glyphTop = lineY + (BASELINE_PX - glyph.ascent) * fontScale + offset;
+            this.drawAtlasGlyph(glyph, penX + offset, glyphTop, fontScale, color, style);
           } else {
             this.drawFallbackGlyph(char, penX + offset, lineY + offset, fontScale, color, style);
           }
@@ -258,10 +262,10 @@ export class HudPainter {
     color: Rgba,
     style: MinecraftTextStyle,
   ): void {
-    for (let row = 0; row < 8; row += 1) {
-      const italicShift = style.italic ? Math.floor((7 - row) / 2) : 0;
-      for (let col = 0; col < 8; col += 1) {
-        const coverage = glyph.pixels[row * 8 + col] ?? 0;
+    for (let row = 0; row < glyph.height; row += 1) {
+      const italicShift = style.italic ? Math.floor((glyph.ascent - 1 - row) / 2) : 0;
+      for (let col = 0; col < glyph.width; col += 1) {
+        const coverage = glyph.pixels[row * glyph.width + col] ?? 0;
         if (coverage <= 0) continue;
         const pixelColor: Rgba =
           coverage >= 255
@@ -277,6 +281,25 @@ export class HudPainter {
     }
   }
 
+  private drawMissingGlyph(x: number, y: number, fontScale: number, color: Rgba): void {
+    this.fillRect(x, y, FALLBACK_GLYPH_WIDTH * fontScale, fontScale, color);
+    this.fillRect(
+      x,
+      y + (FALLBACK_GLYPH_HEIGHT - 1) * fontScale,
+      FALLBACK_GLYPH_WIDTH * fontScale,
+      fontScale,
+      color,
+    );
+    this.fillRect(x, y, fontScale, FALLBACK_GLYPH_HEIGHT * fontScale, color);
+    this.fillRect(
+      x + (FALLBACK_GLYPH_WIDTH - 1) * fontScale,
+      y,
+      fontScale,
+      FALLBACK_GLYPH_HEIGHT * fontScale,
+      color,
+    );
+  }
+
   private drawFallbackGlyph(
     char: string,
     x: number,
@@ -286,6 +309,10 @@ export class HudPainter {
     style: MinecraftTextStyle,
   ): void {
     const rows = glyphRows(char);
+    if (!rows) {
+      this.drawMissingGlyph(x, y, fontScale, color);
+      return;
+    }
     for (let row = 0; row < FALLBACK_GLYPH_HEIGHT; row += 1) {
       const line = rows[row] ?? "";
       const italicShift = style.italic ? Math.floor((7 - row) / 2) : 0;

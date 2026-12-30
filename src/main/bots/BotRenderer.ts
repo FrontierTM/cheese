@@ -270,7 +270,7 @@ export class BotRenderer {
           "tab list (header, footer, players, ping colors)",
           "open container/inventory menus with every slot, counts and durability",
           "1.21.6+ dialog screens (title, body, inputs, action buttons)",
-          "vanilla ascii.png font renderer with rich colors, hex gradients, styles, and shadow colors",
+          "vanilla bitmap fonts (ascii/accented/nonlatin) with Unifont BMP fallback, rich colors, hex gradients, styles, and shadow colors",
           "potion effects and optional debug readout",
         ],
       },

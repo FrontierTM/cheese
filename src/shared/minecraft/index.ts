@@ -1,4 +1,5 @@
 export * from "./colors";
+export * from "./defaultFont";
 export * from "./dialog";
 export * from "./fontMetrics";
 export * from "./gradient";

@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { EventEmitter } from "node:events";
 import {
+  glyphWidth,
   parseDialogView,
   parseLegacyRuns,
   parseTextComponent,
@@ -10,6 +11,7 @@ import {
 import { BotSession } from "@/main/bots/BotSession";
 import { collectHudState, type HudEventState } from "@/main/bots/botState";
 import { getMinecraftFontAtlas } from "@/main/bots/hud/fontAtlas";
+import { HudPainter } from "@/main/bots/hud/HudPainter";
 import { renderBotHud } from "@/main/bots/hud/HudRenderer";
 import { ItemIconResolver } from "@/main/bots/hud/itemIcons";
 import { HudEventTracker } from "@/main/bots/hudEvents";
@@ -348,6 +350,37 @@ describe("styled HUD and dialog rendering", () => {
       (r, g, b) => r > 220 && g < 120 && b < 120,
     );
     expect(red).toBeGreaterThan(30);
+  });
+
+  test("uses vanilla bitmap sheets and the Unicode fallback instead of substituting question marks", () => {
+    const atlas = getMinecraftFontAtlas();
+    expect(atlas).not.toBeNull();
+    for (const char of ["é", "ą", "Ж", "★", "❤", "✔", "🔥", "中"]) {
+      const glyph = atlas?.glyph(char);
+      expect(glyph, char).not.toBeNull();
+      expect(glyph?.advance, char).toBeGreaterThan(0);
+      expect(
+        glyph?.pixels.some((value) => value > 0),
+        char,
+      ).toBe(true);
+    }
+    expect(atlas?.glyph("😀")).toBeNull();
+
+    for (const char of ["é", "ą", "Ж", "★", "❤", "✔", "🔥", "中", "😀"]) {
+      const frame = makeFrame(24, 24);
+      const blank = new Uint8ClampedArray(frame.data);
+      const painter = new HudPainter(frame, { scale: 1, icons: new ItemIconResolver() });
+      painter.drawStyledText(parseTextComponent({ text: char, color: "#FFFFFF" }), 4, 8, {
+        shadow: false,
+      });
+      expect(
+        diffPixels(blank, frame.data, 24, { x: 0, y: 0, width: 24, height: 24 }),
+        char,
+      ).toBeGreaterThan(0);
+    }
+    // An unsupported astral character becomes one missing-glyph box, not question marks.
+    expect(glyphWidth("😀")).toBe(9);
+    expect(glyphWidth("\u2764\ufe0f")).toBe(8);
   });
 
   test("renders custom hex and gradient text through the styled HUD path", () => {

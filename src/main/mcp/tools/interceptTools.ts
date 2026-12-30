@@ -197,7 +197,7 @@ export function registerInterceptTools(server: McpServer, backend: AppService): 
     {
       title: "Resume (forward) the paused intercept packet",
       description:
-        "Resume the paused head packet, optionally with edited JSON in dataJson; omit or null dataJson to forward the original wire bytes unchanged. JSON uses $cheese tags for BigInt/bytes; plain integer numbers/strings in former BigInt/Long fields and hex strings in former byte fields are coerced automatically. Invalid JSON or a codec error leaves the packet paused and returns the error. Resuming forwards this packet and releases queued packets in order until the next rule match pauses.",
+        "Resume the paused head packet, optionally with edited JSON in dataJson; omit or null dataJson to forward the original wire bytes unchanged. JSON uses $cheese tags for BigInt/bytes; plain integer numbers/strings in former BigInt/Long fields and hex strings in former byte fields are coerced automatically. Edited dataJson is validated against the packet schema for its version, state, direction, and name (required/conditional fields, mapper values, bitfields, arrays, buffers, 64-bit integers) and normalized before encoding; invalid syntax is rejected with invalid_packet_syntax and leaves the packet paused. Set unsafe: true to bypass validation and field normalization for deliberate malformed-packet testing. Invalid JSON or a codec error leaves the packet paused and returns the error. Resuming forwards this packet and releases queued packets in order until the next rule match pauses.",
       inputSchema: z.object({
         id: z.string().describe(pausedIdDescription),
         dataJson: z
@@ -207,12 +207,25 @@ export function registerInterceptTools(server: McpServer, backend: AppService): 
           .describe(
             "Complete edited packet JSON object as text, or null/omitted to forward the original bytes unchanged.",
           ),
+        unsafe: z
+          .boolean()
+          .default(false)
+          .describe(
+            "Bypass packet syntax validation and field normalization for edited dataJson (default false). Use only for deliberate malformed-packet testing.",
+          ),
       }),
       annotations: WRITE_ANNOTATIONS,
     },
-    ({ id, dataJson }) => {
-      const result = unwrap(backend.forwardInterceptPacket(id, dataJson ?? null));
-      return { resumed: true, id, edited: dataJson != null, snapshot: result.snapshot };
+    ({ id, dataJson, unsafe }) => {
+      const result = unwrap(backend.forwardInterceptPacket(id, dataJson ?? null, unsafe));
+      return {
+        resumed: true,
+        id,
+        edited: dataJson != null,
+        validated: dataJson != null && !unsafe,
+        unsafe: dataJson != null && unsafe,
+        snapshot: result.snapshot,
+      };
     },
   );
 

@@ -10,28 +10,58 @@ import type { Account, ProxyState } from "@shared/contracts/models";
 import { isValidUsername } from "@shared/validation/validation";
 import type { RenderSessionData } from "./BotRenderer";
 import { BotSession } from "./BotSession";
-import { collectNearbyEntities, describeBotLifecycle, serializeWindow } from "./botState";
+import { collectBlockAt, collectBlockMatches } from "./blocks";
+import {
+  collectEntityDetails,
+  collectEntityDetailsMatches,
+  collectEntityMatches,
+  collectInventorySnapshot,
+  collectNearbyEntities,
+  collectPositionSnapshot,
+  collectScoreboardState,
+  collectTabList,
+  describeBotLifecycle,
+  serializeWindow,
+} from "./botState";
 import { BOT_DEFAULT_VIEW_DISTANCE } from "./constants";
 import { BotError } from "./errors";
 import { loadMineflayer, resetMineflayerRuntime } from "./mineflayerRuntime";
 import { RenderService } from "./RenderService";
+import type { SessionPacketMonitor } from "./SessionPacketMonitor";
 import type {
+  BlockFace,
   BotAuthMode,
+  BotBlockAtResult,
+  BotBlockSnapshot,
+  BotChatState,
   BotControlName,
+  BotEntitySnapshot,
   BotFactory,
   BotFollowInput,
   BotInfo,
+  BotInventorySnapshot,
+  BotItemStack,
   BotLifecycleState,
   BotLookInput,
+  BotPositionSnapshot,
+  BotScoreboardState,
   BotServiceSnapshot,
   BotSnapshot,
+  BotTabList,
   BotWalkInput,
   BotWindowSnapshot,
+  EntityQuery,
+  EntityWaitFilter,
+  FindBlocksQuery,
   InstallAssetsResult,
+  ItemHand,
+  ItemUseAction,
   LaunchBotInput,
   MineflayerBot,
+  NearbyEntity,
   PanoramaInput,
   PanoramaResult,
+  Point3,
   RenderInfo,
   ScreenshotInput,
   ScreenshotResult,
@@ -54,6 +84,8 @@ export interface BotServiceOptions {
   isProxyListeningOrStarting?: () => boolean;
   /** Fired whenever a bot changes state, acts, renders, or disconnects. */
   onChanged?: (snapshot: BotServiceSnapshot) => void;
+  /** Live packet journal shared with session tools. */
+  packetMonitor?: SessionPacketMonitor;
 }
 
 export interface LaunchBotResult {
@@ -204,8 +236,12 @@ export class BotService {
           break;
       }
     }
-    if (isBotActiveState(info.state)) this.ensureHeartbeat();
-    else if (!this.hasActiveSession()) this.stopHeartbeat();
+    if (isBotActiveState(info.state)) {
+      this.ensureHeartbeat();
+    } else {
+      this.options.packetMonitor?.cancelWaiters("bot");
+      if (!this.hasActiveSession()) this.stopHeartbeat();
+    }
     this.notifyChanged();
   }
 
@@ -485,6 +521,8 @@ export class BotService {
       );
     }
 
+    this.options.packetMonitor?.clearSource("bot");
+    this.options.packetMonitor?.clearSource("session");
     const session = new BotSession({
       label: input.label?.trim() || null,
       host,
@@ -495,6 +533,7 @@ export class BotService {
       viewDistance,
       bot,
       now: this.now,
+      onPacket: (observation) => this.options.packetMonitor?.record("bot", observation),
     });
     pendingSession.current = session;
     session.on("state", () => this.handleSessionState(session));
@@ -623,6 +662,243 @@ export class BotService {
     return { hud: session.getHudState() };
   }
 
+  getPosition(): BotPositionSnapshot {
+    const session = this.requireReadySession("inspect position");
+    return collectPositionSnapshot(session.bot);
+  }
+
+  getWindow(): BotWindowSnapshot | null {
+    const session = this.requireReadySession("inspect the open window");
+    return serializeWindow(session.bot.currentWindow);
+  }
+
+  getInventory(): BotInventorySnapshot {
+    const session = this.requireReadySession("inspect inventory");
+    return collectInventorySnapshot(session.bot);
+  }
+
+  getScoreboard(): BotScoreboardState {
+    const session = this.requireReadySession("inspect the scoreboard");
+    return collectScoreboardState(session.bot);
+  }
+
+  getChatState(): BotChatState {
+    const session = this.requireReadySession("inspect chat");
+    return session.getChatState();
+  }
+
+  getTabList(): BotTabList {
+    const session = this.requireReadySession("inspect the tab list");
+    return collectTabList(session.bot);
+  }
+
+  getEntities(query: EntityQuery): { entities: NearbyEntity[]; total: number } {
+    const session = this.requireReadySession("inspect nearby entities");
+    return collectEntityMatches(session.bot, query);
+  }
+
+  getBlock(position: Point3): BotBlockAtResult {
+    const session = this.requireReadySession("inspect a block");
+    return collectBlockAt(session.bot, position);
+  }
+
+  findBlocks(query: FindBlocksQuery): {
+    blocks: BotBlockSnapshot[];
+    count: number;
+    origin: Point3 | null;
+  } {
+    const session = this.requireReadySession("find blocks");
+    return collectBlockMatches(session.bot, query);
+  }
+
+  getEntity(entityId: number): BotEntitySnapshot | null {
+    const session = this.requireReadySession("inspect an entity");
+    return collectEntityDetails(session.bot, entityId);
+  }
+
+  getEntityMatches(filter: EntityWaitFilter): {
+    entities: BotEntitySnapshot[];
+    total: number;
+  } {
+    const session = this.requireReadySession("inspect nearby entities");
+    return collectEntityDetailsMatches(session.bot, filter);
+  }
+
+  performItemUse(input: { hand: ItemHand; action: ItemUseAction; durationMs?: number }): {
+    username: string;
+    hand: ItemHand;
+    action: ItemUseAction;
+    using: boolean;
+    durationMs: number | null;
+  } {
+    const session = this.resolveSession();
+    const username = session.getInfo().username;
+    const result = session.performItemUse(input);
+    this.recordActivity({
+      username,
+      kind: "action",
+      message:
+        result.action === "release"
+          ? "Released item use"
+          : `Used ${result.hand === "offhand" ? "offhand" : "held"} item`,
+    });
+    this.notifyChanged();
+    return { username, ...result };
+  }
+
+  async interactBlock(input: {
+    x: number;
+    y: number;
+    z: number;
+    face: BlockFace;
+    hand: ItemHand;
+  }): Promise<{
+    username: string;
+    position: Point3;
+    face: BlockFace;
+    hand: ItemHand;
+    block: BotBlockSnapshot;
+    interacted: true;
+  }> {
+    const session = this.resolveSession();
+    const username = session.getInfo().username;
+    const result = await session.interactBlock(input);
+    this.recordActivity({
+      username,
+      kind: "action",
+      message: `Interacted with ${result.block.displayName} at ${formatCoordinate(result.position.x)}, ${formatCoordinate(result.position.y)}, ${formatCoordinate(result.position.z)}`,
+    });
+    this.notifyChanged();
+    return { username, ...result };
+  }
+
+  async placeBlock(input: {
+    x: number;
+    y: number;
+    z: number;
+    against: BlockFace;
+    hand: ItemHand;
+  }): Promise<{
+    username: string;
+    position: Point3;
+    supportPosition: Point3;
+    against: BlockFace;
+    face: BlockFace;
+    hand: ItemHand;
+    support: BotBlockSnapshot;
+    sent: true;
+  }> {
+    const session = this.resolveSession();
+    const username = session.getInfo().username;
+    const result = await session.placeBlock(input);
+    this.recordActivity({
+      username,
+      kind: "action",
+      message: `Placed a block at ${formatCoordinate(result.position.x)}, ${formatCoordinate(result.position.y)}, ${formatCoordinate(result.position.z)}`,
+    });
+    this.notifyChanged();
+    return { username, ...result };
+  }
+
+  async breakBlock(input: { x: number; y: number; z: number }): Promise<{
+    username: string;
+    position: Point3;
+    face: BlockFace;
+    block: BotBlockSnapshot;
+    sent: true;
+    waitedMs: number;
+  }> {
+    const session = this.resolveSession();
+    const username = session.getInfo().username;
+    const result = await session.breakBlock(input);
+    this.recordActivity({
+      username,
+      kind: "action",
+      message: `Broke ${result.block.displayName} at ${formatCoordinate(result.position.x)}, ${formatCoordinate(result.position.y)}, ${formatCoordinate(result.position.z)}`,
+    });
+    this.notifyChanged();
+    return { username, ...result };
+  }
+
+  attackEntity(entityId: number): {
+    username: string;
+    entityId: number;
+    entity: BotEntitySnapshot | null;
+    sent: true;
+  } {
+    const session = this.resolveSession();
+    const username = session.getInfo().username;
+    const result = session.attackEntity(entityId);
+    this.recordActivity({
+      username,
+      kind: "action",
+      message: `Attacked entity ${entityId}`,
+    });
+    this.notifyChanged();
+    return { username, ...result };
+  }
+
+  async interactEntity(
+    entityId: number,
+    hand: ItemHand,
+  ): Promise<{
+    username: string;
+    entityId: number;
+    hand: ItemHand;
+    entity: BotEntitySnapshot | null;
+    sent: true;
+  }> {
+    const session = this.resolveSession();
+    const username = session.getInfo().username;
+    const result = await session.interactEntity(entityId, hand);
+    this.recordActivity({
+      username,
+      kind: "action",
+      message: `Interacted with entity ${entityId} (${hand})`,
+    });
+    this.notifyChanged();
+    return { username, ...result };
+  }
+
+  respawn(force: boolean): {
+    username: string;
+    sent: boolean;
+    aliveBefore: boolean;
+  } {
+    const session = this.resolveSession();
+    const username = session.getInfo().username;
+    const result = session.respawn(force);
+    if (result.sent) {
+      this.recordActivity({
+        username,
+        kind: "action",
+        message: "Requested respawn",
+      });
+      this.notifyChanged();
+    }
+    return { username, ...result };
+  }
+
+  sendPlayPacket(
+    name: string,
+    data: Record<string, unknown>,
+  ): {
+    username: string;
+    name: string;
+    sent: true;
+  } {
+    const session = this.resolveSession();
+    const username = session.getInfo().username;
+    const result = session.sendPlayPacket(name, data);
+    this.recordActivity({
+      username,
+      kind: "action",
+      message: `Sent packet ${result.name}`,
+    });
+    this.notifyChanged();
+    return { username, ...result };
+  }
+
   disconnectBot(reason?: string): { bot: BotInfo } {
     const session = this.resolveSession();
     const username = session.getInfo().username;
@@ -634,6 +910,7 @@ export class BotService {
     this.session = null;
     this.lastBotState = null;
     this.stopHeartbeat();
+    this.options.packetMonitor?.cancelWaiters("bot");
     if (previousState === "disconnected") {
       this.recordActivity({
         username,
@@ -719,6 +996,23 @@ export class BotService {
     });
     this.notifyChanged();
     return { controls };
+  }
+
+  selectSlot(slot: number): {
+    username: string;
+    selectedSlot: number;
+    heldItem: BotItemStack | null;
+  } {
+    const session = this.resolveSession();
+    const username = session.getInfo().username;
+    const result = session.selectSlot(slot);
+    this.recordActivity({
+      username,
+      kind: "action",
+      message: `Selected hotbar slot ${slot}`,
+    });
+    this.notifyChanged();
+    return { username, ...result };
   }
 
   async clickSlot(

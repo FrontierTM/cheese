@@ -21,6 +21,17 @@ import {
 
 const { cleanups, openBackends } = registerTestResources();
 
+function chatData(command: string, timestamp: bigint = 1n): Record<string, unknown> {
+  return {
+    command,
+    timestamp,
+    salt: 0n,
+    argumentSignatures: [],
+    messageCount: 0,
+    acknowledged: Buffer.alloc(3),
+  };
+}
+
 function gateInput(overrides: Partial<PacketGateInput> = {}): PacketGateInput {
   return {
     version: "1.20.4",
@@ -28,7 +39,7 @@ function gateInput(overrides: Partial<PacketGateInput> = {}): PacketGateInput {
     direction: "outgoing",
     name: "chat_command",
     packetId: 0x04,
-    data: { command: "hello", timestamp: 1n },
+    data: chatData("hello"),
     raw: Buffer.from("040568656c6c6f", "hex"),
     timestamp: 1000,
     ...overrides,
@@ -81,7 +92,7 @@ describe("InterceptBroker queue", () => {
     expect(bypass).toEqual({ action: "allow" });
     expect(broker.snapshot().queue).toEqual([]);
 
-    const first = broker.gate(gateInput({ data: { command: "one", timestamp: 1n } }));
+    const first = broker.gate(gateInput({ data: chatData("one") }));
     if (!isThenable(first)) throw new Error("expected matching packet to pause");
     const pausedSnapshot = broker.snapshot();
     expect(pausedSnapshot.pausedId).not.toBeNull();
@@ -89,7 +100,7 @@ describe("InterceptBroker queue", () => {
     expect(pausedSnapshot.queue[0]).toMatchObject({ status: "paused", name: "chat_command" });
 
     const second = broker.gate(gateInput({ name: "keep_alive", raw: Buffer.from("aa", "hex") }));
-    const third = broker.gate(gateInput({ data: { command: "three", timestamp: 3n } }));
+    const third = broker.gate(gateInput({ data: chatData("three", 3n) }));
     const fourth = broker.gate(gateInput({ name: "set_time", raw: Buffer.from("bb", "hex") }));
     if (!isThenable(second) || !isThenable(third) || !isThenable(fourth)) {
       throw new Error("expected held packets to wait in the queue");
@@ -122,10 +133,7 @@ describe("InterceptBroker queue", () => {
     void third.then((decision) => settled.push(`third:${decision.action}`));
     void fourth.then((decision) => settled.push(`fourth:${decision.action}`));
 
-    const forward = broker.forward(
-      pausedId,
-      JSON.stringify({ command: "two", timestamp: { $cheese: "bigint", v: "2" } }),
-    );
+    const forward = broker.forward(pausedId, formatInterceptJson(chatData("two", 2n)));
     expect(forward).toEqual({ ok: true });
     await delay(0);
     expect(settled).toEqual(["first:replace", "second:allow"]);
@@ -163,16 +171,13 @@ describe("InterceptBroker queue", () => {
     expect(broker.forward(pausedId, "null")).toMatchObject({ ok: false });
 
     // Formatting-only changes canonicalize to the original JSON and forward raw bytes.
-    const reformatted = JSON.stringify({
-      command: "hello",
-      timestamp: { $cheese: "bigint", v: "1" },
-    });
+    const reformatted = formatInterceptJson(chatData("hello"));
     expect(broker.forward(pausedId, reformatted)).toEqual({ ok: true });
     await expect(pending).resolves.toEqual({ action: "allow" });
 
     const second = broker.gate(gateInput());
     const secondId = broker.snapshot().pausedId!;
-    const encodedError = broker.forward(secondId, JSON.stringify({ command: "changed" }));
+    const encodedError = broker.forward(secondId, formatInterceptJson(chatData("changed")));
     expect(encodedError).toMatchObject({ ok: false });
     if (!encodedError.ok) expect(encodedError.error).toContain("codec exploded");
     expect(broker.snapshot().pausedId).toBe(secondId);
@@ -180,24 +185,69 @@ describe("InterceptBroker queue", () => {
     await expect(second).resolves.toEqual({ action: "allow" });
   });
 
-  test("coerces plain edits in BigInt/byte fields before encoding", async () => {
+  test("rejects invalid syntax on edited JSON and allows unsafe bypass", async () => {
     const encoded: SerializePacketInput[] = [];
     const broker = new InterceptBroker({
       config: chatConfig(),
       encodePacket: fakeEncoder(encoded),
       onChanged: () => {},
     });
-    const pending = broker.gate(gateInput({ data: { keepAliveId: 5n, blob: Buffer.from([1]) } }));
+    const pending = broker.gate(gateInput());
     const id = broker.snapshot().pausedId!;
-    expect(broker.forward(id, JSON.stringify({ keepAliveId: "77", blob: "0a0b" }))).toEqual({
-      ok: true,
-    });
+    const invalidEdit = JSON.stringify({ command: "two" });
+    const rejected = broker.forward(id, invalidEdit);
+    expect(rejected).toMatchObject({ ok: false, code: "invalid_packet_syntax" });
+    if (!rejected.ok) expect(rejected.error).toContain("salt");
+    expect(broker.snapshot().pausedId).toBe(id);
+    expect(encoded).toHaveLength(0);
+
+    expect(broker.forward(id, invalidEdit, true)).toEqual({ ok: true });
     const decision = await pending;
     expect(decision.action).toBe("replace");
     if (decision.action === "replace") {
-      expect(decision.data).toEqual({ keepAliveId: 77n, blob: Buffer.from([0x0a, 0x0b]) });
+      expect(decision.data).toEqual({ command: "two" });
     }
-    expect(encoded[0]?.data.keepAliveId).toBe(77n);
+    expect(encoded).toHaveLength(1);
+    expect(encoded[0]?.data).toEqual({ command: "two" });
+  });
+
+  test("normalizes plain edits in BigInt/byte fields before encoding", async () => {
+    const encoded: SerializePacketInput[] = [];
+    const broker = new InterceptBroker({
+      config: chatConfig(),
+      encodePacket: fakeEncoder(encoded),
+      onChanged: () => {},
+    });
+    const pending = broker.gate(gateInput());
+    const id = broker.snapshot().pausedId!;
+    expect(
+      broker.forward(
+        id,
+        JSON.stringify({
+          command: "two",
+          timestamp: "2",
+          salt: "3",
+          argumentSignatures: [],
+          messageCount: 4,
+          acknowledged: "0a0b0c",
+        }),
+      ),
+    ).toEqual({ ok: true });
+    const decision = await pending;
+    expect(decision.action).toBe("replace");
+    if (decision.action === "replace") {
+      expect(decision.data).toEqual({
+        command: "two",
+        timestamp: 2n,
+        salt: 3n,
+        argumentSignatures: [],
+        messageCount: 4,
+        acknowledged: Buffer.from([0x0a, 0x0b, 0x0c]),
+      });
+    }
+    expect(encoded[0]?.data.timestamp).toBe(2n);
+    expect(encoded[0]?.data.salt).toBe(3n);
+    expect(encoded[0]?.data.acknowledged).toEqual(Buffer.from([0x0a, 0x0b, 0x0c]));
   });
 
   test("drops, flushes on disable, and unwinds on reset", async () => {
@@ -208,15 +258,15 @@ describe("InterceptBroker queue", () => {
       onChanged: () => {},
     });
 
-    const dropped = broker.gate(gateInput({ data: { command: "drop" } }));
+    const dropped = broker.gate(gateInput({ data: chatData("drop") }));
     const droppedId = broker.snapshot().pausedId!;
     expect(broker.drop(droppedId)).toEqual({ ok: true });
     await expect(dropped).resolves.toEqual({ action: "drop" });
     expect(broker.drop(droppedId)).toMatchObject({ ok: false });
 
-    const a = broker.gate(gateInput({ data: { command: "a" } }));
+    const a = broker.gate(gateInput({ data: chatData("a") }));
     const b = broker.gate(gateInput({ name: "keep_alive" }));
-    const c = broker.gate(gateInput({ data: { command: "c" } }));
+    const c = broker.gate(gateInput({ data: chatData("c") }));
     expect(broker.snapshot().queue).toHaveLength(3);
     config = { ...config, enabled: false };
     broker.setConfig(config);
@@ -228,7 +278,7 @@ describe("InterceptBroker queue", () => {
     expect(broker.snapshot().queue).toEqual([]);
 
     broker.setConfig(chatConfig());
-    const f = broker.gate(gateInput({ data: { command: "f" } }));
+    const f = broker.gate(gateInput({ data: chatData("f") }));
     const g = broker.gate(gateInput({ name: "set_time" }));
     broker.reset();
     await expect(Promise.all([f, g])).resolves.toEqual([{ action: "drop" }, { action: "drop" }]);
@@ -241,7 +291,7 @@ describe("InterceptBroker queue", () => {
       encodePacket: () => Buffer.from([1]),
       onChanged: () => {},
     });
-    void broker.gate(gateInput({ data: { command: "pause" } }));
+    void broker.gate(gateInput({ data: chatData("pause") }));
     const overflow = broker.gate(gateInput({ name: "keep_alive" }));
     // Filling to the cap happens synchronously; packets beyond it are dropped.
     for (let index = 2; index < 2_000; index += 1) {
@@ -400,6 +450,11 @@ describe("InterceptService CRUD and persistence", () => {
     const invalidEdit = service.forwardPacket(pausedId, "{");
     expect(invalidEdit.ok).toBe(false);
     if (!invalidEdit.ok) expect(invalidEdit.error.code).toBe("intercept_forward_failed");
+    expect(service.snapshot().pausedId).toBe(pausedId);
+
+    const invalidSyntax = service.forwardPacket(pausedId, '{"missing":true}');
+    expect(invalidSyntax.ok).toBe(false);
+    if (!invalidSyntax.ok) expect(invalidSyntax.error.code).toBe("invalid_packet_syntax");
     expect(service.snapshot().pausedId).toBe(pausedId);
 
     const forwarded = service.forwardPacket(pausedId, '{"keepAliveId":"42"}');

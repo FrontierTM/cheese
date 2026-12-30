@@ -218,7 +218,7 @@ describe("live MCP and bot synchronization", () => {
       );
 
       const failed = await client.callTool({
-        name: "bot_chat",
+        name: "chat",
         arguments: { message: "hello" },
       });
       expect(failed.isError).toBe(true);
@@ -226,7 +226,7 @@ describe("live MCP and bot synchronization", () => {
       expect(usage.failedCalls).toBe(1);
       expect(usage.recent[0]).toMatchObject({
         kind: "tool",
-        name: "bot_chat",
+        name: "chat",
         status: "error",
       });
       expect(usage.recent[0]?.error).toContain("No Mineflayer bot");
@@ -304,12 +304,12 @@ describe("live MCP and bot synchronization", () => {
       expect(service.getBootstrap().bots.recentActivity[0]?.kind).toBe("state");
 
       const chat = await client.callTool({
-        name: "bot_chat",
+        name: "chat",
         arguments: { message: "hello from live sync" },
       });
       expect(chat.isError).not.toBe(true);
       const control = await client.callTool({
-        name: "bot_control",
+        name: "control",
         arguments: { control: "forward", state: true, duration_ms: 500 },
       });
       expect(control.isError).not.toBe(true);

@@ -1,10 +1,16 @@
 import { EventEmitter } from "node:events";
+import type { ProtocolState } from "@shared/contracts/models";
 import { Vec3 } from "vec3";
 import { BotNavigator } from "./BotNavigator";
+import { faceVector, resolveBlockForAction, resolvePlaceTarget } from "./blocks";
 import {
+  activeTitle,
   chatText,
+  collectEntityDetails,
   collectHudState,
+  collectInventorySnapshot,
   describeBotLifecycle,
+  findEntity,
   roundPoint,
   toFiniteNumber,
   toPoint,
@@ -13,19 +19,28 @@ import { BOT_CONTROL_NAMES, MINECRAFT_BOT_DEFAULT_MAX_HEALTH } from "./constants
 import { clamp } from "./entities/geometry";
 import { BotError } from "./errors";
 import { HudEventTracker } from "./hudEvents";
+import type { PacketObservation } from "./SessionPacketMonitor";
 import type {
+  BlockFace,
   BotAuthMode,
+  BotBlockSnapshot,
+  BotChatState,
   BotControlName,
+  BotEntitySnapshot,
   BotFollowInput,
   BotFollowResult,
   BotHudState,
   BotInfo,
+  BotItemStack,
   BotLookInput,
   BotNavigationSnapshot,
   BotStopResult,
   BotWalkInput,
   BotWalkResult,
+  ItemHand,
+  ItemUseAction,
   MineflayerBot,
+  Point3,
 } from "./types";
 
 export interface BotSessionOptions {
@@ -38,6 +53,18 @@ export interface BotSessionOptions {
   viewDistance: number;
   bot: MineflayerBot;
   now: () => number;
+  /** Receives raw incoming and outgoing packets for shared session packet tools. */
+  onPacket?: (observation: PacketObservation) => void;
+}
+
+function normalizeProtocolState(value: unknown): ProtocolState {
+  return value === "handshaking" ||
+    value === "status" ||
+    value === "login" ||
+    value === "configuration" ||
+    value === "play"
+    ? value
+    : "play";
 }
 
 function humanizeError(error: unknown): string {
@@ -68,8 +95,14 @@ export class BotSession extends EventEmitter {
   private readonly cookies = new Map<string, Buffer>();
   private readonly controls = new Set<BotControlName>();
   private readonly controlTimers = new Map<BotControlName, ReturnType<typeof setTimeout>>();
+  private readonly itemUseTimers = new Map<ItemHand, ReturnType<typeof setTimeout>>();
   private readonly navigator: BotNavigator;
   private readonly hudEvents: HudEventTracker;
+  private readonly onPacket?: (observation: PacketObservation) => void;
+  private rawClientWrite: {
+    original: (...args: any[]) => any;
+    wrapped: (...args: any[]) => any;
+  } | null = null;
   private manualDisconnect = false;
   private closedEmitted = false;
 
@@ -78,6 +111,7 @@ export class BotSession extends EventEmitter {
     this.bot = options.bot;
     this.viewDistance = options.viewDistance;
     this.now = options.now;
+    this.onPacket = options.onPacket;
     const createdAt = this.now();
     this.info = {
       label: options.label,
@@ -132,6 +166,19 @@ export class BotSession extends EventEmitter {
       packet: Record<string, any> | undefined,
       meta: Record<string, any> | undefined,
     ) => {
+      if (packet && typeof meta?.name === "string") {
+        try {
+          this.onPacket?.({
+            timestamp: this.now(),
+            direction: "incoming",
+            state: normalizeProtocolState(meta.state),
+            name: meta.name,
+            data: packet,
+          });
+        } catch {
+          // Packet observation must never interfere with the Mineflayer client.
+        }
+      }
       if (meta?.state !== "play" || !packet) return;
       const entityId = packet.entityId;
       const objectData = packet.objectData;
@@ -147,6 +194,34 @@ export class BotSession extends EventEmitter {
     };
     on.call(client, "packet", handler);
     this.rawClientListeners.push(["packet", handler]);
+
+    const originalWrite = client.write;
+    if (typeof originalWrite === "function" && this.onPacket) {
+      const onPacket = this.onPacket;
+      const now = this.now;
+      const wrappedWrite = function (this: unknown, name: string, params?: unknown) {
+        if (typeof name === "string") {
+          try {
+            onPacket({
+              timestamp: now(),
+              direction: "outgoing",
+              state: normalizeProtocolState(client.state),
+              name,
+              data: params,
+            });
+          } catch {
+            // Packet observation must never interfere with the Mineflayer client.
+          }
+        }
+        return originalWrite.call(this, name, params);
+      };
+      try {
+        client.write = wrappedWrite;
+        this.rawClientWrite = { original: originalWrite, wrapped: wrappedWrite };
+      } catch {
+        // Some instrumented clients expose a read-only write method.
+      }
+    }
 
     /**
      * Servers using cookie-based transfer (for example XeBungee) send a
@@ -266,6 +341,14 @@ export class BotSession extends EventEmitter {
     }
     this.botListeners.length = 0;
     const client = this.bot._client;
+    if (this.rawClientWrite && client && client.write === this.rawClientWrite.wrapped) {
+      try {
+        client.write = this.rawClientWrite.original;
+      } catch {
+        // The client may already be torn down.
+      }
+    }
+    this.rawClientWrite = null;
     const offClient = client?.removeListener ?? client?.off;
     if (typeof offClient === "function") {
       for (const [event, handler] of this.rawClientListeners) {
@@ -292,6 +375,7 @@ export class BotSession extends EventEmitter {
     this.closedEmitted = true;
     const now = this.now();
     this.clearControlState(false);
+    this.clearItemUseTimers();
     this.info.connected = false;
     this.info.spawned = false;
     this.info.endedAt = now;
@@ -358,6 +442,16 @@ export class BotSession extends EventEmitter {
   getHudState(): BotHudState {
     this.refresh();
     return collectHudState(this.bot, this.hudEvents.snapshot(), this.now());
+  }
+
+  getChatState(): BotChatState {
+    this.refresh();
+    const events = this.hudEvents.snapshot();
+    return {
+      messages: events.chat.map((message) => ({ ...message })),
+      actionBar: events.actionBar,
+      title: activeTitle(events.title, this.now()),
+    };
   }
 
   getControls(): BotControlName[] {
@@ -549,6 +643,39 @@ export class BotSession extends EventEmitter {
     return this.getControls();
   }
 
+  selectSlot(slot: number): { selectedSlot: number; heldItem: BotItemStack | null } {
+    this.requireReady("select a hotbar slot");
+    if (!Number.isInteger(slot) || slot < 0 || slot > 8) {
+      throw new BotError(
+        "invalid_hotbar_slot",
+        "Invalid hotbar slot",
+        "The hotbar slot must be an integer from 0 to 8.",
+      );
+    }
+    const bot = this.bot as Record<string, any>;
+    if (typeof bot.setQuickBarSlot === "function") {
+      bot.setQuickBarSlot(slot);
+    } else if (typeof bot._client?.write === "function") {
+      bot.quickBarSlot = slot;
+      bot._client.write("held_item_slot", { slotId: slot });
+      if (typeof bot.updateHeldItem === "function") bot.updateHeldItem();
+    } else if (bot.inventory && typeof bot.inventory === "object") {
+      bot.quickBarSlot = slot;
+      if (typeof bot.updateHeldItem === "function") bot.updateHeldItem();
+    } else {
+      throw new BotError(
+        "bot_control_unavailable",
+        "Hotbar selection unavailable",
+        "This bot cannot change its selected hotbar slot.",
+      );
+    }
+    this.touch();
+    return {
+      selectedSlot: slot,
+      heldItem: collectInventorySnapshot(bot).heldItem,
+    };
+  }
+
   async clickSlot(slot: number, mouseButton: number, mode: number): Promise<void> {
     this.requireReady("click a slot");
     if (typeof this.bot.clickWindow !== "function") {
@@ -560,6 +687,359 @@ export class BotSession extends EventEmitter {
     }
     await this.bot.clickWindow(slot, mouseButton, mode);
     this.touch();
+  }
+
+  performItemUse(input: { hand: ItemHand; action: ItemUseAction; durationMs?: number }): {
+    hand: ItemHand;
+    action: ItemUseAction;
+    using: boolean;
+    durationMs: number | null;
+  } {
+    this.requireReady("use an item");
+    const hand = input.hand;
+    const inventory = collectInventorySnapshot(this.bot);
+    const item = hand === "offhand" ? inventory.offhand : inventory.heldItem;
+    const existingTimer = this.itemUseTimers.get(hand);
+    if (existingTimer) {
+      clearTimeout(existingTimer);
+      this.itemUseTimers.delete(hand);
+    }
+    if (input.action === "release") {
+      if (typeof this.bot.deactivateItem !== "function") {
+        throw new BotError(
+          "bot_control_unavailable",
+          "Item use unavailable",
+          "This bot cannot release the use-item action.",
+        );
+      }
+      this.bot.deactivateItem();
+      this.touch();
+      return { hand, action: "release", using: false, durationMs: null };
+    }
+    if (!item) {
+      throw new BotError(
+        "empty_hand",
+        "No item in hand",
+        hand === "offhand" ? "The offhand slot is empty." : "The selected hotbar slot is empty.",
+        "Use get_inventory, then select_slot or move an item into that hand.",
+      );
+    }
+    if (typeof this.bot.activateItem !== "function") {
+      throw new BotError(
+        "bot_control_unavailable",
+        "Item use unavailable",
+        "This bot cannot use held items.",
+      );
+    }
+    this.bot.activateItem(hand === "offhand");
+    let durationMs: number | null = null;
+    if (input.durationMs !== undefined && input.durationMs > 0) {
+      durationMs = Math.trunc(input.durationMs);
+      const timer = setTimeout(() => {
+        this.itemUseTimers.delete(hand);
+        if (this.isTerminal()) return;
+        try {
+          if (typeof this.bot.deactivateItem === "function") this.bot.deactivateItem();
+          this.touch();
+        } catch {
+          // The bot may have disconnected while the item was in use.
+        }
+      }, durationMs);
+      timer.unref?.();
+      this.itemUseTimers.set(hand, timer);
+    }
+    this.touch();
+    return { hand, action: "use", using: true, durationMs };
+  }
+
+  async interactBlock(input: {
+    x: number;
+    y: number;
+    z: number;
+    face: BlockFace;
+    hand: ItemHand;
+  }): Promise<{
+    position: Point3;
+    face: BlockFace;
+    hand: ItemHand;
+    block: BotBlockSnapshot;
+    interacted: true;
+  }> {
+    this.requireReady("interact with a block");
+    const position: Point3 = {
+      x: Math.trunc(input.x),
+      y: Math.trunc(input.y),
+      z: Math.trunc(input.z),
+    };
+    const resolved = resolveBlockForAction(this.bot, position);
+    if (typeof this.bot.activateBlock !== "function") {
+      throw new BotError(
+        "bot_control_unavailable",
+        "Block interaction unavailable",
+        "This bot cannot activate blocks.",
+      );
+    }
+    const vector = faceVector(input.face);
+    const direction = new Vec3(vector.x, vector.y, vector.z);
+    const cursor = new Vec3(0.5 + vector.x * 0.5, 0.5 + vector.y * 0.5, 0.5 + vector.z * 0.5);
+    await this.bot.activateBlock(resolved.block, direction, cursor);
+    this.touch();
+    return {
+      position: resolved.snapshot.position,
+      face: input.face,
+      hand: input.hand,
+      block: resolved.snapshot,
+      interacted: true,
+    };
+  }
+
+  async placeBlock(input: {
+    x: number;
+    y: number;
+    z: number;
+    against: BlockFace;
+    hand: ItemHand;
+  }): Promise<{
+    position: Point3;
+    supportPosition: Point3;
+    against: BlockFace;
+    face: BlockFace;
+    hand: ItemHand;
+    support: BotBlockSnapshot;
+    sent: true;
+  }> {
+    this.requireReady("place a block");
+    const target = resolvePlaceTarget(
+      this.bot,
+      { x: Math.trunc(input.x), y: Math.trunc(input.y), z: Math.trunc(input.z) },
+      input.against,
+    );
+    const inventory = collectInventorySnapshot(this.bot);
+    const item = input.hand === "offhand" ? inventory.offhand : inventory.heldItem;
+    if (!item) {
+      throw new BotError(
+        "empty_hand",
+        "No item in hand",
+        input.hand === "offhand"
+          ? "The offhand slot is empty."
+          : "The selected hotbar slot is empty.",
+        "Use get_inventory, then select_slot or move a block into that hand.",
+      );
+    }
+    const vector = faceVector(target.clickedFace);
+    const face = new Vec3(vector.x, vector.y, vector.z);
+    if (input.hand === "offhand" && typeof this.bot._genericPlace === "function") {
+      await this.bot._genericPlace(target.supportBlock, face, {
+        offhand: true,
+        swingArm: "left",
+      });
+    } else if (typeof this.bot.placeBlock === "function") {
+      await this.bot.placeBlock(target.supportBlock, face);
+    } else {
+      throw new BotError(
+        "bot_control_unavailable",
+        "Block placement unavailable",
+        "This bot cannot place blocks.",
+      );
+    }
+    this.touch();
+    return {
+      position: target.target,
+      supportPosition: target.supportPosition,
+      against: input.against,
+      face: target.clickedFace,
+      hand: input.hand,
+      support: target.support,
+      sent: true,
+    };
+  }
+
+  async breakBlock(input: { x: number; y: number; z: number }): Promise<{
+    position: Point3;
+    face: BlockFace;
+    block: BotBlockSnapshot;
+    sent: true;
+    waitedMs: number;
+  }> {
+    this.requireReady("break a block");
+    const position: Point3 = {
+      x: Math.trunc(input.x),
+      y: Math.trunc(input.y),
+      z: Math.trunc(input.z),
+    };
+    const resolved = resolveBlockForAction(this.bot, position, { requireDiggable: true });
+    if (typeof this.bot.dig !== "function") {
+      throw new BotError(
+        "bot_control_unavailable",
+        "Digging unavailable",
+        "This bot cannot dig blocks.",
+      );
+    }
+    const startedAt = this.now();
+    await this.bot.dig(resolved.block, true);
+    this.touch();
+    return {
+      position: resolved.snapshot.position,
+      face: "top",
+      block: resolved.snapshot,
+      sent: true,
+      waitedMs: Math.max(0, this.now() - startedAt),
+    };
+  }
+
+  attackEntity(entityId: number): {
+    entityId: number;
+    entity: BotEntitySnapshot | null;
+    sent: true;
+  } {
+    this.requireReady("attack an entity");
+    const raw = this.requireEntityTarget(entityId);
+    if (typeof this.bot.attack !== "function") {
+      throw new BotError(
+        "bot_control_unavailable",
+        "Attack unavailable",
+        "This bot cannot attack entities.",
+      );
+    }
+    this.bot.attack(raw);
+    this.touch();
+    return {
+      entityId,
+      entity: collectEntityDetails(this.bot, entityId),
+      sent: true,
+    };
+  }
+
+  async interactEntity(
+    entityId: number,
+    hand: ItemHand,
+  ): Promise<{
+    entityId: number;
+    hand: ItemHand;
+    entity: BotEntitySnapshot | null;
+    sent: true;
+  }> {
+    this.requireReady("interact with an entity");
+    const raw = this.requireEntityTarget(entityId);
+    if (hand === "main" && typeof this.bot.activateEntity === "function") {
+      await this.bot.activateEntity(raw);
+    } else if (typeof this.bot._client?.write === "function") {
+      try {
+        this.bot._client.write("use_entity", {
+          target: raw.id,
+          mouse: 0,
+          hand: hand === "offhand" ? 1 : 0,
+          location: new Vec3(0, 0, 0),
+          sneaking: this.controls.has("sneak"),
+        });
+      } catch (error) {
+        throw new BotError(
+          "bot_send_failed",
+          "Could not interact with entity",
+          humanizeError(error),
+        );
+      }
+    } else {
+      throw new BotError(
+        "bot_control_unavailable",
+        "Entity interaction unavailable",
+        "This bot cannot interact with entities.",
+      );
+    }
+    this.touch();
+    return {
+      entityId,
+      hand,
+      entity: collectEntityDetails(this.bot, entityId),
+      sent: true,
+    };
+  }
+
+  respawn(force: boolean): { sent: boolean; aliveBefore: boolean } {
+    this.requireReady("respawn");
+    const health = toFiniteNumber(this.bot.health, Number.NaN);
+    const alive = this.bot.isAlive !== false && (!Number.isFinite(health) || health > 0);
+    if (alive && !force) {
+      return { sent: false, aliveBefore: true };
+    }
+    if (typeof this.bot._client?.write !== "function") {
+      throw new BotError(
+        "bot_control_unavailable",
+        "Respawn unavailable",
+        "This bot cannot send the respawn command.",
+      );
+    }
+    try {
+      const payload = this.bot.supportFeature?.("respawnIsPayload")
+        ? { payload: 0 }
+        : { actionId: "perform_respawn" };
+      this.bot._client.write("client_command", payload);
+    } catch (error) {
+      throw new BotError("bot_send_failed", "Could not request respawn", humanizeError(error));
+    }
+    this.touch();
+    return { sent: true, aliveBefore: alive };
+  }
+
+  sendPlayPacket(name: string, data: Record<string, unknown>): { name: string; sent: true } {
+    this.requireReady("send a packet");
+    const packetName = name.trim();
+    if (!packetName) {
+      throw new BotError(
+        "invalid_packet_name",
+        "Packet name is empty",
+        "Pass the serverbound play packet name to send.",
+      );
+    }
+    if (typeof this.bot._client?.write !== "function") {
+      throw new BotError(
+        "bot_send_failed",
+        "Packet send unavailable",
+        "This bot cannot send raw packets.",
+      );
+    }
+    try {
+      this.bot._client.write(packetName, data);
+    } catch (error) {
+      throw new BotError("bot_send_failed", `Could not send ${packetName}`, humanizeError(error));
+    }
+    this.touch();
+    return { name: packetName, sent: true };
+  }
+
+  private requireEntityTarget(entityId: number): Record<string, any> {
+    if (!Number.isInteger(entityId)) {
+      throw new BotError(
+        "invalid_entity_id",
+        "Invalid entity id",
+        "The entity id must be an integer.",
+        "Call get_entities to list nearby entity ids.",
+      );
+    }
+    const ownId = this.bot.entity?.id;
+    if (typeof ownId === "number" && ownId === entityId) {
+      throw new BotError(
+        "invalid_entity_target",
+        "Cannot target yourself",
+        "The active player entity cannot attack or interact with itself.",
+        "Pick another entity id from get_entities.",
+      );
+    }
+    const raw = findEntity(this.bot, entityId);
+    if (!raw) {
+      throw new BotError(
+        "entity_not_found",
+        "Entity not found",
+        `No tracked entity with id ${entityId} exists in this session.`,
+        "Call get_entities or wait_for_entity to find a current entity id.",
+      );
+    }
+    return raw;
+  }
+
+  private clearItemUseTimers(): void {
+    for (const timer of this.itemUseTimers.values()) clearTimeout(timer);
+    this.itemUseTimers.clear();
   }
 
   closeWindow(): boolean {
@@ -595,6 +1075,7 @@ export class BotSession extends EventEmitter {
     this.manualDisconnect = true;
     this.navigator.stop();
     this.clearControlState(true);
+    this.clearItemUseTimers();
     try {
       if (typeof this.bot.quit === "function") this.bot.quit(reason);
       else if (typeof this.bot.end === "function") this.bot.end(reason);
@@ -620,6 +1101,7 @@ export class BotSession extends EventEmitter {
     this.manualDisconnect = true;
     this.navigator.dispose();
     this.clearControlState(true);
+    this.clearItemUseTimers();
     this.detachListeners();
     try {
       if (!this.isTerminal() && typeof this.bot.quit === "function")

@@ -40,7 +40,59 @@ export interface BotWindowSnapshot {
   inventoryStart: number;
   inventoryEnd: number;
   hotbarStart: number;
+  /** Item currently held on the mouse cursor inside this window. */
+  cursorItem: BotItemStack | null;
+  /** @deprecated Use cursorItem; retained for older callers. */
   selectedItem: BotItemStack | null;
+}
+
+export interface BotArmorSlots {
+  helmet: BotItemStack | null;
+  chestplate: BotItemStack | null;
+  leggings: BotItemStack | null;
+  boots: BotItemStack | null;
+}
+
+export interface BotInventorySnapshot {
+  id: number;
+  type: string;
+  title: string;
+  titleMotd: string;
+  selectedSlot: number;
+  heldItem: BotItemStack | null;
+  cursorItem: BotItemStack | null;
+  offhand: BotItemStack | null;
+  armor: BotArmorSlots;
+  /** Every player inventory slot, indexed by protocol slot number. */
+  slots: Array<BotItemStack | null>;
+  /** Main inventory slots between inventoryStart and hotbarStart. */
+  main: Array<BotItemStack | null>;
+  /** Nine hotbar slots starting at hotbarStart. */
+  hotbar: Array<BotItemStack | null>;
+  inventoryStart: number;
+  inventoryEnd: number;
+  hotbarStart: number;
+}
+
+export interface BotRotation {
+  yawRadians: number;
+  pitchRadians: number;
+  yawDegrees: number;
+  pitchDegrees: number;
+}
+
+export interface BotPositionSnapshot {
+  position: Point3 | null;
+  velocity: Point3 | null;
+  rotation: BotRotation | null;
+  onGround: boolean | null;
+  dimension: string | null;
+  eyeHeight: number | null;
+  eyePosition: Point3 | null;
+  blockPosition: { x: number; y: number; z: number } | null;
+  chunk: { x: number; z: number } | null;
+  /** Cardinal/intercardinal direction the player is facing. */
+  facing: string | null;
 }
 
 export interface BotScoreboardItem {
@@ -55,6 +107,12 @@ export interface BotScoreboard {
   title: string;
   titleMotd: string;
   items: BotScoreboardItem[];
+}
+
+export interface BotScoreboardState {
+  sidebar: BotScoreboard | null;
+  list: BotScoreboard | null;
+  belowName: BotScoreboard | null;
 }
 
 export interface BotBossBar {
@@ -154,11 +212,7 @@ export interface BotHudState {
   heldItem: BotItemStack | null;
   crosshair: boolean;
   bossBars: BotBossBar[];
-  scoreboard: {
-    sidebar: BotScoreboard | null;
-    list: BotScoreboard | null;
-    belowName: BotScoreboard | null;
-  };
+  scoreboard: BotScoreboardState;
   chat: BotChatMessage[];
   actionBar: BotActionBarState | null;
   title: BotTitleState | null;
@@ -166,6 +220,12 @@ export interface BotHudState {
   menu: BotWindowSnapshot | null;
   effects: BotEffectState[];
   world: BotWorldState;
+}
+
+export interface BotChatState {
+  messages: BotChatMessage[];
+  actionBar: BotActionBarState | null;
+  title: BotTitleState | null;
 }
 
 export interface NearbyEntity {
@@ -179,6 +239,95 @@ export interface NearbyEntity {
   invisible: boolean;
   distance: number;
   position: Point3;
+}
+
+export interface EntityQuery {
+  maxDistance?: number;
+  limit?: number;
+  category?: string;
+  name?: string;
+  username?: string;
+}
+
+export type BlockFace = "top" | "bottom" | "north" | "south" | "east" | "west";
+export type ItemHand = "main" | "offhand";
+export type ItemUseAction = "use" | "release";
+
+export interface BotBlockSnapshot {
+  name: string;
+  displayName: string;
+  type: number;
+  stateId: number;
+  hardness: number | null;
+  diggable: boolean;
+  solid: boolean;
+  transparent: boolean;
+  liquid: boolean;
+  boundingBox: string | null;
+  properties: Record<string, string>;
+  position: { x: number; y: number; z: number };
+  distance: number | null;
+}
+
+export interface BotBlockAtResult {
+  loaded: boolean;
+  block: BotBlockSnapshot | null;
+}
+
+export interface FindBlocksQuery {
+  name?: string;
+  maxDistance: number;
+  limit: number;
+}
+
+export interface BotEntityEquipment {
+  heldItem: BotItemStack | null;
+  offhand: BotItemStack | null;
+  helmet: BotItemStack | null;
+  chestplate: BotItemStack | null;
+  leggings: BotItemStack | null;
+  boots: BotItemStack | null;
+}
+
+export interface BotEntitySnapshot extends NearbyEntity {
+  uuid: string | null;
+  velocity: Point3 | null;
+  rotation: BotRotation | null;
+  height: number | null;
+  width: number | null;
+  eyeHeight: number | null;
+  onGround: boolean | null;
+  health: number | null;
+  equipment: BotEntityEquipment;
+  metadata: unknown;
+}
+
+export interface EntityWaitFilter {
+  entityId?: number;
+  username?: string;
+  name?: string;
+  category?: string;
+  maxDistance: number;
+}
+
+export interface ChatQuery {
+  limit: number;
+  afterId?: number;
+  channel?: BotChatMessage["channel"];
+  sender?: string;
+  contains?: string;
+  regex?: string;
+  caseSensitive: boolean;
+}
+
+export interface WindowQuery {
+  includeEmpty: boolean;
+  item?: string;
+}
+
+export interface InventoryQuery {
+  includeEmpty: boolean;
+  item?: string;
 }
 
 export type BotNavigationStatus =

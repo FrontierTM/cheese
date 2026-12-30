@@ -273,6 +273,7 @@ describe("ScriptEngine event dispatch", () => {
       name: "note",
       data: { id: 123n, bytes: Buffer.from([1, 2, 3]) },
       state: null,
+      unsafe: false,
     });
 
     const dropped = service.interceptPacket(
@@ -295,7 +296,7 @@ describe("ScriptEngine event dispatch", () => {
         raw: Buffer.from([2]),
       }),
     );
-    // Emptying chat_command drops required fields, so encoding fails safely and the packet is allowed.
+    // Emptying chat_command drops required fields, so validation rejects the edit and the packet is allowed.
     expect(invalidReplacement.action).toBe("allow");
 
     service.sessionEnded();
@@ -307,9 +308,13 @@ describe("ScriptEngine event dispatch", () => {
     expect(messages).toContain("ka 123n");
     expect(messages).toContain("session 1.20.4 listening");
     expect(messages.some((message) => message.startsWith("end "))).toBe(true);
-    expect(messages.some((message) => message.includes("Could not re-encode chat_command"))).toBe(
-      true,
-    );
+    expect(
+      messages.some(
+        (message) =>
+          message.includes("Modified chat_command failed packet syntax validation") &&
+          message.includes("acknowledged"),
+      ),
+    ).toBe(true);
 
     const status = service.snapshot().statuses[id];
     expect(status?.eventsHandled).toBeGreaterThan(0);
@@ -608,6 +613,97 @@ describe("ScriptEngine event dispatch", () => {
     if (cleared.ok) expect(cleared.data.snapshot.logs).toHaveLength(0);
     service.dispose();
   });
+
+  test("validates script-rewritten packets unless the handler uses modifyUnsafe", async () => {
+    const { service, logs } = setupService();
+    const created = service.saveScript({
+      name: "Rewriter",
+      description: "",
+      source: `
+        cheese.on("packet.outgoing", (event) => {
+          if (event.name !== "client_command") return;
+          if (event.data.actionId === "request_stats") {
+            event.data.actionId = "not_an_action";
+            event.modify();
+          }
+          if (event.data.actionId === "perform_respawn") {
+            event.setDataUnsafe({ actionId: "not_an_action" });
+          }
+        });
+      `,
+      enabled: true,
+    });
+    expect(created.ok).toBe(true);
+    if (!created.ok) return;
+
+    const rejected = service.interceptPacket(
+      packetInput({
+        direction: "outgoing",
+        name: "client_command",
+        data: { actionId: "request_stats" },
+        raw: Buffer.from([8, 1]),
+      }),
+    );
+    expect(rejected.action).toBe("allow");
+    await waitUntil(
+      () =>
+        logs.some((entry) =>
+          entry.message.includes("Modified client_command failed packet syntax validation"),
+        ),
+      1000,
+      "validation error log",
+    );
+
+    const unsafe = service.interceptPacket(
+      packetInput({
+        direction: "outgoing",
+        name: "client_command",
+        data: { actionId: "perform_respawn" },
+        raw: Buffer.from([8, 0]),
+      }),
+    );
+    expect(unsafe.action).toBe("replace");
+    if (unsafe.action === "replace") {
+      expect(unsafe.data).toEqual({ actionId: "not_an_action" });
+      expect(unsafe.raw).toEqual(
+        serializePacket({
+          version: "1.20.4",
+          state: "play",
+          direction: "outgoing",
+          name: "client_command",
+          data: { actionId: "not_an_action" },
+        }),
+      );
+    }
+    service.dispose();
+  });
+
+  test("passes unsafe send requests through the host bridge", async () => {
+    const { service, sent } = setupService();
+    const created = service.saveScript({
+      name: "Unsafe sender",
+      description: "",
+      source: `
+        cheese.on("packet.incoming", () => {
+          cheese.sendToServerUnsafe("client_command", { actionId: "not_an_action" });
+        });
+      `,
+      enabled: true,
+    });
+    expect(created.ok).toBe(true);
+    const result = service.interceptPacket(packetInput());
+    expect(result.action).toBe("allow");
+    expect(sent).toEqual([
+      {
+        direction: "outgoing",
+        name: "client_command",
+        data: { actionId: "not_an_action" },
+        state: null,
+        unsafe: true,
+      },
+    ]);
+    service.dispose();
+  });
 });
 
 describe("scripting proxy integration", () => {
@@ -645,6 +741,12 @@ describe("scripting proxy integration", () => {
               event.modify();
               cheese.sendToClient("keep_alive", { keepAliveId: 555n });
               cheese.sendToServer("keep_alive", { keepAliveId: 444n });
+              try {
+                cheese.sendToServer("keep_alive", {});
+              } catch (error) {
+                console.log("send rejected", error.message);
+              }
+              cheese.sendToServerUnsafe("client_command", { actionId: "not_an_action" });
             }
           });
           cheese.on("session.end", (event) => console.log("ended", event.durationMs));
@@ -694,6 +796,17 @@ describe("scripting proxy integration", () => {
       await waitUntil(() => receivedByClient.includes("333"), 4000, "rewritten keep-alive");
       await waitUntil(() => receivedByClient.includes("555"), 4000, "client injection");
       await waitUntil(() => receivedByServer.includes("444"), 4000, "server injection");
+      await waitUntil(
+        () =>
+          service
+            .getScriptsSnapshot()
+            .logs.some(
+              (entry) =>
+                entry.message.startsWith("send rejected") && entry.message.includes("keepAliveId"),
+            ),
+        4000,
+        "invalid script send rejected",
+      );
 
       const stored = service.getAllStoredPackets();
       expect(
@@ -726,6 +839,24 @@ describe("scripting proxy integration", () => {
             (packet.data as { keepAliveId?: bigint }).keepAliveId === 444n,
         ),
       ).toBe(true);
+      expect(
+        stored.some(
+          (packet) =>
+            packet.direction === "outgoing" &&
+            packet.name === "client_command" &&
+            packet.provenance.kind === "proxy_generated" &&
+            packet.provenance.reason === "script_sent" &&
+            (packet.data as { actionId?: string }).actionId === "not_an_action",
+        ),
+      ).toBe(true);
+      expect(
+        stored.some(
+          (packet) =>
+            packet.direction === "outgoing" &&
+            packet.name === "keep_alive" &&
+            (packet.data as { keepAliveId?: bigint }).keepAliveId === undefined,
+        ),
+      ).toBe(false);
       expect(stored.some((packet) => packet.raw.length > 0 && packet.name === "keep_alive")).toBe(
         true,
       );

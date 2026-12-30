@@ -177,6 +177,7 @@ export interface ScriptDeliveryResult {
   handled: number;
   dropped: boolean;
   modified: boolean;
+  unsafe: boolean;
   data: unknown;
 }
 
@@ -184,6 +185,7 @@ const EMPTY_DELIVERY: ScriptDeliveryResult = {
   handled: 0,
   dropped: false,
   modified: false,
+  unsafe: false,
   data: null,
 };
 
@@ -402,6 +404,7 @@ export class ScriptSandbox {
         handled,
         dropped,
         modified,
+        unsafe: modified && result.unsafe === true,
         data: modified ? result.data : null,
       };
     } catch (error) {
@@ -489,6 +492,7 @@ export class ScriptSandbox {
           name: params.name.trim(),
           data: params.data,
           state: typeof state === "string" ? (state as ProtocolState) : null,
+          unsafe: params.unsafe === true,
         });
         if (!result.ok) throw new Error(result.reason);
         if (invocation) invocation.sends += 1;

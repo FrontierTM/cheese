@@ -117,6 +117,7 @@ export function readInterceptJson(text: string): InterceptJsonReadResult {
 
 function coerceAtDepth(edited: unknown, original: unknown, depth: number): unknown {
   if (depth > MAX_JSON_DEPTH) return edited;
+  if (edited instanceof Uint8Array) return edited;
 
   const originalLong = typeof original === "bigint" || readProtodefLong(original) !== null;
   if (originalLong) {

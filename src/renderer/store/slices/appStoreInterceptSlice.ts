@@ -66,10 +66,10 @@ export function createInterceptSlice({
 
     loadInterceptedPacket: (id) => action("getInterceptPacket", { id }, { timeoutMs: 15_000 }),
 
-    forwardInterceptPacket: async (id, dataJson = null) => {
+    forwardInterceptPacket: async (id, dataJson = null, unsafe = false) => {
       const result = await action(
         "forwardInterceptPacket",
-        { id, dataJson },
+        { id, dataJson, unsafe },
         { timeoutMs: 20_000 },
       );
       if (result.ok) applySnapshot(result.data.snapshot);

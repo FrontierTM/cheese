@@ -44,7 +44,7 @@ describe("activity UI helpers", () => {
           lastCalledAt: 100,
           lastDurationMs: 5,
         },
-        "tool:bot_chat": {
+        "tool:chat": {
           calls: 1,
           errors: 1,
           lastCalledAt: 200,
@@ -72,7 +72,7 @@ describe("activity UI helpers", () => {
         {
           id: 2,
           kind: "tool",
-          name: "bot_chat",
+          name: "chat",
           status: "running",
           startedAt: 200,
           completedAt: null,
@@ -84,9 +84,9 @@ describe("activity UI helpers", () => {
     expect(topMcpNames(usage).map((row) => [row.name, row.calls])).toEqual([
       ["get_overview", 3],
       ["overview", 2],
-      ["bot_chat", 1],
+      ["chat", 1],
     ]);
-    expect(activeMcpCall(usage)?.name).toBe("bot_chat");
+    expect(activeMcpCall(usage)?.name).toBe("chat");
   });
 });
 

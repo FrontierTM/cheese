@@ -6,7 +6,18 @@ import type { SessionStartInfo } from "@/main/proxy/ProxyServer";
 import type { CaptureRecordInput } from "@/main/proxy/ProxySession";
 import { getInvalidPacketMetadata } from "@/main/proxy/packetResilience";
 import type { RenderSessionData } from "./BotRenderer";
-import { collectNearbyEntities } from "./botState";
+import { collectBlockAt, collectBlockMatches } from "./blocks";
+import {
+  collectEntityDetails,
+  collectEntityDetailsMatches,
+  collectEntityMatches,
+  collectInventorySnapshot,
+  collectNearbyEntities,
+  collectPositionSnapshot,
+  collectScoreboardState,
+  collectTabList,
+  serializeWindow,
+} from "./botState";
 import { BOT_DEFAULT_VIEW_DISTANCE } from "./constants";
 import { createDeferred, type Deferred } from "./deferred";
 import { BotError } from "./errors";
@@ -15,17 +26,33 @@ import { createIdleNavigation } from "./navigationHelpers";
 import { RenderService } from "./RenderService";
 import { SessionController, type SessionPacketResult } from "./SessionController";
 import { type ObservedSessionPacket, SessionObserver } from "./SessionObserver";
+import type { SessionPacketMonitor } from "./SessionPacketMonitor";
 import type {
+  BlockFace,
+  BotBlockAtResult,
+  BotBlockSnapshot,
+  BotChatState,
   BotControlName,
+  BotEntitySnapshot,
   BotFollowInput,
   BotFollowResult,
   BotHudState,
+  BotInventorySnapshot,
+  BotItemStack,
   BotLookInput,
   BotNavigationSnapshot,
+  BotPositionSnapshot,
+  BotScoreboardState,
   BotStopResult,
   BotWalkInput,
   BotWalkResult,
   BotWindowSnapshot,
+  EntityQuery,
+  EntityWaitFilter,
+  FindBlocksQuery,
+  ItemHand,
+  ItemUseAction,
+  MineflayerBot,
   NearbyEntity,
   PanoramaInput,
   PanoramaResult,
@@ -49,6 +76,8 @@ export interface SessionRenderServiceOptions {
   sendClientPacket?: (name: string, data: Record<string, unknown>) => SessionPacketResult;
   /** Send chat/command text as the proxied client. */
   sendChat?: (text: string) => SessionPacketResult;
+  /** Live packet journal shared with session tools. */
+  packetMonitor?: SessionPacketMonitor;
 }
 
 export interface SessionRenderSnapshot {
@@ -152,6 +181,8 @@ export class SessionRenderService {
 
   sessionStarted(session: SessionStartInfo): void {
     this.endSession();
+    this.options.packetMonitor?.clearSource("session");
+    this.options.packetMonitor?.clearSource("bot");
     const initialized = createDeferred();
     const active: ActiveRenderSession = {
       username: session.username || "Session",
@@ -177,6 +208,19 @@ export class SessionRenderService {
   observePacket(record: CaptureRecordInput): void {
     const active = this.session;
     if (!active || active.ended) return;
+    try {
+      this.options.packetMonitor?.record("session", {
+        timestamp: record.timestamp,
+        direction: record.direction,
+        state: record.state,
+        name: record.name,
+        data: record.data,
+        provenance: record.provenance,
+        packetId: record.packetId,
+      });
+    } catch {
+      // Observation must never break packet forwarding.
+    }
     if (record.state !== "login" && record.state !== "configuration" && record.state !== "play") {
       return;
     }
@@ -283,6 +327,173 @@ export class SessionRenderService {
       viewDistance: input.viewDistance ?? BOT_DEFAULT_VIEW_DISTANCE,
     });
     return { ...result, source: "session" };
+  }
+
+  async getPosition(): Promise<BotPositionSnapshot> {
+    const bot = await this.requireReadyBot("inspect position");
+    return collectPositionSnapshot(bot);
+  }
+
+  async getWindow(): Promise<BotWindowSnapshot | null> {
+    const bot = await this.requireReadyBot("inspect the open window");
+    return serializeWindow(bot.currentWindow);
+  }
+
+  async getInventory(): Promise<BotInventorySnapshot> {
+    const bot = await this.requireReadyBot("inspect inventory");
+    return collectInventorySnapshot(bot);
+  }
+
+  async getScoreboard(): Promise<BotScoreboardState> {
+    const bot = await this.requireReadyBot("inspect the scoreboard");
+    return collectScoreboardState(bot);
+  }
+
+  async getChatState(): Promise<BotChatState> {
+    await this.waitForInitialization();
+    const { observer } = this.requireObserver("inspect chat");
+    return observer.getChatState();
+  }
+
+  async getTabList() {
+    const bot = await this.requireReadyBot("inspect the tab list");
+    return collectTabList(bot);
+  }
+
+  async getEntities(query: EntityQuery): Promise<{ entities: NearbyEntity[]; total: number }> {
+    const bot = await this.requireReadyBot("inspect nearby entities");
+    return collectEntityMatches(bot, query);
+  }
+
+  async getBlock(position: Point3): Promise<BotBlockAtResult> {
+    const bot = await this.requireReadyBot("inspect a block");
+    return collectBlockAt(bot, position);
+  }
+
+  async findBlocks(query: FindBlocksQuery): Promise<{
+    blocks: BotBlockSnapshot[];
+    count: number;
+    origin: Point3 | null;
+  }> {
+    const bot = await this.requireReadyBot("find blocks");
+    return collectBlockMatches(bot, query);
+  }
+
+  async getEntity(entityId: number): Promise<BotEntitySnapshot | null> {
+    const bot = await this.requireReadyBot("inspect an entity");
+    return collectEntityDetails(bot, entityId);
+  }
+
+  async getEntityMatches(filter: EntityWaitFilter): Promise<{
+    entities: BotEntitySnapshot[];
+    total: number;
+  }> {
+    const bot = await this.requireReadyBot("inspect nearby entities");
+    return collectEntityDetailsMatches(bot, filter);
+  }
+
+  async performItemUse(input: {
+    hand: ItemHand;
+    action: ItemUseAction;
+    durationMs?: number;
+  }): Promise<{
+    hand: ItemHand;
+    action: ItemUseAction;
+    using: boolean;
+    durationMs: number | null;
+  }> {
+    const controller = await this.requireController("use an item");
+    return controller.performItemUse(input);
+  }
+
+  async interactBlock(input: {
+    x: number;
+    y: number;
+    z: number;
+    face: BlockFace;
+    hand: ItemHand;
+  }): Promise<{
+    position: Point3;
+    face: BlockFace;
+    hand: ItemHand;
+    block: BotBlockSnapshot;
+    interacted: true;
+  }> {
+    const controller = await this.requireController("interact with a block");
+    return controller.interactBlock(input);
+  }
+
+  async placeBlock(input: {
+    x: number;
+    y: number;
+    z: number;
+    against: BlockFace;
+    hand: ItemHand;
+  }): Promise<{
+    position: Point3;
+    supportPosition: Point3;
+    against: BlockFace;
+    face: BlockFace;
+    hand: ItemHand;
+    support: BotBlockSnapshot;
+    sent: true;
+  }> {
+    const controller = await this.requireController("place a block");
+    return controller.placeBlock(input);
+  }
+
+  async breakBlock(input: { x: number; y: number; z: number }): Promise<{
+    position: Point3;
+    face: BlockFace;
+    block: BotBlockSnapshot;
+    sent: true;
+    waitedMs: number;
+  }> {
+    const controller = await this.requireController("break a block");
+    return controller.breakBlock(input);
+  }
+
+  async attackEntity(entityId: number): Promise<{
+    entityId: number;
+    entity: BotEntitySnapshot | null;
+    sent: true;
+  }> {
+    const controller = await this.requireController("attack an entity");
+    return controller.attackEntity(entityId);
+  }
+
+  async interactEntity(
+    entityId: number,
+    hand: ItemHand,
+  ): Promise<{
+    entityId: number;
+    hand: ItemHand;
+    entity: BotEntitySnapshot | null;
+    sent: true;
+  }> {
+    const controller = await this.requireController("interact with an entity");
+    return controller.interactEntity(entityId, hand);
+  }
+
+  async respawn(force: boolean): Promise<{ sent: boolean; aliveBefore: boolean }> {
+    const controller = await this.requireController("respawn");
+    return controller.respawn(force);
+  }
+
+  async sendPlayPacket(
+    name: string,
+    data: Record<string, unknown>,
+  ): Promise<{
+    name: string;
+    sent: true;
+  }> {
+    const controller = await this.requireController("send a packet");
+    return controller.sendPlayPacket(name, data);
+  }
+
+  async selectSlot(slot: number): Promise<{ selectedSlot: number; heldItem: BotItemStack | null }> {
+    const controller = await this.requireController("select a hotbar slot");
+    return controller.selectSlot(slot);
   }
 
   async chat(
@@ -433,6 +644,7 @@ export class SessionRenderService {
   }
 
   private endSession(): void {
+    this.options.packetMonitor?.cancelWaiters("session");
     const active = this.session;
     if (!active) return;
     active.ended = true;
@@ -483,6 +695,20 @@ export class SessionRenderService {
       );
     }
     return { session: active, observer };
+  }
+
+  private async requireReadyBot(action: string): Promise<MineflayerBot> {
+    await this.waitForInitialization();
+    const { observer } = this.requireObserver(action);
+    const bot = observer.bot;
+    if (!bot) {
+      throw sessionNotReadyError(
+        `Session is not ready to ${action}`,
+        "Cheese could not attach the packet renderer to the proxied session.",
+        "Wait until the Minecraft client is in the world, then try again.",
+      );
+    }
+    return bot;
   }
 
   private async requireController(action: string): Promise<SessionController> {

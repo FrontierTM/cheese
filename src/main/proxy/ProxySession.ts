@@ -13,6 +13,7 @@ import {
   protocol,
   toProtocolState,
 } from "@/main/protocol/catalog";
+import { validatePacketData } from "@/main/protocol/packetSyntax";
 import { ChatSigner } from "@/main/proxy/chat/chatSigning";
 import { ProxyChatController } from "@/main/proxy/controllers/ProxyChatController";
 import { ProxyLoginController } from "@/main/proxy/controllers/ProxyLoginController";
@@ -263,6 +264,7 @@ export class ProxySession {
    * Encode and send a script-generated packet to the local client (incoming)
    * or upstream server (outgoing). The packet must target the peer's current
    * protocol state, and scripts may send during login, configuration, or play.
+   * Generated packets are validated and normalized unless unsafe is true.
    */
   sendGenerated(
     direction: PacketDirection,
@@ -270,6 +272,7 @@ export class ProxySession {
     name: string,
     data: Record<string, unknown>,
     reason: PacketProvenanceReason = "script_sent",
+    unsafe = false,
   ): { ok: true; state: ProtocolState } | { ok: false; reason: string } {
     if (this.ended || this.finishing) {
       return { ok: false, reason: "The session is no longer active." };
@@ -303,17 +306,46 @@ export class ProxySession {
       };
     }
 
+    let packetName = name;
+    let packetData = data;
+    if (!unsafe) {
+      const validation = validatePacketData({
+        version: this.options.version,
+        state: resolvedState,
+        direction,
+        name,
+        data,
+      });
+      if (!validation.ok || validation.packetId === null) {
+        return {
+          ok: false,
+          reason:
+            validation.errors.join(" ") ||
+            `Invalid ${name} packet syntax; the packet was not sent.`,
+        };
+      }
+      packetName = validation.name;
+      packetData = validation.data;
+    }
+
     let raw: Buffer;
     try {
-      raw = this.relay.serializeOn(target, name, data);
+      raw = this.relay.serializeOn(target, packetName, packetData);
     } catch (error) {
       return {
         ok: false,
-        reason: `Could not encode ${name}: ${error instanceof Error ? error.message : String(error)}`,
+        reason: `Could not encode ${packetName}: ${error instanceof Error ? error.message : String(error)}`,
       };
     }
     target.writeRaw(raw);
-    this.relay.capture(direction, resolvedState, name, raw, data, proxyGenerated(reason));
+    this.relay.capture(
+      direction,
+      resolvedState,
+      packetName,
+      raw,
+      packetData,
+      proxyGenerated(reason),
+    );
     return { ok: true, state: resolvedState };
   }
 
@@ -323,7 +355,7 @@ export class ProxySession {
     name: string,
     data: Record<string, unknown>,
   ): { ok: true } | { ok: false; reason: string } {
-    const result = this.sendGenerated(direction, "play", name, data, "session_control");
+    const result = this.sendGenerated(direction, "play", name, data, "session_control", true);
     return result.ok ? { ok: true } : result;
   }
 

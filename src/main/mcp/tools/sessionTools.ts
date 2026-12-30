@@ -18,7 +18,7 @@ export function registerSessionTools(server: McpServer, backend: AppService): vo
     {
       title: "Get the active session state and HUD snapshot",
       description:
-        "Return the state of whichever Minecraft session is active in this window: a launched Mineflayer bot or the Minecraft client session connected through the Cheese proxy. Includes source, connection info, position, readiness, packet-derived HUD data (boss bars, scoreboard, chat, action bar, title/subtitle, tab list, hotbar, inventory window/menu, effects), renderer asset status, and — for both bots and proxied sessions — navigation status, held controls, and nearby entities when available. Everything is read from the live packet stream; no Minecraft client screenshot is involved.",
+        "Return the state of whichever Minecraft session is active in this window: a launched Mineflayer bot or the Minecraft client session connected through the Cheese proxy. Includes source, connection info, position, readiness, packet-derived HUD data (boss bars, scoreboard, chat, action bar, title/subtitle, tab list, hotbar, inventory window/menu, effects), renderer asset status, and — for both bots and proxied sessions — navigation status, held controls, and nearby entities when available. Everything is read from the live packet stream; no Minecraft client screenshot is involved. For focused inspection use get_position, get_window, get_inventory, get_scoreboard, get_chat, get_tab_list, get_entities, get_entity, get_block, or find_blocks; for debugging use get_session_packets, wait_for_packet, wait_for_chat/window/scoreboard/entity/block, and the world action tools.",
       inputSchema: z.object({}),
       annotations: READ_ONLY_ANNOTATIONS,
     },
@@ -37,7 +37,7 @@ export function registerSessionTools(server: McpServer, backend: AppService): vo
     {
       title: "Get the active session HUD state",
       description:
-        "Return the structured HUD payload for the active Mineflayer bot or proxied Minecraft session: health, absorption, armor, hunger, air, experience, hotbar and offhand items, held item, boss bars, scoreboards, chat history, action bar, title/subtitle, tab list, open container/inventory menu, potion effects, and world time. Use screenshot to render the same state as an image.",
+        "Return the structured HUD payload for the active Mineflayer bot or proxied Minecraft session: health, absorption, armor, hunger, air, experience, hotbar and offhand items, held item, boss bars, scoreboards, chat history, action bar, title/subtitle, tab list, open container/inventory menu, potion effects, and world time. Use screenshot to render the same state as an image, or the granular get_* inspection tools for individual pieces.",
       inputSchema: z.object({}),
       annotations: READ_ONLY_ANNOTATIONS,
     },

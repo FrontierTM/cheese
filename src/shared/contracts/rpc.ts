@@ -356,7 +356,7 @@ export type BunRequests = {
     response: ActionResult<{ packet: InterceptPausedPacket }>;
   };
   forwardInterceptPacket: {
-    params: { id: string; dataJson?: string | null };
+    params: { id: string; dataJson?: string | null; unsafe?: boolean };
     response: ActionResult<{ snapshot: InterceptSnapshot }>;
   };
   dropInterceptPacket: {

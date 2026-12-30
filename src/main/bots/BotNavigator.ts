@@ -103,7 +103,7 @@ export class BotNavigator {
       "bot_navigation_unavailable",
       "Pathfinding is unavailable",
       this.unavailableReason,
-      "Use bot_look and bot_control for simple straight-line movement.",
+      "Use look and control for simple straight-line movement.",
     );
   }
 

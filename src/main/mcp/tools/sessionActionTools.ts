@@ -1,0 +1,597 @@
+import type { McpServer } from "@modelcontextprotocol/server";
+import { z } from "zod";
+import type { AppService } from "@/main/app/AppService";
+import { BOT_CONTROL_NAMES } from "@/main/bots/constants";
+import type { BotLookInput } from "@/main/bots/types";
+import { toCheeseError } from "./imageToolSupport";
+import { blockCoordinates } from "./sessionSchemas";
+import {
+  CheeseToolError,
+  DESTRUCTIVE_ANNOTATIONS,
+  IDEMPOTENT_WRITE_ANNOTATIONS,
+  registerJsonTool,
+  WRITE_ANNOTATIONS,
+} from "./toolUtils";
+
+const movementOptionFields = {
+  sprint: z
+    .boolean()
+    .default(true)
+    .describe("Allow sprinting on clear straight stretches (default true)."),
+  parkour: z.boolean().default(true).describe("Allow parkour jumps across gaps (default true)."),
+  allow_dig: z
+    .boolean()
+    .default(false)
+    .describe(
+      "Allow the pathfinder to break blocks in the way. This modifies the server world, so it is off by default.",
+    ),
+};
+
+const blockFaceSchema = z
+  .enum(["top", "bottom", "north", "south", "east", "west"])
+  .describe("Block face: top (+Y), bottom (-Y), north (-Z), south (+Z), west (-X), east (+X).");
+
+const handSchema = z
+  .enum(["main", "offhand"])
+  .default("main")
+  .describe("Which hand to use (default main).");
+
+export function registerSessionActionTools(server: McpServer, backend: AppService): void {
+  registerJsonTool(
+    server,
+    "chat",
+    {
+      title: "Send chat or a command as the active session",
+      description:
+        "Send a public chat message or command (start with /) as the active Mineflayer bot or the player in the proxied Minecraft session, or whisper a player by username. The message is sent to the live server; the bot or proxied session must be spawned and ready.",
+      inputSchema: z.object({
+        message: z
+          .string()
+          .min(1)
+          .max(256)
+          .describe("Chat message or /command (max 256 characters)."),
+        whisper_to: z
+          .string()
+          .min(1)
+          .max(32)
+          .optional()
+          .describe("Optional player name to whisper."),
+      }),
+      annotations: WRITE_ANNOTATIONS,
+    },
+    async ({ message, whisper_to }) => {
+      try {
+        return await backend.getActiveSessionService().chat(message, whisper_to);
+      } catch (error) {
+        throw toCheeseError(error);
+      }
+    },
+  );
+
+  registerJsonTool(
+    server,
+    "look",
+    {
+      title: "Aim the active session camera",
+      description:
+        "Set the active bot or proxied Minecraft session player's absolute yaw and/or pitch in degrees, or aim at a world point with lookAt. Cheese sends the rotation to the server and mirrors it back to the real Minecraft client when a proxied session is active; the rendered screenshot follows it.",
+      inputSchema: z.object({
+        yaw_degrees: z.number().min(-360).max(360).optional().describe("Absolute yaw in degrees."),
+        pitch_degrees: z
+          .number()
+          .min(-90)
+          .max(90)
+          .optional()
+          .describe("Absolute pitch in degrees (positive looks up)."),
+        look_at: z
+          .object({
+            x: z.number(),
+            y: z.number(),
+            z: z.number(),
+          })
+          .optional()
+          .describe("World coordinates to look at; overrides yaw/pitch."),
+        force: z.boolean().default(false).describe("Snap immediately instead of smoothing."),
+      }),
+      annotations: WRITE_ANNOTATIONS,
+    },
+    async ({ yaw_degrees, pitch_degrees, look_at, force }) => {
+      if (look_at === undefined && yaw_degrees === undefined && pitch_degrees === undefined) {
+        throw new CheeseToolError({
+          code: "invalid_look_target",
+          title: "No look target",
+          message: "Pass look_at, yaw_degrees, or pitch_degrees.",
+        });
+      }
+      try {
+        const input: BotLookInput = {
+          ...(yaw_degrees !== undefined ? { yawDegrees: yaw_degrees } : {}),
+          ...(pitch_degrees !== undefined ? { pitchDegrees: pitch_degrees } : {}),
+          ...(look_at !== undefined ? { lookAt: look_at } : {}),
+          force,
+        };
+        return await backend.getActiveSessionService().look(input);
+      } catch (error) {
+        throw toCheeseError(error);
+      }
+    },
+  );
+
+  registerJsonTool(
+    server,
+    "control",
+    {
+      title: "Hold or release movement controls",
+      description:
+        "Set a movement control (forward, back, left, right, jump, sneak, sprint) on or off for the active Mineflayer bot or proxied Minecraft session player. Optionally hold it for a duration and release automatically. Manual controls stop any active pathfinding walk/follow first. For a proxied session, Cheese drives the player through the proxy and keeps the real client position synchronized. Controls are cleared when the session ends.",
+      inputSchema: z.object({
+        control: z.enum(BOT_CONTROL_NAMES),
+        state: z.boolean().describe("True to hold the control, false to release it."),
+        duration_ms: z
+          .number()
+          .int()
+          .min(50)
+          .max(30000)
+          .optional()
+          .describe("When state is true, release automatically after this many milliseconds."),
+      }),
+      annotations: WRITE_ANNOTATIONS,
+    },
+    async ({ control, state, duration_ms }) => {
+      try {
+        return await backend.getActiveSessionService().setControl(control, state, duration_ms);
+      } catch (error) {
+        throw toCheeseError(error);
+      }
+    },
+  );
+
+  registerJsonTool(
+    server,
+    "walk_to",
+    {
+      title: "Walk to coordinates",
+      description:
+        "Use A* pathfinding to walk the active Mineflayer bot or proxied Minecraft session player to x, y, z, routing around obstacles, climbing steps, jumping gaps, and optionally sprinting. Stops any active walk or follow first. By default waits for arrival; if timeout_ms elapses the player stops and returns timedOut with its current position. Digging and towers are disabled unless allow_dig is true. For a proxied session, Cheese sends movement to the server, updates the real client position, and drops conflicting client movement packets.",
+      inputSchema: z.object({
+        x: z.number().min(-30_000_000).max(30_000_000).describe("Target X coordinate."),
+        y: z.number().min(-4096).max(4096).describe("Target Y coordinate."),
+        z: z.number().min(-30_000_000).max(30_000_000).describe("Target Z coordinate."),
+        range: z
+          .number()
+          .min(0)
+          .max(32)
+          .default(1)
+          .describe("How close to the target counts as arrived, in blocks (default 1)."),
+        ...movementOptionFields,
+        wait: z
+          .boolean()
+          .default(true)
+          .describe(
+            "Wait for arrival (default true). Set false to return immediately while walking.",
+          ),
+        timeout_ms: z
+          .number()
+          .int()
+          .min(1000)
+          .max(120000)
+          .default(30000)
+          .describe("Maximum wait in milliseconds when wait is true (default 30000)."),
+      }),
+      annotations: WRITE_ANNOTATIONS,
+    },
+    async (args) => {
+      try {
+        return await backend.getActiveSessionService().walkTo({
+          x: args.x,
+          y: args.y,
+          z: args.z,
+          range: args.range,
+          sprint: args.sprint,
+          parkour: args.parkour,
+          allowDig: args.allow_dig,
+          wait: args.wait,
+          timeoutMs: args.timeout_ms,
+        });
+      } catch (error) {
+        throw toCheeseError(error);
+      }
+    },
+  );
+
+  registerJsonTool(
+    server,
+    "follow",
+    {
+      title: "Follow a player or entity",
+      description:
+        "Use dynamic A* pathfinding to follow a visible player (by username) or entity (by entity_id from get_state or get_entities) as the active bot or proxied Minecraft session player. Recalculates the route as the target moves. Use stop to stop following.",
+      inputSchema: z.object({
+        username: z
+          .string()
+          .min(1)
+          .max(32)
+          .optional()
+          .describe("Player username to follow (must be tracked and visible)."),
+        entity_id: z
+          .number()
+          .int()
+          .optional()
+          .describe(
+            "Entity id from get_state or get_entities near the active player to follow instead of a player.",
+          ),
+        range: z
+          .number()
+          .min(0)
+          .max(16)
+          .default(2)
+          .describe("Follow distance in blocks (default 2)."),
+        ...movementOptionFields,
+      }),
+      annotations: WRITE_ANNOTATIONS,
+    },
+    async (args) => {
+      try {
+        return await backend.getActiveSessionService().follow({
+          ...(args.username !== undefined ? { username: args.username } : {}),
+          ...(args.entity_id !== undefined ? { entityId: args.entity_id } : {}),
+          range: args.range,
+          sprint: args.sprint,
+          parkour: args.parkour,
+          allowDig: args.allow_dig,
+        });
+      } catch (error) {
+        throw toCheeseError(error);
+      }
+    },
+  );
+
+  registerJsonTool(
+    server,
+    "stop",
+    {
+      title: "Stop movement",
+      description:
+        "Stop active pathfinding (walk or follow) immediately and release held movement controls for the active bot or proxied Minecraft session player. Returns navigation status and position.",
+      inputSchema: z.object({}),
+      annotations: IDEMPOTENT_WRITE_ANNOTATIONS,
+    },
+    async () => {
+      try {
+        return await backend.getActiveSessionService().stopNavigation();
+      } catch (error) {
+        throw toCheeseError(error);
+      }
+    },
+  );
+
+  registerJsonTool(
+    server,
+    "click_slot",
+    {
+      title: "Click a menu or inventory slot",
+      description:
+        "Click a slot in the active bot or proxied Minecraft session player's open container/inventory window (or its player inventory). Use get_window, get_inventory, get_state, or get_hud to inspect menus and slot indexes first. Mode 0 = normal click, 1 = shift click, 2 = number-key/swap to hotbar slot in mouse_button, 3 = middle click, 4 = drop (mouse_button 0 drops one, 1 drops the stack), 5 = one raw drag click (vanilla drag needs multiple packets, so prefer normal/shift clicks for moving items), 6 = double click. For mode 0/1 mouse_button 0 = left, 1 = right; use select_slot to change the held hotbar slot.",
+      inputSchema: z.object({
+        slot: z
+          .number()
+          .int()
+          .min(-999)
+          .max(200)
+          .describe("Window slot index (use -999 to click outside/drop held cursor item)."),
+        mouse_button: z
+          .number()
+          .int()
+          .min(0)
+          .max(8)
+          .default(0)
+          .describe(
+            "Button: 0 left, 1 right; for mode 2 the target hotbar slot 0–8; for mode 4 0 drops one and 1 drops the stack.",
+          ),
+        mode: z
+          .number()
+          .int()
+          .min(0)
+          .max(6)
+          .default(0)
+          .describe(
+            "0 normal, 1 shift, 2 number key/swap, 3 middle, 4 drop, 5 raw drag click, 6 double click.",
+          ),
+      }),
+      annotations: WRITE_ANNOTATIONS,
+    },
+    async ({ slot, mouse_button, mode }) => {
+      try {
+        return await backend.getActiveSessionService().clickSlot(slot, mouse_button, mode);
+      } catch (error) {
+        throw toCheeseError(error);
+      }
+    },
+  );
+
+  registerJsonTool(
+    server,
+    "close_window",
+    {
+      title: "Close the open window",
+      description:
+        "Close the active bot or proxied Minecraft session player's currently open container/inventory menu, if any.",
+      inputSchema: z.object({}),
+      annotations: IDEMPOTENT_WRITE_ANNOTATIONS,
+    },
+    async () => {
+      try {
+        return await backend.getActiveSessionService().closeWindow();
+      } catch (error) {
+        throw toCheeseError(error);
+      }
+    },
+  );
+
+  registerJsonTool(
+    server,
+    "select_slot",
+    {
+      title: "Select a hotbar slot",
+      description:
+        "Select hotbar slot 0–8 for the active Mineflayer bot or proxied Minecraft session player. Updates the held item and, for a proxied session, sends the serverbound held-item packet and mirrors the clientbound slot update to the real Minecraft client.",
+      inputSchema: z.object({
+        slot: z.number().int().min(0).max(8).describe("Hotbar slot index 0–8 (0 is the leftmost)."),
+      }),
+      annotations: WRITE_ANNOTATIONS,
+    },
+    async ({ slot }) => {
+      try {
+        return await backend.getActiveSessionService().selectSlot(slot);
+      } catch (error) {
+        throw toCheeseError(error);
+      }
+    },
+  );
+
+  registerJsonTool(
+    server,
+    "use_item",
+    {
+      title: "Use or release the held item",
+      description:
+        "Right-click/use the active Mineflayer bot or proxied Minecraft session player's held item (eat, shield, bow, potion, ender pearl, and similar), or release an active use. Use action=use to start using and action=release to stop; duration_ms auto-releases after the given time. Works for both bots and proxied sessions; the proxied path sends use_item (or the legacy block_place form for 1.8) and block_dig status 5 on release.",
+      inputSchema: z.object({
+        hand: handSchema,
+        action: z
+          .enum(["use", "release"])
+          .default("use")
+          .describe("use starts using the item; release stops an active use (default use)."),
+        duration_ms: z
+          .number()
+          .int()
+          .min(50)
+          .max(30_000)
+          .optional()
+          .describe("When action=use, automatically release after this many milliseconds."),
+      }),
+      annotations: WRITE_ANNOTATIONS,
+    },
+    async ({ hand, action, duration_ms }) => {
+      try {
+        return await backend.getActiveSessionService().performItemUse({
+          hand,
+          action,
+          ...(duration_ms !== undefined ? { durationMs: duration_ms } : {}),
+        });
+      } catch (error) {
+        throw toCheeseError(error);
+      }
+    },
+  );
+
+  registerJsonTool(
+    server,
+    "interact_block",
+    {
+      title: "Interact with a block",
+      description:
+        "Right-click the active bot or proxied Minecraft session player's block at x, y, z on the given face: open chests and menus, press buttons, flip levers, open doors, use beds, or use the held item on a block. Use get_block first to inspect the target and wait_for_window to wait for a GUI. Works for both bots and proxied sessions via synthesized block_place/use_item_on packets.",
+      inputSchema: z.object({
+        ...blockCoordinates,
+        face: blockFaceSchema.default("top"),
+        hand: handSchema,
+      }),
+      annotations: WRITE_ANNOTATIONS,
+    },
+    async (args) => {
+      try {
+        return await backend.getActiveSessionService().interactBlock({
+          x: args.x,
+          y: args.y,
+          z: args.z,
+          face: args.face,
+          hand: args.hand,
+        });
+      } catch (error) {
+        throw toCheeseError(error);
+      }
+    },
+  );
+
+  registerJsonTool(
+    server,
+    "place_block",
+    {
+      title: "Place the held block",
+      description:
+        "Place the active Mineflayer bot or proxied Minecraft session player's held block into the destination x, y, z. against says which side of the destination touches the support block (default bottom = place on top of the block below); the packet clicks the opposite face of that support block. The destination must be empty or replaceable. Works for both bots and proxied sessions.",
+      inputSchema: z.object({
+        ...blockCoordinates,
+        against: blockFaceSchema
+          .default("bottom")
+          .describe(
+            "Which side of the destination touches the support block (default bottom = support is the block below).",
+          ),
+        hand: handSchema,
+      }),
+      annotations: WRITE_ANNOTATIONS,
+    },
+    async (args) => {
+      try {
+        return await backend.getActiveSessionService().placeBlock({
+          x: args.x,
+          y: args.y,
+          z: args.z,
+          against: args.against,
+          hand: args.hand,
+        });
+      } catch (error) {
+        throw toCheeseError(error);
+      }
+    },
+  );
+
+  registerJsonTool(
+    server,
+    "break_block",
+    {
+      title: "Break a block",
+      description:
+        "Dig the active Mineflayer bot or proxied Minecraft session player's block at x, y, z using the currently held item. Bots use Mineflayer digging (waits for the server block update); proxied sessions send block_dig start, wait for the estimated dig time, then send finish. Unbreakable blocks are rejected. Use wait_for_block to wait for the resulting block state.",
+      inputSchema: z.object(blockCoordinates),
+      annotations: DESTRUCTIVE_ANNOTATIONS,
+    },
+    async (args) => {
+      try {
+        return await backend.getActiveSessionService().breakBlock({
+          x: args.x,
+          y: args.y,
+          z: args.z,
+        });
+      } catch (error) {
+        throw toCheeseError(error);
+      }
+    },
+  );
+
+  registerJsonTool(
+    server,
+    "attack_entity",
+    {
+      title: "Attack an entity",
+      description:
+        "Attack the tracked entity id as the active Mineflayer bot or proxied Minecraft session player. Find ids with get_entities, get_entity, or wait_for_entity. Bots call Mineflayer attack; proxied sessions send use_entity attack (or the dedicated attack packet where the protocol provides one).",
+      inputSchema: z.object({
+        entity_id: z.number().int().describe("Tracked entity id from get_entities or get_entity."),
+      }),
+      annotations: DESTRUCTIVE_ANNOTATIONS,
+    },
+    async ({ entity_id }) => {
+      try {
+        return await backend.getActiveSessionService().attackEntity(entity_id);
+      } catch (error) {
+        throw toCheeseError(error);
+      }
+    },
+  );
+
+  registerJsonTool(
+    server,
+    "interact_entity",
+    {
+      title: "Interact with an entity",
+      description:
+        "Right-click/interact with the tracked entity id as the active Mineflayer bot or proxied Minecraft session player: villagers, mounts, NPCs, item frames, and similar. Find ids with get_entities, get_entity, or wait_for_entity. Works for both bots and proxied sessions.",
+      inputSchema: z.object({
+        entity_id: z.number().int().describe("Tracked entity id from get_entities or get_entity."),
+        hand: handSchema,
+      }),
+      annotations: WRITE_ANNOTATIONS,
+    },
+    async ({ entity_id, hand }) => {
+      try {
+        return await backend.getActiveSessionService().interactEntity(entity_id, hand);
+      } catch (error) {
+        throw toCheeseError(error);
+      }
+    },
+  );
+
+  registerJsonTool(
+    server,
+    "respawn",
+    {
+      title: "Respawn the active player",
+      description:
+        "Send the perform_respawn client command for the active Mineflayer bot or proxied Minecraft session player. Sends only when the session reports the player dead unless force is true; returns sent and aliveBefore. Use the death screen state or wait_for_window/wait_for_packet to verify the server response.",
+      inputSchema: z.object({
+        force: z
+          .boolean()
+          .default(false)
+          .describe("Send even if the session does not report the player as dead (default false)."),
+      }),
+      annotations: WRITE_ANNOTATIONS,
+    },
+    async ({ force }) => {
+      try {
+        return await backend.getActiveSessionService().respawn({ force });
+      } catch (error) {
+        throw toCheeseError(error);
+      }
+    },
+  );
+
+  registerJsonTool(
+    server,
+    "send_packet",
+    {
+      title: "Validate and send a serverbound play packet",
+      description:
+        "Validate one serverbound play-state packet name and decoded fields against the active bot or proxied session's Minecraft version, then send it to the live server. Validation checks required/conditional fields, mapper values, bitfields, arrays, buffers, and 64-bit integers, normalizes JSON-friendly values (decimal strings or $cheese bigint tags for 64-bit integers, hex strings or $cheese bytes tags for binary fields), and runs a dry-run encode. Invalid syntax is rejected with invalid_packet_syntax and nothing is sent. Valid packets return warnings for unknown/ignored fields plus a live-server warning. Call get_syntax_packet for the exact field schema and example first. This is an advanced debugging tool: it can move the player, modify inventory, or change server state.",
+      inputSchema: z.object({
+        name: z
+          .string()
+          .min(1)
+          .max(120)
+          .describe("Serverbound play packet name (for example use_item or client_command)."),
+        data: z
+          .record(z.string(), z.unknown())
+          .default({})
+          .describe("Decoded packet fields matching get_syntax_packet for the active version."),
+      }),
+      annotations: DESTRUCTIVE_ANNOTATIONS,
+    },
+    async ({ name, data }) => {
+      try {
+        return await backend.getActiveSessionService().sendPacket(name, data);
+      } catch (error) {
+        throw toCheeseError(error);
+      }
+    },
+  );
+
+  registerJsonTool(
+    server,
+    "send_unsafe_packet",
+    {
+      title: "Send an unchecked serverbound play packet",
+      description:
+        "Send one serverbound play-state packet from the active Mineflayer bot or proxied Minecraft session without syntax validation or field normalization. Cheese passes the packet name and data straight to the session's protocol encoder: unknown packet names, missing/unknown fields, or invalid values may be encoded unpredictably or rejected by the encoder. Use send_packet with get_syntax_packet for normal validated sends; use this only for deliberate malformed-packet/server-bug testing. This can change live server state.",
+      inputSchema: z.object({
+        name: z
+          .string()
+          .min(1)
+          .max(120)
+          .describe("Packet name passed directly to the session protocol encoder."),
+        data: z
+          .record(z.string(), z.unknown())
+          .default({})
+          .describe("Raw decoded fields passed directly to the session protocol encoder."),
+      }),
+      annotations: DESTRUCTIVE_ANNOTATIONS,
+    },
+    async ({ name, data }) => {
+      try {
+        return await backend.getActiveSessionService().sendUnsafePacket(name, data);
+      } catch (error) {
+        throw toCheeseError(error);
+      }
+    },
+  );
+}

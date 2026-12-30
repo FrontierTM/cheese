@@ -244,12 +244,13 @@ export class ProxyServer {
     state: ProtocolState | undefined,
     name: string,
     data: Record<string, unknown>,
+    unsafe = false,
   ): { ok: true } | { ok: false; reason: string } {
     const session = this.session;
     if (!session?.isAlive) {
       return { ok: false, reason: "No active proxy session. Connect a Minecraft client first." };
     }
-    const result = session.sendGenerated(direction, state, name, data);
+    const result = session.sendGenerated(direction, state, name, data, "script_sent", unsafe);
     if (!result.ok) return result;
     return { ok: true };
   }

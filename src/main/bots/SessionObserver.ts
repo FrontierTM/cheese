@@ -1,11 +1,11 @@
 import { EventEmitter } from "node:events";
 import type { PacketDirection, ProtocolState } from "@shared/contracts/models";
 import { loadVersionData } from "@/main/protocol/catalog";
-import { collectHudState, toPoint } from "./botState";
+import { activeTitle, collectHudState, toPoint } from "./botState";
 import { createDeferred, type Deferred } from "./deferred";
 import { HudEventTracker } from "./hudEvents";
 import { type MineflayerModule, requireMineflayerDependency } from "./mineflayerRuntime";
-import type { BotHudState, MineflayerBot, Point3 } from "./types";
+import type { BotChatState, BotHudState, MineflayerBot, Point3 } from "./types";
 
 export interface ObservedSessionPacket {
   direction: PacketDirection;
@@ -277,6 +277,15 @@ export class SessionObserver {
       throw new Error(this.failure ?? "The session render observer is not available.");
     }
     return collectHudState(this.botInstance, this.hudEvents.snapshot(), this.now());
+  }
+
+  getChatState(): BotChatState {
+    const events = this.hudEvents.snapshot();
+    return {
+      messages: events.chat.map((message) => ({ ...message })),
+      actionBar: events.actionBar,
+      title: activeTitle(events.title, this.now()),
+    };
   }
 
   dispose(): void {

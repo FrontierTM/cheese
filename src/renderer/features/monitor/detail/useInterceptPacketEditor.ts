@@ -17,6 +17,7 @@ export function useInterceptPacketEditor(selectedInterceptId: string | null, pau
 
   const [detail, setDetail] = useState<InterceptPausedPacket | null>(null);
   const [jsonDraft, setJsonDraft] = useState("");
+  const [unsafe, setUnsafe] = useState(false);
   const [loading, setLoading] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
@@ -26,6 +27,7 @@ export function useInterceptPacketEditor(selectedInterceptId: string | null, pau
   useEffect(() => {
     let cancelled = false;
     setActionError(null);
+    setUnsafe(false);
     if (!selectedInterceptId || !paused) {
       setDetail(null);
       setJsonDraft("");
@@ -73,6 +75,7 @@ export function useInterceptPacketEditor(selectedInterceptId: string | null, pau
     const result = await forwardInterceptPacket(
       selectedInterceptId,
       jsonDraft === detail.json ? null : jsonDraft,
+      unsafe,
     );
     setBusy(null);
     if (!result.ok) {
@@ -97,6 +100,8 @@ export function useInterceptPacketEditor(selectedInterceptId: string | null, pau
     detail,
     jsonDraft,
     changeJsonDraft,
+    unsafe,
+    setUnsafe,
     loading,
     loadError,
     actionError,

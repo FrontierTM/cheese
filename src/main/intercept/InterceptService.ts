@@ -208,7 +208,11 @@ export class InterceptService {
     return ok({ packet });
   }
 
-  forwardPacket(id: unknown, dataJson?: unknown): ActionResult<{ snapshot: InterceptSnapshot }> {
+  forwardPacket(
+    id: unknown,
+    dataJson?: unknown,
+    unsafe = false,
+  ): ActionResult<{ snapshot: InterceptSnapshot }> {
     if (typeof id !== "string" || !id.trim()) return invalidPacketId();
     if (dataJson !== undefined && dataJson !== null && typeof dataJson !== "string") {
       return fail(
@@ -217,8 +221,20 @@ export class InterceptService {
         "Packet data must be JSON text.",
       );
     }
-    const result = this.broker.forward(id.trim(), typeof dataJson === "string" ? dataJson : null);
+    const result = this.broker.forward(
+      id.trim(),
+      typeof dataJson === "string" ? dataJson : null,
+      unsafe,
+    );
     if (!result.ok) {
+      if (result.code === "invalid_packet_syntax") {
+        return fail(
+          "invalid_packet_syntax",
+          "Invalid packet syntax",
+          result.error,
+          "Fix the packet data and try again, or pass unsafe to bypass validation. The packet is still paused.",
+        );
+      }
       return fail(
         "intercept_forward_failed",
         "Could not forward packet",

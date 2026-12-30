@@ -224,10 +224,16 @@ export const SCRIPT_RUNTIME_SOURCE = `
       };
     },
     sendToServer: function (name, data, options) {
-      return sendPacket("outgoing", name, data, options);
+      return sendPacket("outgoing", name, data, options, false);
     },
     sendToClient: function (name, data, options) {
-      return sendPacket("incoming", name, data, options);
+      return sendPacket("incoming", name, data, options, false);
+    },
+    sendToServerUnsafe: function (name, data, options) {
+      return sendPacket("outgoing", name, data, options, true);
+    },
+    sendToClientUnsafe: function (name, data, options) {
+      return sendPacket("incoming", name, data, options, true);
     },
     session: function () {
       return call("session", null);
@@ -237,7 +243,7 @@ export const SCRIPT_RUNTIME_SOURCE = `
     },
   });
 
-  function sendPacket(direction, name, data, options) {
+  function sendPacket(direction, name, data, options, unsafe) {
     if (typeof name !== "string" || !name) {
       throw new TypeErrorCtor("Packet name must be a non-empty string.");
     }
@@ -250,6 +256,7 @@ export const SCRIPT_RUNTIME_SOURCE = `
       name: name,
       data: data === undefined || data === null ? {} : data,
       state: opts.state === undefined ? null : opts.state,
+      unsafe: unsafe === true,
     });
   }
 
@@ -296,7 +303,7 @@ export const SCRIPT_RUNTIME_SOURCE = `
   }
 
   function createPacketEvent(eventName, packet) {
-    const packetState = { data: packet.data, dropped: false, modified: false };
+    const packetState = { data: packet.data, dropped: false, modified: false, unsafe: false };
     const event = {
       type: eventName,
       direction: packet.direction,
@@ -322,9 +329,18 @@ export const SCRIPT_RUNTIME_SOURCE = `
       modify: function () {
         packetState.modified = true;
       },
+      modifyUnsafe: function () {
+        packetState.modified = true;
+        packetState.unsafe = true;
+      },
       setData: function (next) {
         packetState.data = next;
         packetState.modified = true;
+      },
+      setDataUnsafe: function (next) {
+        packetState.data = next;
+        packetState.modified = true;
+        packetState.unsafe = true;
       },
     };
     return { event: event, packetState: packetState };
@@ -346,6 +362,7 @@ export const SCRIPT_RUNTIME_SOURCE = `
       return encode({
         dropped: packetState.dropped,
         modified: modified,
+        unsafe: modified && packetState.unsafe,
         handled: handled,
         data: modified ? packetState.data : null,
       });

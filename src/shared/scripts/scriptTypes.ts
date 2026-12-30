@@ -79,15 +79,31 @@ export const SCRIPT_API_REFERENCE: readonly ScriptApiDoc[] = [
   },
   {
     signature: "event.modify() / event.setData(data)",
-    summary: "Re-encode and forward changed data.",
+    summary:
+      "Validate the edited decoded data against the packet schema, re-encode it, and forward it. Invalid data logs an error and the change is ignored.",
+  },
+  {
+    signature: "event.modifyUnsafe() / event.setDataUnsafe(data)",
+    summary: "Re-encode edited data without schema validation (deliberate malformed packets).",
   },
   {
     signature: "cheese.sendToServer(name, data?, options?)",
-    summary: "Send to the upstream server in the active session. options: { state? }.",
+    summary:
+      "Validate and send to the upstream server in the active session. options: { state? }. Invalid syntax throws without sending.",
   },
   {
     signature: "cheese.sendToClient(name, data?, options?)",
-    summary: "Send to the local client in the active session. options: { state? }.",
+    summary:
+      "Validate and send to the local client in the active session. options: { state? }. Invalid syntax throws without sending.",
+  },
+  {
+    signature: "cheese.sendToServerUnsafe(name, data?, options?)",
+    summary:
+      "Send to the upstream server without schema validation (deliberate malformed packets).",
+  },
+  {
+    signature: "cheese.sendToClientUnsafe(name, data?, options?)",
+    summary: "Send to the local client without schema validation (deliberate malformed packets).",
   },
   {
     signature: "cheese.session() · cheese.proxyState()",
@@ -143,6 +159,7 @@ cheese.on("session.end", (event) => {
 // Drop a packet:     return false;
 // Rewrite a packet:  event.data.someField = 1; event.modify();
 // Send a packet:     cheese.sendToServer("keep_alive", { keepAliveId: 1n });
+// Unsafe variants:   event.modifyUnsafe(); cheese.sendToServerUnsafe(name, data);
 // Node.js APIs:      const fs = require("node:fs");
 `;
 
@@ -231,6 +248,8 @@ export interface ScriptSendPacketRequest {
   data: Record<string, unknown>;
   /** null keeps the target peer's current protocol state. */
   state: ProtocolState | null;
+  /** Skip packet syntax validation and field normalization (deliberate malformed packets). */
+  unsafe: boolean;
 }
 
 export type ScriptSendPacketResult = { ok: true } | { ok: false; reason: string };
@@ -255,6 +274,7 @@ export const SCRIPT_API_NOTES: readonly string[] = [
   "Packet decisions are synchronous: call drop() or modify() before the first await. Async work and Node callbacks continue after the handler returns; handle their errors.",
   "Sync errors and timeouts leave the packet unchanged and keep the script errored until you save or re-enable it.",
   "64-bit integers arrive as BigInt and bytes as Uint8Array; event.modify() preserves both.",
+  "event.modify()/setData() and cheese.sendToServer()/sendToClient() validate decoded fields against the packet schema and reject corrupted data; use modifyUnsafe()/setDataUnsafe() or sendToServerUnsafe()/sendToClientUnsafe() only for deliberate malformed-packet testing.",
 ];
 
 export function scriptApiReference(): ScriptApiReference {

@@ -1,0 +1,817 @@
+import type { McpServer } from "@modelcontextprotocol/server";
+import { z } from "zod";
+import type { AppService } from "@/main/app/AppService";
+import { getPacketSyntax } from "@/main/protocol/packetSyntax";
+import { toCheeseError } from "./imageToolSupport";
+import { blockCoordinates } from "./sessionSchemas";
+import { CheeseToolError, READ_ONLY_ANNOTATIONS, registerJsonTool } from "./toolUtils";
+
+const packetFilterFields = {
+  direction: z
+    .enum(["incoming", "outgoing"])
+    .optional()
+    .describe("Packet leg: incoming is server to client, outgoing is client/serverbot to server."),
+  state: z
+    .enum(["handshaking", "status", "login", "configuration", "play"])
+    .optional()
+    .describe("Optional protocol state filter."),
+  name: z
+    .string()
+    .min(1)
+    .max(120)
+    .optional()
+    .describe("Packet name substring or * / ? wildcard pattern (case-insensitive)."),
+  contains: z
+    .string()
+    .min(1)
+    .max(300)
+    .optional()
+    .describe("Case-insensitive substring searched inside the decoded packet JSON."),
+  regex: z
+    .string()
+    .min(1)
+    .max(500)
+    .optional()
+    .describe("Regular expression tested against the decoded packet JSON."),
+  case_sensitive: z
+    .boolean()
+    .default(false)
+    .describe("Make contains and regex matching case-sensitive (default false)."),
+};
+
+const timeoutField = z
+  .number()
+  .int()
+  .min(50)
+  .max(120_000)
+  .default(10_000)
+  .describe("Maximum wait in milliseconds (50–120000, default 10000).");
+
+const chatFilterFields = {
+  channel: z
+    .enum(["chat", "system", "game_info"])
+    .optional()
+    .describe("Optional chat channel filter."),
+  sender: z
+    .string()
+    .min(1)
+    .max(32)
+    .optional()
+    .describe("Optional sender name substring or wildcard."),
+  contains: z
+    .string()
+    .min(1)
+    .max(300)
+    .optional()
+    .describe("Optional substring searched in rendered chat text and MOTD."),
+  regex: z
+    .string()
+    .min(1)
+    .max(500)
+    .optional()
+    .describe("Optional regular expression tested against rendered chat text and MOTD."),
+  case_sensitive: z
+    .boolean()
+    .default(false)
+    .describe("Make contains and regex matching case-sensitive (default false)."),
+};
+
+export function registerSessionInspectionTools(server: McpServer, backend: AppService): void {
+  registerJsonTool(
+    server,
+    "get_position",
+    {
+      title: "Get the active player's position and rotation",
+      description:
+        "Return the active Mineflayer bot or proxied Minecraft session player's exact position, velocity, yaw/pitch (radians and degrees), on-ground state, dimension, eye position, block and chunk coordinates, and facing direction. Reads the live session state; does not move the player.",
+      inputSchema: z.object({}),
+      annotations: READ_ONLY_ANNOTATIONS,
+    },
+    async () => {
+      try {
+        return await backend.getActiveSessionService().getPosition();
+      } catch (error) {
+        throw toCheeseError(error);
+      }
+    },
+  );
+
+  registerJsonTool(
+    server,
+    "get_window",
+    {
+      title: "Get the currently open window or menu",
+      description:
+        "Return the active bot or proxied session player's currently open container/inventory window: window id, type, title, every slot item with slot index, container/inventory/hotbar ranges, and the cursor item. Returns open: false and window: null when no container is open. Use click_slot to interact and close_window to close it.",
+      inputSchema: z.object({
+        include_empty: z
+          .boolean()
+          .default(true)
+          .describe(
+            "Keep null entries in window.slots so array indexes match slot indexes (default true).",
+          ),
+        item: z
+          .string()
+          .min(1)
+          .max(120)
+          .optional()
+          .describe(
+            "Optional item name/display-name filter; matching items are also returned in matches.",
+          ),
+      }),
+      annotations: READ_ONLY_ANNOTATIONS,
+    },
+    async ({ include_empty, item }) => {
+      try {
+        return await backend.getActiveSessionService().getWindow({
+          includeEmpty: include_empty,
+          ...(item !== undefined ? { item } : {}),
+        });
+      } catch (error) {
+        throw toCheeseError(error);
+      }
+    },
+  );
+
+  registerJsonTool(
+    server,
+    "get_inventory",
+    {
+      title: "Get the active player's inventory",
+      description:
+        "Return the active bot or proxied session player's full inventory: selected hotbar slot, held item, cursor item, armor slots, offhand, all indexed slots, main inventory, nine hotbar slots, and inventory ranges. Use the optional item filter to list matching stacks in matches.",
+      inputSchema: z.object({
+        include_empty: z
+          .boolean()
+          .default(true)
+          .describe("Keep null entries in slot arrays so indexes stay aligned (default true)."),
+        item: z
+          .string()
+          .min(1)
+          .max(120)
+          .optional()
+          .describe(
+            "Optional item name/display-name filter; matching items are also returned in matches.",
+          ),
+      }),
+      annotations: READ_ONLY_ANNOTATIONS,
+    },
+    async ({ include_empty, item }) => {
+      try {
+        return await backend.getActiveSessionService().getInventory({
+          includeEmpty: include_empty,
+          ...(item !== undefined ? { item } : {}),
+        });
+      } catch (error) {
+        throw toCheeseError(error);
+      }
+    },
+  );
+
+  registerJsonTool(
+    server,
+    "get_scoreboard",
+    {
+      title: "Get the active session scoreboards",
+      description:
+        "Return the active bot or proxied session player's sidebar, player-list, and below-name scoreboards with titles, MOTD formatting, raw line names, display names, and numeric values, plus which positions are currently present. Use wait_for_scoreboard to block until a scoreboard or line matches.",
+      inputSchema: z.object({}),
+      annotations: READ_ONLY_ANNOTATIONS,
+    },
+    async () => {
+      try {
+        return await backend.getActiveSessionService().getScoreboard();
+      } catch (error) {
+        throw toCheeseError(error);
+      }
+    },
+  );
+
+  registerJsonTool(
+    server,
+    "get_chat",
+    {
+      title: "Get chat, action bar, and title state",
+      description:
+        "Return the active bot or proxied session player's chat history (up to the tracker's 100-message limit) with filters for id, channel, sender, text, and regex, plus the current action bar and active title/subtitle. Messages include rendered text and MOTD formatting. Use wait_for_chat to wait for a new matching message.",
+      inputSchema: z.object({
+        limit: z
+          .number()
+          .int()
+          .min(1)
+          .max(100)
+          .default(30)
+          .describe("Maximum matching messages to return, newest last (default 30)."),
+        after_id: z
+          .number()
+          .int()
+          .min(0)
+          .optional()
+          .describe("Only include messages whose id is greater than this value."),
+        ...chatFilterFields,
+      }),
+      annotations: READ_ONLY_ANNOTATIONS,
+    },
+    async ({ limit, after_id, channel, sender, contains, regex, case_sensitive }) => {
+      try {
+        return await backend.getActiveSessionService().getChat({
+          limit,
+          ...(after_id !== undefined ? { afterId: after_id } : {}),
+          ...(channel !== undefined ? { channel } : {}),
+          ...(sender !== undefined ? { sender } : {}),
+          ...(contains !== undefined ? { contains } : {}),
+          ...(regex !== undefined ? { regex } : {}),
+          caseSensitive: case_sensitive,
+        });
+      } catch (error) {
+        throw toCheeseError(error);
+      }
+    },
+  );
+
+  registerJsonTool(
+    server,
+    "get_tab_list",
+    {
+      title: "Get the tab list",
+      description:
+        "Return the active bot or proxied session player's tab list header, footer, and tracked players with ping and gamemode metadata.",
+      inputSchema: z.object({}),
+      annotations: READ_ONLY_ANNOTATIONS,
+    },
+    async () => {
+      try {
+        return await backend.getActiveSessionService().getTabList();
+      } catch (error) {
+        throw toCheeseError(error);
+      }
+    },
+  );
+
+  registerJsonTool(
+    server,
+    "get_entities",
+    {
+      title: "List tracked nearby entities",
+      description:
+        "List entities tracked in the active bot or proxied session's packet-derived world, sorted by distance from the player, with id, name, type, category, username, nametag, invisibility, distance, and position. Filter by distance, category, name, or username. Use the entity id with get_entity, follow, attack_entity, or interact_entity, or inspect why a server entity is missing or duplicated.",
+      inputSchema: z.object({
+        max_distance: z
+          .number()
+          .min(0)
+          .max(512)
+          .default(32)
+          .describe("Maximum distance in blocks from the player (default 32)."),
+        limit: z
+          .number()
+          .int()
+          .min(1)
+          .max(500)
+          .default(50)
+          .describe("Maximum entities to return (default 50)."),
+        category: z
+          .string()
+          .min(1)
+          .max(64)
+          .optional()
+          .describe(
+            "Optional entity category substring/wildcard (player, living, vehicle, physics, display, falling_block, decoration, marker, other).",
+          ),
+        name: z
+          .string()
+          .min(1)
+          .max(120)
+          .optional()
+          .describe("Optional name/display-name/nametag substring or wildcard."),
+        username: z
+          .string()
+          .min(1)
+          .max(32)
+          .optional()
+          .describe("Optional player username substring or wildcard."),
+      }),
+      annotations: READ_ONLY_ANNOTATIONS,
+    },
+    async ({ max_distance, limit, category, name, username }) => {
+      try {
+        return await backend.getActiveSessionService().getEntities({
+          maxDistance: max_distance,
+          limit,
+          ...(category !== undefined ? { category } : {}),
+          ...(name !== undefined ? { name } : {}),
+          ...(username !== undefined ? { username } : {}),
+        });
+      } catch (error) {
+        throw toCheeseError(error);
+      }
+    },
+  );
+
+  registerJsonTool(
+    server,
+    "get_entity",
+    {
+      title: "Get detailed entity state",
+      description:
+        "Return one tracked entity by id for the active bot or proxied session: the get_entities summary plus uuid, velocity, rotation, height/width/eye height, on-ground state, health when tracked, equipment, and sanitized entity metadata. Returns found: false and entity: null when no entity with that id is tracked. Useful for debugging entity sync, display entities, equipment, and metadata.",
+      inputSchema: z.object({
+        entity_id: z.number().int().describe("Tracked entity id from get_entities or get_state."),
+      }),
+      annotations: READ_ONLY_ANNOTATIONS,
+    },
+    async ({ entity_id }) => {
+      try {
+        return await backend.getActiveSessionService().getEntity(entity_id);
+      } catch (error) {
+        throw toCheeseError(error);
+      }
+    },
+  );
+
+  registerJsonTool(
+    server,
+    "get_block",
+    {
+      title: "Get a block in the packet-derived world",
+      description:
+        "Return the block at integer world coordinates x, y, z for the active bot or proxied session: name, display name, type, state ID, hardness, diggable/solid/transparent/liquid flags, bounding box, block-state properties, position, and distance from the player. Returns loaded: false and block: null when that chunk is not loaded.",
+      inputSchema: z.object(blockCoordinates),
+      annotations: READ_ONLY_ANNOTATIONS,
+    },
+    async ({ x, y, z }) => {
+      try {
+        return await backend.getActiveSessionService().getBlock({ x, y, z });
+      } catch (error) {
+        throw toCheeseError(error);
+      }
+    },
+  );
+
+  registerJsonTool(
+    server,
+    "find_blocks",
+    {
+      title: "Find nearby blocks",
+      description:
+        "Search the active bot or proxied session's packet-derived world around the player for matching blocks, sorted by distance. Filter by block name or display name substring/wildcard; omit name to find any non-air block. Returns block snapshots with coordinates and distance. Works for both bots and proxied sessions.",
+      inputSchema: z.object({
+        name: z
+          .string()
+          .min(1)
+          .max(120)
+          .optional()
+          .describe(
+            "Optional block name or display-name substring/wildcard (for example chest, diamond_ore, oak_*). Omit to match any non-air block.",
+          ),
+        max_distance: z
+          .number()
+          .min(1)
+          .max(64)
+          .default(16)
+          .describe("Maximum distance in blocks from the player (default 16, max 64)."),
+        limit: z
+          .number()
+          .int()
+          .min(1)
+          .max(100)
+          .default(20)
+          .describe("Maximum blocks to return, nearest first (default 20)."),
+      }),
+      annotations: READ_ONLY_ANNOTATIONS,
+    },
+    async ({ name, max_distance, limit }) => {
+      try {
+        return await backend.getActiveSessionService().findBlocks({
+          ...(name !== undefined ? { name } : {}),
+          maxDistance: max_distance,
+          limit,
+        });
+      } catch (error) {
+        throw toCheeseError(error);
+      }
+    },
+  );
+
+  registerJsonTool(
+    server,
+    "get_syntax_packet",
+    {
+      title: "Get packet field syntax for a Minecraft version",
+      description:
+        "Return the decoded-field syntax for one packet in a Minecraft version, protocol state, and direction: packet id, ordered fields with presence (required/optional/conditional), readable type text, full normalized schema tree (container, mapper values, switches, arrays, options, bitfields, buffers), referenced type definitions, and a placeholder example object. Defaults version to the active session's version (or the saved proxy version when idle), state to play, and direction to outgoing (serverbound). Use this before send_packet to build valid decoded data; send_packet validates against this schema and rejects invalid syntax, while send_unsafe_packet bypasses it.",
+      inputSchema: z.object({
+        name: z
+          .string()
+          .min(1)
+          .max(120)
+          .describe(
+            "Packet name (for example use_item, client_command, block_place, or system_chat).",
+          ),
+        version: z
+          .string()
+          .min(1)
+          .optional()
+          .describe(
+            "Optional Minecraft version label from get_catalog (defaults to the active session version, then the saved proxy version).",
+          ),
+        state: z
+          .enum(["handshaking", "status", "login", "configuration", "play"])
+          .default("play")
+          .describe("Protocol state to read syntax from (default play)."),
+        direction: z
+          .enum(["outgoing", "incoming"])
+          .default("outgoing")
+          .describe(
+            "Packet direction: outgoing is serverbound/client-to-server, incoming is clientbound (default outgoing).",
+          ),
+      }),
+      annotations: READ_ONLY_ANNOTATIONS,
+    },
+    ({ name, version, state, direction }) => {
+      let result: ReturnType<typeof getPacketSyntax>;
+      try {
+        const resolvedVersion =
+          version ??
+          backend.getActiveSessionService().getActiveVersion() ??
+          backend.getSettings().version;
+        result = getPacketSyntax({
+          version: resolvedVersion,
+          state,
+          direction,
+          name,
+        });
+      } catch (error) {
+        throw toCheeseError(error);
+      }
+      if (!result.ok) {
+        throw new CheeseToolError({
+          code: result.error.code,
+          title: "Packet syntax unavailable",
+          message: result.error.message,
+          ...(result.error.hint ? { hint: result.error.hint } : {}),
+          ...(result.error.suggestions?.length
+            ? { context: JSON.stringify({ suggestions: result.error.suggestions }) }
+            : {}),
+        });
+      }
+      return result.syntax;
+    },
+  );
+
+  registerJsonTool(
+    server,
+    "get_session_packets",
+    {
+      title: "List recent live session packets",
+      description:
+        "Return packets from the active bot or proxied session's live packet journal (both directions, all protocol states, including login/configuration and bot traffic not present in the proxy capture). Newest or oldest first, with optional direction/state/name/payload filters. Use wait_for_packet to block for a future packet and the proxy capture list_packets/get_packet tools for full raw hex, decoded previews, and capture ids.",
+      inputSchema: z.object({
+        ...packetFilterFields,
+        order: z.enum(["newest", "oldest"]).default("newest"),
+        limit: z
+          .number()
+          .int()
+          .min(1)
+          .max(200)
+          .default(50)
+          .describe("Maximum packets to return (default 50)."),
+        include_data: z
+          .boolean()
+          .default(true)
+          .describe("Include sanitized decoded packet data (default true)."),
+      }),
+      annotations: READ_ONLY_ANNOTATIONS,
+    },
+    (args) => {
+      try {
+        return backend.getActiveSessionService().getSessionPackets({
+          ...(args.direction !== undefined ? { direction: args.direction } : {}),
+          ...(args.state !== undefined ? { state: args.state } : {}),
+          ...(args.name !== undefined ? { name: args.name } : {}),
+          ...(args.contains !== undefined ? { contains: args.contains } : {}),
+          ...(args.regex !== undefined ? { regex: args.regex } : {}),
+          caseSensitive: args.case_sensitive,
+          order: args.order,
+          limit: args.limit,
+          includeData: args.include_data,
+        });
+      } catch (error) {
+        throw toCheeseError(error);
+      }
+    },
+  );
+
+  registerJsonTool(
+    server,
+    "wait_for_packet",
+    {
+      title: "Wait for a live packet",
+      description:
+        "Wait until the active bot or proxied session sees one or more packets matching direction, state, name, and payload filters, or until timeout_ms elapses. Works for bot and proxy traffic in all states. Set lookback_ms to also match packets already in the live journal, and include_data to return decoded JSON. Timeouts return found: false / timedOut: true instead of an error; a session ending resolves with found: false / cancelled: true. The proxy capture's list_packets/get_packet tools provide raw hex and capture ids.",
+      inputSchema: z.object({
+        ...packetFilterFields,
+        timeout_ms: timeoutField,
+        count: z
+          .number()
+          .int()
+          .min(1)
+          .max(50)
+          .default(1)
+          .describe("Number of matching packets to collect before returning (default 1)."),
+        lookback_ms: z
+          .number()
+          .int()
+          .min(0)
+          .max(60_000)
+          .default(0)
+          .describe(
+            "Also check packets from this many milliseconds before the call (default 0 = future packets only).",
+          ),
+        include_data: z
+          .boolean()
+          .default(true)
+          .describe("Include sanitized decoded packet data (default true)."),
+      }),
+      annotations: READ_ONLY_ANNOTATIONS,
+    },
+    async (args) => {
+      try {
+        return await backend.getActiveSessionService().waitForPacket({
+          ...(args.direction !== undefined ? { direction: args.direction } : {}),
+          ...(args.state !== undefined ? { state: args.state } : {}),
+          ...(args.name !== undefined ? { name: args.name } : {}),
+          ...(args.contains !== undefined ? { contains: args.contains } : {}),
+          ...(args.regex !== undefined ? { regex: args.regex } : {}),
+          caseSensitive: args.case_sensitive,
+          timeoutMs: args.timeout_ms,
+          count: args.count,
+          lookbackMs: args.lookback_ms,
+          includeData: args.include_data,
+        });
+      } catch (error) {
+        throw toCheeseError(error);
+      }
+    },
+  );
+
+  registerJsonTool(
+    server,
+    "wait_for_chat",
+    {
+      title: "Wait for matching chat",
+      description:
+        "Wait until a new chat/system message matching the optional channel, sender, text, or regex filters arrives in the active bot or proxied session, or timeout_ms elapses. By default only messages arriving after the call match; set include_existing true or after_id to match current history too. Timeouts return found: false / timedOut: true; a session ending resolves with found: false / cancelled: true.",
+      inputSchema: z.object({
+        ...chatFilterFields,
+        timeout_ms: timeoutField,
+        count: z
+          .number()
+          .int()
+          .min(1)
+          .max(20)
+          .default(1)
+          .describe("Number of matching messages to wait for (default 1)."),
+        include_existing: z
+          .boolean()
+          .default(false)
+          .describe("Allow messages already in history to satisfy the wait (default false)."),
+        after_id: z
+          .number()
+          .int()
+          .min(0)
+          .optional()
+          .describe("Only match messages with id greater than this value."),
+      }),
+      annotations: READ_ONLY_ANNOTATIONS,
+    },
+    async (args) => {
+      try {
+        return await backend.getActiveSessionService().waitForChat({
+          ...(args.channel !== undefined ? { channel: args.channel } : {}),
+          ...(args.sender !== undefined ? { sender: args.sender } : {}),
+          ...(args.contains !== undefined ? { contains: args.contains } : {}),
+          ...(args.regex !== undefined ? { regex: args.regex } : {}),
+          caseSensitive: args.case_sensitive,
+          timeoutMs: args.timeout_ms,
+          count: args.count,
+          includeExisting: args.include_existing,
+          ...(args.after_id !== undefined ? { afterId: args.after_id } : {}),
+        });
+      } catch (error) {
+        throw toCheeseError(error);
+      }
+    },
+  );
+
+  registerJsonTool(
+    server,
+    "wait_for_window",
+    {
+      title: "Wait for an open, closed, or changed window",
+      description:
+        "Wait until the active bot or proxied session's open container/inventory window matches filters or changes. expect=open (default) waits for a matching window (returns immediately if already open), closed waits for no window, changed waits for the window snapshot to change. Filter by window id, type, title, slot, slot_empty, or item. Useful for GUI debugging after clicking a slot or opening a menu. Timeouts return found: false / timedOut: true; a session ending resolves with found: false / cancelled: true.",
+      inputSchema: z.object({
+        expect: z
+          .enum(["open", "closed", "changed"])
+          .default("open")
+          .describe("What kind of window state to wait for (default open)."),
+        window_id: z.number().int().min(0).max(255).optional().describe("Expected window id."),
+        type: z
+          .string()
+          .min(1)
+          .max(120)
+          .optional()
+          .describe("Window type substring or wildcard (for example generic_9x3)."),
+        title: z
+          .string()
+          .min(1)
+          .max(120)
+          .optional()
+          .describe("Window title substring or wildcard."),
+        slot: z
+          .number()
+          .int()
+          .min(0)
+          .max(200)
+          .optional()
+          .describe("Restrict item/slot_empty filters to this window slot index."),
+        slot_empty: z
+          .boolean()
+          .optional()
+          .describe("When true with slot, wait until that slot is empty."),
+        item: z
+          .string()
+          .min(1)
+          .max(120)
+          .optional()
+          .describe("Item name/display-name substring or wildcard to find in the window."),
+        timeout_ms: timeoutField,
+      }),
+      annotations: READ_ONLY_ANNOTATIONS,
+    },
+    async (args) => {
+      try {
+        return await backend.getActiveSessionService().waitForWindow({
+          expect: args.expect,
+          ...(args.window_id !== undefined ? { windowId: args.window_id } : {}),
+          ...(args.type !== undefined ? { type: args.type } : {}),
+          ...(args.title !== undefined ? { title: args.title } : {}),
+          ...(args.slot !== undefined ? { slot: args.slot } : {}),
+          ...(args.slot_empty !== undefined ? { slotEmpty: args.slot_empty } : {}),
+          ...(args.item !== undefined ? { item: args.item } : {}),
+          timeoutMs: args.timeout_ms,
+        });
+      } catch (error) {
+        throw toCheeseError(error);
+      }
+    },
+  );
+
+  registerJsonTool(
+    server,
+    "wait_for_scoreboard",
+    {
+      title: "Wait for scoreboard state",
+      description:
+        "Wait until a scoreboard position (sidebar, list, below_name, or any) becomes present, absent, or changes, optionally matching title or line text. Returns the full scoreboard state and matching entries. Useful for checking whether a server plugin actually sends the scoreboard update. Timeouts return found: false / timedOut: true; a session ending resolves with found: false / cancelled: true.",
+      inputSchema: z.object({
+        position: z
+          .enum(["any", "sidebar", "list", "below_name"])
+          .default("any")
+          .describe("Scoreboard position to watch (default any)."),
+        expect: z
+          .enum(["present", "absent", "changed"])
+          .default("present")
+          .describe("What scoreboard state to wait for (default present)."),
+        title: z
+          .string()
+          .min(1)
+          .max(300)
+          .optional()
+          .describe("Optional scoreboard title substring or wildcard."),
+        contains: z
+          .string()
+          .min(1)
+          .max(300)
+          .optional()
+          .describe("Optional text substring or wildcard in title or any scoreboard line."),
+        timeout_ms: timeoutField,
+      }),
+      annotations: READ_ONLY_ANNOTATIONS,
+    },
+    async (args) => {
+      try {
+        return await backend.getActiveSessionService().waitForScoreboard({
+          position: args.position,
+          expect: args.expect,
+          ...(args.title !== undefined ? { title: args.title } : {}),
+          ...(args.contains !== undefined ? { contains: args.contains } : {}),
+          timeoutMs: args.timeout_ms,
+        });
+      } catch (error) {
+        throw toCheeseError(error);
+      }
+    },
+  );
+
+  registerJsonTool(
+    server,
+    "wait_for_entity",
+    {
+      title: "Wait for an entity to appear, disappear, or change",
+      description:
+        "Wait until an entity matching the optional entity_id, username, name, category, and max_distance filters is present, absent, or changes in the active bot or proxied session. Omitting filters watches any non-self entity within max_distance. changed compares detailed snapshots without the player-relative distance. Timeouts return found: false / timedOut: true; a session ending returns found: false / cancelled: true.",
+      inputSchema: z.object({
+        entity_id: z.number().int().optional().describe("Watch one tracked entity id."),
+        username: z
+          .string()
+          .min(1)
+          .max(32)
+          .optional()
+          .describe("Optional player username substring or wildcard."),
+        name: z
+          .string()
+          .min(1)
+          .max(120)
+          .optional()
+          .describe("Optional name/display-name/nametag substring or wildcard."),
+        category: z
+          .string()
+          .min(1)
+          .max(64)
+          .optional()
+          .describe(
+            "Optional entity category substring/wildcard (player, living, vehicle, physics, display, falling_block, decoration, marker, other).",
+          ),
+        max_distance: z
+          .number()
+          .min(0)
+          .max(512)
+          .default(32)
+          .describe("Maximum distance in blocks from the player (default 32)."),
+        expect: z
+          .enum(["present", "absent", "changed"])
+          .default("present")
+          .describe("What entity state to wait for (default present)."),
+        timeout_ms: timeoutField,
+      }),
+      annotations: READ_ONLY_ANNOTATIONS,
+    },
+    async (args) => {
+      try {
+        return await backend.getActiveSessionService().waitForEntity({
+          maxDistance: args.max_distance,
+          expect: args.expect,
+          timeoutMs: args.timeout_ms,
+          ...(args.entity_id !== undefined ? { entityId: args.entity_id } : {}),
+          ...(args.username !== undefined ? { username: args.username } : {}),
+          ...(args.name !== undefined ? { name: args.name } : {}),
+          ...(args.category !== undefined ? { category: args.category } : {}),
+        });
+      } catch (error) {
+        throw toCheeseError(error);
+      }
+    },
+  );
+
+  registerJsonTool(
+    server,
+    "wait_for_block",
+    {
+      title: "Wait for a block state at coordinates",
+      description:
+        "Wait until the block at integer coordinates x, y, z in the active bot or proxied session matches block (expect=is), no longer matches block (expect=not), or changes to any block state (expect=changed, including loaded/unloaded or state ID changes). block is a block name/display-name substring or wildcard and is required for is/not. Timeouts return found: false / timedOut: true; a session ending returns found: false / cancelled: true.",
+      inputSchema: z.object({
+        ...blockCoordinates,
+        expect: z
+          .enum(["changed", "is", "not"])
+          .default("changed")
+          .describe(
+            "Wait for any state change (default), a matching block, or a non-matching block.",
+          ),
+        block: z
+          .string()
+          .min(1)
+          .max(120)
+          .optional()
+          .describe(
+            "Block name/display-name substring or wildcard; required for expect=is or expect=not.",
+          ),
+        timeout_ms: timeoutField,
+      }),
+      annotations: READ_ONLY_ANNOTATIONS,
+    },
+    async (args) => {
+      try {
+        return await backend.getActiveSessionService().waitForBlock({
+          position: { x: args.x, y: args.y, z: args.z },
+          expect: args.expect,
+          ...(args.block !== undefined ? { block: args.block } : {}),
+          timeoutMs: args.timeout_ms,
+        });
+      } catch (error) {
+        throw toCheeseError(error);
+      }
+    },
+  );
+}

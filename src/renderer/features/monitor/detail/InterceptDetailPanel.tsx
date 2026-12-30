@@ -4,6 +4,7 @@ import { Button } from "@/renderer/components/ui/actions/Button";
 import { DirectionChip, DirectionIcon, StateChip } from "@/renderer/components/ui/feedback/Badges";
 import { InlineError } from "@/renderer/components/ui/feedback/InlineError";
 import { Spinner } from "@/renderer/components/ui/feedback/Spinner";
+import { Checkbox } from "@/renderer/components/ui/forms/Checkbox";
 import { CodeEditor } from "@/renderer/components/ui/viewers/code/CodeEditor";
 import { DIRECTION_META } from "@/renderer/lib/packets/protocol";
 import {
@@ -235,9 +236,22 @@ export function InterceptDetailPanel({ stacked }: { stacked: boolean }) {
             <p className="hidden min-w-0 flex-1 text-caption text-cream-faint md:block">
               {jsonError
                 ? "Fix the JSON error to resume this packet."
-                : "Resume forwards this packet and releases queued traffic until the next match pauses."}
+                : "Resume validates edited fields against the packet schema, then forwards it and releases queued traffic."}
             </p>
-            <div className="ml-auto flex items-center gap-2">
+            <div className="ml-auto flex items-center gap-3">
+              <label
+                htmlFor="intercept-unsafe"
+                className="inline-flex cursor-pointer items-center gap-1.5 text-caption text-cream-dim"
+                title="Skip packet syntax validation and field normalization for this edited packet"
+              >
+                <Checkbox
+                  id="intercept-unsafe"
+                  checked={editor.unsafe}
+                  onChange={(event) => editor.setUnsafe(event.currentTarget.checked)}
+                  aria-label="Bypass packet validation (unsafe)"
+                />
+                Unsafe
+              </label>
               <Button
                 variant="rose"
                 size="sm"
@@ -258,7 +272,9 @@ export function InterceptDetailPanel({ stacked }: { stacked: boolean }) {
                 title={
                   jsonError
                     ? "Fix the JSON error before resuming"
-                    : "Forward this packet and release the queued traffic behind it (Ctrl+Enter)"
+                    : editor.unsafe
+                      ? "Forward this edited packet without syntax validation (Ctrl+Enter)"
+                      : "Validate and forward this packet, releasing the queued traffic behind it (Ctrl+Enter)"
                 }
                 onClick={() => void editor.resume()}
               >

@@ -333,7 +333,8 @@ const rpc = BrowserView.defineRPC<CheeseRPC>({
       deleteInterceptRule: ({ id }) => service.deleteInterceptRule(id),
       setInterceptRuleEnabled: ({ id, enabled }) => service.setInterceptRuleEnabled(id, enabled),
       getInterceptPacket: ({ id }) => service.getInterceptPacket(id),
-      forwardInterceptPacket: ({ id, dataJson }) => service.forwardInterceptPacket(id, dataJson),
+      forwardInterceptPacket: ({ id, dataJson, unsafe }) =>
+        service.forwardInterceptPacket(id, dataJson, unsafe),
       dropInterceptPacket: ({ id }) => service.dropInterceptPacket(id),
       copyText: ({ text }) => {
         if (typeof text !== "string" || text.length > 4_000_000) {

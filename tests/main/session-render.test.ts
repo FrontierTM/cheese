@@ -205,6 +205,23 @@ function sendSessionWorldPackets(serverClient: any, version: string) {
   });
 }
 
+function sendSessionInventory(serverClient: any, version: string) {
+  const registry = mineflayerRequire("prismarine-registry")(version);
+  const Item = mineflayerRequire("prismarine-item")(registry);
+  const empty = Item.toNotch(null);
+  const items = Array.from({ length: 46 }, () => empty);
+  const planks = Item.toNotch(new Item(registry.itemsByName.oak_planks.id, 32, 0, null));
+  items[36] = Item.toNotch(new Item(registry.itemsByName.ender_pearl.id, 16, 0, null));
+  items[38] = planks;
+  items[41] = planks;
+  serverClient.write("window_items", {
+    windowId: 0,
+    stateId: 0,
+    items,
+    carriedItem: empty,
+  });
+}
+
 async function connectProxiedSession(service: AppService, version = "1.21.4") {
   const { backend, port: backendPort } = await startMockBackend(version, openBackends);
   return startProxyAndJoin({
@@ -279,6 +296,179 @@ describe("proxied session rendering", () => {
         expect.objectContaining({ name: "Kills", value: 5 }),
       ]);
       expect(hud?.hud.tabList.header).toBe("Proxied Server");
+
+      const position = await callTool<{
+        source: string;
+        username: string;
+        position: { x: number; y: number; z: number };
+        rotation: { yawDegrees: number; pitchDegrees: number };
+        dimension: string;
+        blockPosition: { x: number; y: number; z: number };
+        facing: string;
+      }>(mcp, "get_position");
+      expect(position).toMatchObject({
+        source: "session",
+        username: "SessionUser",
+        position: { x: 10.5, y: 65, z: 9.5 },
+        dimension: "overworld",
+        blockPosition: { x: 10, y: 65, z: 9 },
+        facing: "west",
+      });
+      expect(position.rotation.yawDegrees).toBeCloseTo(90, 1);
+
+      const scoreboard = await callTool<{
+        source: string;
+        present: string[];
+        scoreboard: {
+          sidebar: { title: string; items: Array<{ name: string; value: number }> };
+        };
+      }>(mcp, "get_scoreboard");
+      expect(scoreboard).toMatchObject({
+        source: "session",
+        present: ["sidebar"],
+        scoreboard: { sidebar: { title: "Arena" } },
+      });
+      expect(scoreboard.scoreboard.sidebar.items).toEqual([
+        expect.objectContaining({ name: "Kills", value: 5 }),
+      ]);
+
+      const chat = await callTool<{
+        source: string;
+        messages: Array<{ text: string }>;
+        actionBar: { text: string } | null;
+      }>(mcp, "get_chat");
+      expect(chat.source).toBe("session");
+      expect(chat.messages.map((entry) => entry.text)).toContain("Hello proxied session!");
+      expect(chat.actionBar?.text).toBe("Mana 42/100");
+
+      const tabList = await callTool<{
+        source: string;
+        tabList: { header: string; footer: string };
+      }>(mcp, "get_tab_list");
+      expect(tabList).toMatchObject({
+        source: "session",
+        tabList: { header: "Proxied Server", footer: "session.example" },
+      });
+
+      const closedWindow = await callTool<{ source: string; open: boolean; window: unknown }>(
+        mcp,
+        "get_window",
+      );
+      expect(closedWindow).toMatchObject({ source: "session", open: false, window: null });
+
+      const inventory = await callTool<{
+        source: string;
+        selectedSlot: number;
+        slots: unknown[];
+        hotbar: unknown[];
+      }>(mcp, "get_inventory");
+      expect(inventory.source).toBe("session");
+      expect(inventory.selectedSlot).toBe(0);
+      expect(Array.isArray(inventory.slots)).toBe(true);
+      expect(inventory.hotbar).toHaveLength(9);
+
+      const scoreboardWait = await callTool<{
+        found: boolean;
+        timedOut: boolean;
+        alreadyMatched: boolean;
+        matching: Array<{ position: string }>;
+      }>(mcp, "wait_for_scoreboard", {
+        position: "sidebar",
+        title: "Arena",
+        timeout_ms: 1000,
+      });
+      expect(scoreboardWait).toMatchObject({
+        found: true,
+        timedOut: false,
+        alreadyMatched: true,
+      });
+      expect(scoreboardWait.matching[0]?.position).toBe("sidebar");
+
+      const changedScoreboardPromise = callTool<{
+        found: boolean;
+        timedOut: boolean;
+        scoreboard: {
+          sidebar: { items: Array<{ name: string; value: number }> };
+        };
+      }>(mcp, "wait_for_scoreboard", {
+        position: "sidebar",
+        expect: "changed",
+        timeout_ms: 3000,
+      });
+      await delay(150);
+      serverClient.write("scoreboard_score", { itemName: "Kills", scoreName: "side", value: 9 });
+      const changedScoreboard = await changedScoreboardPromise;
+      expect(changedScoreboard).toMatchObject({ found: true, timedOut: false });
+      expect(changedScoreboard.scoreboard.sidebar.items).toEqual([
+        expect.objectContaining({ name: "Kills", value: 9 }),
+      ]);
+
+      const closedWindowWait = await callTool<{ found: boolean; timedOut: boolean; open: boolean }>(
+        mcp,
+        "wait_for_window",
+        { expect: "closed", timeout_ms: 1000 },
+      );
+      expect(closedWindowWait).toMatchObject({ found: true, timedOut: false, open: false });
+
+      const missedWindowWait = await callTool<{
+        found: boolean;
+        timedOut: boolean;
+        window: unknown;
+      }>(mcp, "wait_for_window", { title: "Missing GUI", timeout_ms: 80 });
+      expect(missedWindowWait).toMatchObject({
+        found: false,
+        timedOut: true,
+        window: null,
+      });
+
+      const existingChatWait = await callTool<{
+        found: boolean;
+        alreadyMatched: boolean;
+        messages: Array<{ text: string }>;
+      }>(mcp, "wait_for_chat", {
+        contains: "Hello proxied session",
+        include_existing: true,
+        timeout_ms: 1000,
+      });
+      expect(existingChatWait).toMatchObject({ found: true, alreadyMatched: true });
+      expect(existingChatWait.messages[0]?.text).toBe("Hello proxied session!");
+
+      const lookbackPacket = await callTool<{
+        source: string;
+        found: boolean;
+        timedOut: boolean;
+        packets: Array<{ name: string; direction: string }>;
+      }>(mcp, "wait_for_packet", {
+        name: "system_chat",
+        direction: "incoming",
+        lookback_ms: 10_000,
+        timeout_ms: 500,
+      });
+      expect(lookbackPacket).toMatchObject({
+        source: "session",
+        found: true,
+        timedOut: false,
+      });
+      expect(lookbackPacket.packets[0]).toMatchObject({
+        name: "system_chat",
+        direction: "incoming",
+      });
+
+      const sessionPackets = await callTool<{
+        source: string;
+        total: number;
+        packets: Array<{ name: string; direction: string }>;
+      }>(mcp, "get_session_packets", {
+        name: "system_chat",
+        direction: "incoming",
+        order: "oldest",
+      });
+      expect(sessionPackets.source).toBe("session");
+      expect(sessionPackets.total).toBeGreaterThanOrEqual(2);
+      expect(sessionPackets.packets[0]).toMatchObject({
+        name: "system_chat",
+        direction: "incoming",
+      });
 
       const assetRoot = join(root, "data", "bot-rendering", "bedrock-samples", "resource_pack");
       mkdirSync(join(assetRoot, "models"), { recursive: true });
@@ -439,6 +629,8 @@ describe("proxied session rendering", () => {
       const confirms: any[] = [];
       const fakePositions: any[] = [];
       const clientCloses: any[] = [];
+      const serverHeldSlots: any[] = [];
+      const clientHeldSlots: any[] = [];
       server.on("chat_message", (packet: unknown) => chats.push(packet));
       server.on("chat_command", (packet: unknown) => commands.push(packet));
       server.on("look", (packet: unknown) => looks.push(packet));
@@ -447,23 +639,103 @@ describe("proxied session rendering", () => {
       server.on("window_click", (packet: unknown) => clicks.push(packet));
       server.on("close_window", (packet: unknown) => closes.push(packet));
       server.on("teleport_confirm", (packet: unknown) => confirms.push(packet));
+      server.on("held_item_slot", (packet: unknown) => serverHeldSlots.push(packet));
       rawClient.on("position", (packet: unknown) => fakePositions.push(packet));
       rawClient.on("close_window", (packet: unknown) => clientCloses.push(packet));
+      rawClient.on("held_item_slot", (packet: unknown) => clientHeldSlots.push(packet));
 
-      const chat = await callTool<{ message: string; whisperTo: string | null }>(mcp, "bot_chat", {
+      const selected = await callTool<{
+        source: string;
+        username: string;
+        selectedSlot: number;
+      }>(mcp, "select_slot", { slot: 3 });
+      expect(selected).toMatchObject({
+        source: "session",
+        username: "SessionUser",
+        selectedSlot: 3,
+      });
+      await waitUntil(
+        () => serverHeldSlots.length > 0 && clientHeldSlots.length > 0,
+        3000,
+        "session held slot sync",
+      );
+      expect(serverHeldSlots[0]).toMatchObject({ slotId: 3 });
+      expect(clientHeldSlots[0]).toMatchObject({ slot: 3 });
+      await waitUntil(
+        () => service.getSessionRenderService().getSnapshot().ready,
+        1000,
+        "session still ready after slot select",
+      );
+      const sessionInventory = await callTool<{ selectedSlot: number }>(mcp, "get_inventory");
+      expect(sessionInventory.selectedSlot).toBe(3);
+
+      const chat = await callTool<{ message: string; whisperTo: string | null }>(mcp, "chat", {
         message: "Hello from session",
       });
       expect(chat).toMatchObject({ message: "Hello from session", whisperTo: null });
       await waitUntil(() => chats.length > 0, 3000, "session chat packet");
       expect(chats[0]?.message).toBe("Hello from session");
 
-      await callTool(mcp, "bot_chat", { message: "secret", whisper_to: "Alice" });
+      await callTool(mcp, "chat", { message: "secret", whisper_to: "Alice" });
       await waitUntil(() => commands.length > 0, 3000, "session command packet");
       expect(commands[0]?.command).toBe("tell Alice secret");
 
+      const chatPackets = await callTool<{
+        source: string;
+        packets: Array<{ name: string; direction: string; data?: { message?: string } }>;
+      }>(mcp, "get_session_packets", {
+        name: "chat_message",
+        direction: "outgoing",
+        order: "newest",
+      });
+      expect(chatPackets.source).toBe("session");
+      expect(chatPackets.packets[0]).toMatchObject({
+        name: "chat_message",
+        direction: "outgoing",
+      });
+      expect(chatPackets.packets[0]?.data?.message).toBe("Hello from session");
+
+      const packetWaitPromise = callTool<{
+        found: boolean;
+        timedOut: boolean;
+        packets: Array<{ name: string; direction: string }>;
+      }>(mcp, "wait_for_packet", {
+        name: "system_chat",
+        direction: "incoming",
+        timeout_ms: 3000,
+      });
+      await delay(150);
+      server.write("system_chat", {
+        content: textComponent("Fresh proxy packet"),
+        isActionBar: false,
+      });
+      const packetWait = await packetWaitPromise;
+      expect(packetWait).toMatchObject({ found: true, timedOut: false });
+      expect(packetWait.packets[0]).toMatchObject({
+        name: "system_chat",
+        direction: "incoming",
+      });
+
+      const chatWaitPromise = callTool<{
+        found: boolean;
+        timedOut: boolean;
+        messages: Array<{ text: string }>;
+      }>(mcp, "wait_for_chat", {
+        contains: "Fresh proxy chat",
+        timeout_ms: 3000,
+      });
+      await delay(150);
+      server.write("system_chat", {
+        content: textComponent("Fresh proxy chat from server"),
+        isActionBar: false,
+      });
+      const chatWait = await chatWaitPromise;
+      expect(chatWait).toMatchObject({ found: true, timedOut: false });
+      expect(chatWait.messages[0]?.text).toBe("Fresh proxy chat from server");
+
       const looked = await callTool<{
         rotation: { yawDegrees: number; pitchDegrees: number };
-      }>(mcp, "bot_look", { look_at: { x: 18.5, y: 65 + 1.62, z: 8.5 } });
+      }>(mcp, "look", { look_at: { x: 18.5, y: 65 + 1.62, z: 8.5 } });
       expect(looked.rotation.yawDegrees).toBeCloseTo(-90, 0);
       await waitUntil(() => looks.length > 0, 3000, "session look packet");
       expect(looks[0]?.yaw).toBeCloseTo(270, 0);
@@ -499,7 +771,7 @@ describe("proxied session rendering", () => {
         "matching client movement forwarded",
       );
 
-      const controlled = await callTool<{ controls: string[] }>(mcp, "bot_control", {
+      const controlled = await callTool<{ controls: string[] }>(mcp, "control", {
         control: "forward",
         state: true,
       });
@@ -527,7 +799,7 @@ describe("proxied session rendering", () => {
       await delay(80);
       expect(serverPositions.some((packet) => Math.abs(packet.x - 500) < 1)).toBe(false);
 
-      const released = await callTool<{ controls: string[] }>(mcp, "bot_control", {
+      const released = await callTool<{ controls: string[] }>(mcp, "control", {
         control: "forward",
         state: false,
       });
@@ -540,7 +812,7 @@ describe("proxied session rendering", () => {
       }>(mcp, "get_state");
       expect(state).toMatchObject({ source: "session", controls: [] });
 
-      const clicked = await callTool<{ clicked: boolean; slot: number }>(mcp, "bot_click_slot", {
+      const clicked = await callTool<{ clicked: boolean; slot: number }>(mcp, "click_slot", {
         slot: 0,
         mouse_button: 0,
         mode: 0,
@@ -549,7 +821,7 @@ describe("proxied session rendering", () => {
       await waitUntil(() => clicks.length > 0, 3000, "session window click");
       expect(clicks[0]).toMatchObject({ slot: 0, mouseButton: 0, mode: 0 });
 
-      const closed = await callTool<{ closed: boolean }>(mcp, "bot_close_window", {});
+      const closed = await callTool<{ closed: boolean }>(mcp, "close_window", {});
       expect(closed.closed).toBe(false);
       expect(confirms.some((packet) => packet.teleportId >= 0x4000_0000)).toBe(false);
 
@@ -573,22 +845,67 @@ describe("proxied session rendering", () => {
         3000,
         "session open window",
       );
+      const openWindow = await callTool<{
+        source: string;
+        open: boolean;
+        window: { id: number; title: string; slots: unknown[] } | null;
+      }>(mcp, "get_window");
+      expect(openWindow).toMatchObject({
+        source: "session",
+        open: true,
+        window: { id: 2, title: "Chest" },
+      });
+      expect(openWindow.window?.slots.length).toBeGreaterThanOrEqual(27);
+      const openWindowWait = await callTool<{
+        found: boolean;
+        timedOut: boolean;
+        alreadyMatched: boolean;
+      }>(mcp, "wait_for_window", {
+        title: "Chest",
+        window_id: 2,
+        timeout_ms: 1000,
+      });
+      expect(openWindowWait).toMatchObject({
+        found: true,
+        timedOut: false,
+        alreadyMatched: true,
+      });
+      const windowPacket = await callTool<{
+        found: boolean;
+        packets: Array<{ name: string; direction: string; data?: { windowId?: number } }>;
+      }>(mcp, "wait_for_packet", {
+        name: "window_items",
+        direction: "incoming",
+        lookback_ms: 5000,
+        timeout_ms: 500,
+      });
+      expect(windowPacket.found).toBe(true);
+      expect(windowPacket.packets[0]).toMatchObject({
+        name: "window_items",
+        direction: "incoming",
+      });
       const menuClick = await callTool<{
         clicked: boolean;
         menu: { id: number; slots: unknown[] } | null;
-      }>(mcp, "bot_click_slot", { slot: 0, mouse_button: 0, mode: 0 });
+      }>(mcp, "click_slot", { slot: 0, mouse_button: 0, mode: 0 });
       expect(menuClick.clicked).toBe(true);
       expect(menuClick.menu?.id).toBe(2);
       await waitUntil(() => clicks.some((packet) => packet.windowId === 2), 3000, "menu click");
       const menuPacket = clicks.find((packet) => packet.windowId === 2);
       expect(menuPacket).toMatchObject({ windowId: 2, stateId: 7, slot: 0 });
-      const closedMenu = await callTool<{ closed: boolean }>(mcp, "bot_close_window", {});
+      const closedMenu = await callTool<{ closed: boolean }>(mcp, "close_window", {});
       expect(closedMenu.closed).toBe(true);
       await waitUntil(
         () => service.getSessionRenderService().getActiveHud()?.hud.menu === null,
         3000,
         "session close window",
       );
+      const closedWindowWait = await callTool<{ found: boolean; timedOut: boolean; open: boolean }>(
+        mcp,
+        "wait_for_window",
+        { expect: "closed", timeout_ms: 1000 },
+      );
+      expect(closedWindowWait).toMatchObject({ found: true, timedOut: false, open: false });
       await waitUntil(
         () => closes.some((packet) => packet.windowId === 2),
         3000,
@@ -604,7 +921,7 @@ describe("proxied session rendering", () => {
         arrived: boolean;
         navigation: { status: string; pathStatus: string | null };
         position: { x: number; y: number; z: number };
-      }>(mcp, "bot_walk_to", {
+      }>(mcp, "walk_to", {
         x: 11,
         y: 64,
         z: 8,
@@ -626,7 +943,7 @@ describe("proxied session rendering", () => {
       const stopped = await callTool<{
         stopped: boolean;
         navigation: { status: string };
-      }>(mcp, "bot_stop");
+      }>(mcp, "stop");
       expect(stopped.stopped).toBe(false);
       expect(stopped.navigation.status).toBe("arrived");
 
@@ -647,7 +964,7 @@ describe("proxied session rendering", () => {
       const followed = await callTool<{
         target: { entityId: number; username: string | null };
         navigation: { status: string; goal: { kind: string } };
-      }>(mcp, "bot_follow", { entity_id: 51, range: 2, parkour: false });
+      }>(mcp, "follow", { entity_id: 51, range: 2, parkour: false });
       expect(followed.target).toMatchObject({ entityId: 51 });
       expect(followed.navigation.status).toBe("following");
       expect(followed.navigation.goal.kind).toBe("follow");
@@ -656,13 +973,13 @@ describe("proxied session rendering", () => {
         stopped: boolean;
         navigation: { status: string };
         controls: string[];
-      }>(mcp, "bot_stop");
+      }>(mcp, "stop");
       expect(stoppedFollow.stopped).toBe(true);
       expect(stoppedFollow.navigation.status).toBe("stopped");
       expect(stoppedFollow.controls).toEqual([]);
 
       // A held control with duration_ms releases itself and stops movement packets.
-      const held = await callTool<{ controls: string[] }>(mcp, "bot_control", {
+      const held = await callTool<{ controls: string[] }>(mcp, "control", {
         control: "forward",
         state: true,
         duration_ms: 180,
@@ -688,11 +1005,12 @@ describe("proxied session rendering", () => {
       const server = joined.serverClient as any;
       const rawClient = joined.client as any;
       sendSessionWorldPackets(server, "1.20.4");
+      sendSessionInventory(server, "1.20.4");
       await waitUntil(
         () => {
           const snapshot = service.getSessionRenderService().getSnapshot();
           const hud = service.getSessionRenderService().getActiveHud()?.hud;
-          return snapshot.ready && hud?.health === 14;
+          return snapshot.ready && hud?.health === 14 && hud.hotbar[5]?.name === "oak_planks";
         },
         8000,
         "1.20.4 session controller readiness",
@@ -702,22 +1020,82 @@ describe("proxied session rendering", () => {
       const looks: any[] = [];
       const positions: any[] = [];
       const fakePositions: any[] = [];
+      const serverHeldSlots: any[] = [];
+      const clientHeldSlots: any[] = [];
+      const useItems: any[] = [];
+      const blockPlaces: any[] = [];
+      const blockDigs: any[] = [];
+      server.on("use_item", (packet: unknown) => useItems.push(packet));
+      server.on("block_place", (packet: unknown) => blockPlaces.push(packet));
+      server.on("block_dig", (packet: unknown) => blockDigs.push(packet));
       server.on("chat_message", (packet: unknown) => chats.push(packet));
       server.on("look", (packet: unknown) => looks.push(packet));
       server.on("position_look", (packet: unknown) => positions.push(packet));
       server.on("position", (packet: unknown) => positions.push(packet));
+      server.on("held_item_slot", (packet: unknown) => serverHeldSlots.push(packet));
       rawClient.on("position", (packet: unknown) => fakePositions.push(packet));
+      rawClient.on("held_item_slot", (packet: unknown) => clientHeldSlots.push(packet));
 
-      await callTool(mcp, "bot_chat", { message: "Hello 1.20.4" });
+      const selected = await callTool<{ selectedSlot: number }>(mcp, "select_slot", {
+        slot: 5,
+      });
+      expect(selected.selectedSlot).toBe(5);
+      await waitUntil(
+        () => serverHeldSlots.length > 0 && clientHeldSlots.length > 0,
+        3000,
+        "1.20.4 held slot sync",
+      );
+      expect(serverHeldSlots[0]).toMatchObject({ slotId: 5 });
+      expect(clientHeldSlots[0]).toMatchObject({ slot: 5 });
+      const sessionPosition = await callTool<{ source: string; position: { x: number } }>(
+        mcp,
+        "get_position",
+      );
+      expect(sessionPosition).toMatchObject({ source: "session", position: { x: 8.5 } });
+
+      await callTool(mcp, "use_item", { action: "use" });
+      await callTool(mcp, "use_item", { action: "release" });
+      await waitUntil(() => useItems.length > 0, 3000, "1.20.4 use_item packet");
+      expect(useItems[0]).toMatchObject({ hand: 0 });
+      await waitUntil(
+        () => blockDigs.some((packet) => packet.status === 5),
+        3000,
+        "1.20.4 release use_item packet",
+      );
+      const interacted = await callTool<{ interacted: boolean; block: { name: string } }>(
+        mcp,
+        "interact_block",
+        { x: 8, y: 63, z: 8, face: "top" },
+      );
+      expect(interacted).toMatchObject({ interacted: true, block: { name: "grass_block" } });
+      await waitUntil(() => blockPlaces.length > 0, 3000, "1.20.4 block_place packet");
+      expect(blockPlaces[0]).toMatchObject({
+        hand: 0,
+        location: { x: 8, y: 63, z: 8 },
+        direction: 1,
+      });
+      const broken = await callTool<{ sent: boolean; block: { name: string } }>(
+        mcp,
+        "break_block",
+        { x: 8, y: 63, z: 8 },
+      );
+      expect(broken).toMatchObject({ sent: true, block: { name: "grass_block" } });
+      await waitUntil(
+        () => blockDigs.some((packet) => packet.status === 2),
+        8000,
+        "1.20.4 block_dig finish",
+      );
+
+      await callTool(mcp, "chat", { message: "Hello 1.20.4" });
       await waitUntil(() => chats.length > 0, 3000, "1.20.4 chat");
       expect(chats[0]?.message).toBe("Hello 1.20.4");
 
-      await callTool(mcp, "bot_look", { look_at: { x: 18.5, y: 65 + 1.62, z: 8.5 } });
+      await callTool(mcp, "look", { look_at: { x: 18.5, y: 65 + 1.62, z: 8.5 } });
       await waitUntil(() => looks.length > 0 && fakePositions.length > 0, 3000, "1.20.4 look");
       expect(looks[0]?.yaw).toBeCloseTo(270, 0);
       expect(fakePositions[fakePositions.length - 1]).toMatchObject({ x: 8.5, z: 8.5 });
 
-      await callTool(mcp, "bot_control", { control: "forward", state: true });
+      await callTool(mcp, "control", { control: "forward", state: true });
       await waitUntil(
         () => positions.some((packet) => packet.x > 8.7),
         3000,
@@ -726,15 +1104,383 @@ describe("proxied session rendering", () => {
       rawClient.write("position", { x: 500, y: 200, z: 500, onGround: false });
       await delay(80);
       expect(positions.some((packet) => Math.abs(packet.x - 500) < 1)).toBe(false);
-      await callTool(mcp, "bot_control", { control: "forward", state: false });
+      await callTool(mcp, "control", { control: "forward", state: false });
 
       const walked = await callTool<{ arrived: boolean; navigation: { status: string } }>(
         mcp,
-        "bot_walk_to",
+        "walk_to",
         { x: 11, y: 64, z: 8, range: 1, parkour: false, timeout_ms: 10000 },
       );
       expect(walked.arrived).toBe(true);
       expect(walked.navigation.status).toBe("arrived");
+    } finally {
+      await mcp.close();
+      await service.dispose();
+    }
+  }, 40_000);
+
+  test("inspects and drives blocks, entities, items, and respawn on a proxied session", async () => {
+    const { service } = setupApp();
+    const { client: mcp } = await enableMcp(service);
+    const joined = await connectProxiedSession(service, "1.21.4");
+    try {
+      const server = joined.serverClient as any;
+      sendSessionWorldPackets(server, "1.21.4");
+      sendSessionInventory(server, "1.21.4");
+      await waitUntil(
+        () => {
+          const snapshot = service.getSessionRenderService().getSnapshot();
+          const hud = service.getSessionRenderService().getActiveHud()?.hud;
+          return snapshot.ready && hud?.health === 14 && hud.hotbar[0]?.name === "ender_pearl";
+        },
+        8000,
+        "session world and inventory readiness",
+      );
+
+      const useItems: any[] = [];
+      const blockPlaces: any[] = [];
+      const blockDigs: any[] = [];
+      const useEntities: any[] = [];
+      const clientCommands: any[] = [];
+      server.on("use_item", (packet: unknown) => useItems.push(packet));
+      server.on("block_place", (packet: unknown) => blockPlaces.push(packet));
+      server.on("block_dig", (packet: unknown) => blockDigs.push(packet));
+      server.on("use_entity", (packet: unknown) => useEntities.push(packet));
+      server.on("client_command", (packet: unknown) => clientCommands.push(packet));
+
+      const grass = await callTool<{
+        source: string;
+        loaded: boolean;
+        block: { name: string; position: { x: number; y: number; z: number } };
+      }>(mcp, "get_block", { x: 8, y: 63, z: 8 });
+      expect(grass).toMatchObject({
+        source: "session",
+        loaded: true,
+        block: { name: "grass_block", position: { x: 8, y: 63, z: 8 } },
+      });
+      const unloaded = await callTool<{ loaded: boolean; block: null }>(mcp, "get_block", {
+        x: 100,
+        y: 64,
+        z: 100,
+      });
+      expect(unloaded).toMatchObject({ loaded: false, block: null });
+      const found = await callTool<{
+        source: string;
+        count: number;
+        blocks: Array<{ name: string }>;
+      }>(mcp, "find_blocks", { name: "stone", max_distance: 8, limit: 4 });
+      expect(found.source).toBe("session");
+      expect(found.count).toBeGreaterThan(0);
+      expect(found.blocks.every((block) => block.name === "stone")).toBe(true);
+
+      const registry = mineflayerRequire("prismarine-registry")("1.21.4");
+      server.write("spawn_entity", {
+        entityId: 51,
+        objectUUID: "11111111-2222-4333-8444-555555555555",
+        type: registry.entitiesByName.zombie.internalId,
+        x: 13.5,
+        y: 64,
+        z: 8.5,
+        pitch: 0,
+        yaw: 0,
+        headPitch: 0,
+        objectData: 0,
+        velocity: { x: 0, y: 0, z: 0 },
+      });
+      await waitUntil(
+        () =>
+          service
+            .getSessionRenderService()
+            .getNearbyEntities()
+            .some((entity) => entity.id === 51),
+        3000,
+        "proxied zombie entity",
+      );
+      const entity = await callTool<{
+        source: string;
+        found: boolean;
+        entity: { id: number; name: string; category: string; velocity: unknown };
+      }>(mcp, "get_entity", { entity_id: 51 });
+      expect(entity).toMatchObject({
+        source: "session",
+        found: true,
+        entity: { id: 51, name: "zombie", category: "living" },
+      });
+
+      const used = await callTool<{
+        source: string;
+        action: string;
+        hand: string;
+        using: boolean;
+      }>(mcp, "use_item", { action: "use" });
+      expect(used).toMatchObject({ source: "session", action: "use", hand: "main", using: true });
+      await waitUntil(() => useItems.length === 1, 3000, "proxied use_item packet");
+      expect(useItems[0]).toMatchObject({ hand: 0 });
+      const timedUse = await callTool<{ durationMs: number | null }>(mcp, "use_item", {
+        action: "use",
+        duration_ms: 100,
+      });
+      expect(timedUse.durationMs).toBe(100);
+      await waitUntil(() => useItems.length === 2, 3000, "second proxied use_item packet");
+      await delay(180);
+      expect(blockDigs.some((packet) => packet.status === 5)).toBe(true);
+      await callTool(mcp, "use_item", { action: "release" });
+      await waitUntil(
+        () => blockDigs.filter((packet) => packet.status === 5).length >= 2,
+        3000,
+        "proxied release use_item packet",
+      );
+
+      const interacted = await callTool<{
+        source: string;
+        interacted: boolean;
+        face: string;
+        hand: string;
+        block: { name: string };
+      }>(mcp, "interact_block", { x: 8, y: 63, z: 8, face: "top" });
+      expect(interacted).toMatchObject({
+        source: "session",
+        interacted: true,
+        face: "top",
+        hand: "main",
+        block: { name: "grass_block" },
+      });
+      await waitUntil(() => blockPlaces.length === 1, 3000, "proxied interact_block packet");
+      expect(blockPlaces[0]).toMatchObject({
+        hand: 0,
+        location: { x: 8, y: 63, z: 8 },
+        direction: 1,
+      });
+
+      await callTool(mcp, "select_slot", { slot: 2 });
+      const placed = await callTool<{
+        source: string;
+        position: { x: number; y: number; z: number };
+        supportPosition: { x: number; y: number; z: number };
+        face: string;
+        support: { name: string };
+        sent: boolean;
+      }>(mcp, "place_block", { x: 8, y: 64, z: 8, against: "bottom" });
+      expect(placed).toMatchObject({
+        source: "session",
+        position: { x: 8, y: 64, z: 8 },
+        supportPosition: { x: 8, y: 63, z: 8 },
+        face: "top",
+        support: { name: "grass_block" },
+        sent: true,
+      });
+      await waitUntil(() => blockPlaces.length === 2, 3000, "proxied place_block packet");
+      expect(blockPlaces[1]).toMatchObject({
+        hand: 0,
+        location: { x: 8, y: 63, z: 8 },
+        direction: 1,
+      });
+
+      const broken = await callTool<{
+        source: string;
+        sent: boolean;
+        block: { name: string };
+        face: string;
+        waitedMs: number;
+      }>(mcp, "break_block", { x: 8, y: 63, z: 8 });
+      expect(broken).toMatchObject({
+        source: "session",
+        sent: true,
+        block: { name: "grass_block" },
+        face: "top",
+      });
+      expect(broken.waitedMs).toBeGreaterThanOrEqual(0);
+      await waitUntil(
+        () => blockDigs.some((packet) => packet.status === 0 && packet.location?.y === 63),
+        3000,
+        "proxied block_dig start",
+      );
+      await waitUntil(
+        () => blockDigs.some((packet) => packet.status === 2 && packet.location?.y === 63),
+        8000,
+        "proxied block_dig finish",
+      );
+
+      const attacked = await callTool<{ source: string; entityId: number; sent: boolean }>(
+        mcp,
+        "attack_entity",
+        { entity_id: 51 },
+      );
+      expect(attacked).toMatchObject({ source: "session", entityId: 51, sent: true });
+      await waitUntil(() => useEntities.length >= 1, 3000, "proxied attack packet");
+      expect(useEntities[0]).toMatchObject({ target: 51, mouse: 1 });
+      const entityInteraction = await callTool<{
+        source: string;
+        entityId: number;
+        hand: string;
+        sent: boolean;
+      }>(mcp, "interact_entity", { entity_id: 51, hand: "offhand" });
+      expect(entityInteraction).toMatchObject({
+        source: "session",
+        entityId: 51,
+        hand: "offhand",
+        sent: true,
+      });
+      await waitUntil(() => useEntities.length >= 2, 3000, "proxied interact entity packet");
+      expect(useEntities[1]).toMatchObject({ target: 51, mouse: 0, hand: 1 });
+
+      const aliveRespawn = await callTool<{ sent: boolean; aliveBefore: boolean }>(mcp, "respawn", {
+        force: false,
+      });
+      expect(aliveRespawn).toMatchObject({ source: "session", sent: false, aliveBefore: true });
+      server.write("update_health", { health: 0, food: 0, foodSaturation: 0 });
+      await waitUntil(
+        () => service.getSessionRenderService().getSnapshot().health === 0,
+        3000,
+        "proxied death health",
+      );
+      const deadRespawn = await callTool<{ sent: boolean; aliveBefore: boolean }>(mcp, "respawn", {
+        force: false,
+      });
+      expect(deadRespawn).toMatchObject({ sent: true, aliveBefore: false });
+      await waitUntil(() => clientCommands.length === 1, 3000, "proxied respawn command");
+      expect(clientCommands[0]).toMatchObject({ actionId: "perform_respawn" });
+
+      const proxySyntax = await callTool<{
+        version: string;
+        name: string;
+        direction: string;
+        sendable: boolean;
+      }>(mcp, "get_syntax_packet", { name: "system_chat", direction: "incoming" });
+      expect(proxySyntax).toMatchObject({
+        version: "1.21.4",
+        name: "system_chat",
+        direction: "incoming",
+        sendable: false,
+      });
+      const sentPacket = await callTool<{
+        source: string;
+        name: string;
+        sent: boolean;
+        validated: boolean;
+        version: string;
+        warnings: string[];
+      }>(mcp, "send_packet", { name: "client_command", data: { actionId: "request_stats" } });
+      expect(sentPacket).toMatchObject({
+        source: "session",
+        name: "client_command",
+        sent: true,
+        validated: true,
+        version: "1.21.4",
+      });
+      expect(sentPacket.warnings.length).toBeGreaterThan(0);
+      await waitUntil(() => clientCommands.length === 2, 3000, "proxied validated packet");
+      expect(clientCommands[1]).toMatchObject({ actionId: "request_stats" });
+      const invalidPacket = await mcp.callTool({
+        name: "send_packet",
+        arguments: { name: "client_command", data: { actionId: "not_an_action" } },
+      });
+      expect(invalidPacket.isError).toBe(true);
+      expect(errorCode(invalidPacket)).toBe("invalid_packet_syntax");
+      await delay(80);
+      expect(clientCommands).toHaveLength(2);
+      const unsafePacket = await callTool<{
+        source: string;
+        name: string;
+        sent: boolean;
+        validated: boolean;
+      }>(mcp, "send_unsafe_packet", {
+        name: "client_command",
+        data: { actionId: "not_an_action" },
+      });
+      expect(unsafePacket).toMatchObject({
+        source: "session",
+        name: "client_command",
+        sent: true,
+        validated: false,
+      });
+      await waitUntil(() => clientCommands.length === 3, 3000, "proxied unsafe packet");
+
+      const presentEntity = await callTool<{
+        found: boolean;
+        alreadyMatched: boolean;
+        entities: Array<{ id: number }>;
+      }>(mcp, "wait_for_entity", {
+        entity_id: 51,
+        expect: "present",
+        timeout_ms: 1000,
+      });
+      expect(presentEntity).toMatchObject({
+        found: true,
+        alreadyMatched: true,
+        entities: [{ id: 51 }],
+      });
+      const changedEntityPromise = callTool<{
+        found: boolean;
+        timedOut: boolean;
+        entities: Array<{ id: number }>;
+      }>(mcp, "wait_for_entity", {
+        entity_id: 51,
+        expect: "changed",
+        timeout_ms: 3000,
+      });
+      await delay(100);
+      server.write("rel_entity_move", {
+        entityId: 51,
+        dX: 1000,
+        dY: 0,
+        dZ: 0,
+        onGround: true,
+      });
+      const changedEntity = await changedEntityPromise;
+      expect(changedEntity).toMatchObject({
+        found: true,
+        timedOut: false,
+        entities: [{ id: 51 }],
+      });
+      const absentEntityPromise = callTool<{ found: boolean; timedOut: boolean }>(
+        mcp,
+        "wait_for_entity",
+        { entity_id: 51, expect: "absent", timeout_ms: 3000 },
+      );
+      await delay(100);
+      server.write("entity_destroy", { entityIds: [51] });
+      expect(await absentEntityPromise).toMatchObject({ found: true, timedOut: false });
+
+      const presentBlock = await callTool<{
+        found: boolean;
+        alreadyMatched: boolean;
+        block: { name: string };
+      }>(mcp, "wait_for_block", {
+        x: 8,
+        y: 63,
+        z: 8,
+        expect: "is",
+        block: "grass",
+        timeout_ms: 1000,
+      });
+      expect(presentBlock).toMatchObject({
+        found: true,
+        alreadyMatched: true,
+        block: { name: "grass_block" },
+      });
+      const changedBlockPromise = callTool<{
+        found: boolean;
+        timedOut: boolean;
+        block: { name: string };
+      }>(mcp, "wait_for_block", {
+        x: 8,
+        y: 63,
+        z: 8,
+        expect: "changed",
+        timeout_ms: 3000,
+      });
+      await delay(100);
+      server.write("block_change", {
+        location: { x: 8, y: 63, z: 8 },
+        type: 0,
+      });
+      const changedBlock = await changedBlockPromise;
+      expect(changedBlock).toMatchObject({
+        found: true,
+        timedOut: false,
+        block: { name: "air" },
+      });
     } finally {
       await mcp.close();
       await service.dispose();

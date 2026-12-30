@@ -15,6 +15,7 @@ import {
 } from "@shared/scripts";
 import { isRecord } from "@shared/validation/guards";
 import { serializePacket } from "@/main/protocol/packetSerialize";
+import { validateAndEncodePacket } from "@/main/protocol/packetSyntax";
 import { ScriptSandbox } from "./ScriptSandbox";
 
 export type ScriptInterceptDecision =
@@ -165,6 +166,7 @@ export class ScriptEngine {
   interceptPacket(input: ScriptPacketInput): ScriptInterceptDecision {
     if (this.disposed || this.order.length === 0) return ALLOW;
     let currentData = input.data;
+    let currentRaw: Buffer | null = null;
     let modified = false;
     let modifier: LoadedScript | null = null;
 
@@ -177,12 +179,43 @@ export class ScriptEngine {
         entry.status.actionsTaken += 1;
         return { action: "drop" };
       }
-      if (result.modified) {
+      if (!result.modified) continue;
+      if (result.unsafe) {
         entry.status.actionsTaken += 1;
         currentData = result.data;
+        currentRaw = null;
         modified = true;
         modifier = entry;
+        continue;
       }
+      if (!isRecord(result.data)) {
+        this.recordRuntimeError(
+          entry.record.id,
+          entry.record.name,
+          `Replaced ${input.name} data with a non-object value; the change was ignored.`,
+        );
+        continue;
+      }
+      const validation = validateAndEncodePacket({
+        version: input.version,
+        state: input.state,
+        direction: input.direction,
+        name: input.name,
+        data: result.data,
+      });
+      if (!validation.ok) {
+        this.recordRuntimeError(
+          entry.record.id,
+          entry.record.name,
+          `Modified ${input.name} failed packet syntax validation: ${validation.errors.join(" ")} The change was ignored.`,
+        );
+        continue;
+      }
+      entry.status.actionsTaken += 1;
+      currentData = validation.data;
+      currentRaw = validation.raw;
+      modified = true;
+      modifier = entry;
     }
 
     if (!modified || !modifier) return ALLOW;
@@ -193,6 +226,9 @@ export class ScriptEngine {
         `Replaced ${input.name} data with a non-object value; packet left unchanged.`,
       );
       return ALLOW;
+    }
+    if (currentRaw) {
+      return { action: "replace", raw: currentRaw, data: currentData };
     }
     try {
       const raw = serializePacket({
@@ -207,7 +243,7 @@ export class ScriptEngine {
       this.recordRuntimeError(
         modifier.record.id,
         modifier.record.name,
-        `Could not re-encode ${input.name} after a script change: ${errorMessage(error)}`,
+        `Could not re-encode ${input.name} after an unsafe script change: ${errorMessage(error)}`,
       );
       return ALLOW;
     }

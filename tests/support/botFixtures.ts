@@ -122,10 +122,20 @@ export interface FakeBotFixtureOptions {
 export interface FakeBotFixture {
   bot: MineflayerBot;
   sent: string[];
+  outgoingPackets: Array<{ name: string; params: unknown }>;
   clickedSlots: Array<{ slot: number; mouseButton: number; mode: number }>;
   closedWindows: number[];
   controlStates: Record<string, boolean>;
   quitReasons: string[];
+  itemUses: Array<{ action: "activate" | "deactivate"; offhand: boolean }>;
+  interactedBlocks: Array<{ position: { x: number; y: number; z: number } }>;
+  placedBlocks: Array<{
+    position: { x: number; y: number; z: number };
+    face: { x: number; y: number; z: number };
+  }>;
+  dugBlocks: Array<{ name: string; position: { x: number; y: number; z: number } }>;
+  attackedEntities: number[];
+  interactedEntities: number[];
 }
 
 interface FakeBotState {
@@ -140,10 +150,20 @@ export function createFakeMineflayerBot(options: FakeBotFixtureOptions = {}): Fa
   const version = options.version ?? "1.21.4";
   const synthetic = options.withWorld === false ? null : createSyntheticWorld(version);
   const sent: string[] = [];
+  const outgoingPackets: Array<{ name: string; params: unknown }> = [];
   const clickedSlots: Array<{ slot: number; mouseButton: number; mode: number }> = [];
   const closedWindows: number[] = [];
   const controlStates: Record<string, boolean> = {};
   const quitReasons: string[] = [];
+  const itemUses: Array<{ action: "activate" | "deactivate"; offhand: boolean }> = [];
+  const interactedBlocks: Array<{ position: { x: number; y: number; z: number } }> = [];
+  const placedBlocks: Array<{
+    position: { x: number; y: number; z: number };
+    face: { x: number; y: number; z: number };
+  }> = [];
+  const dugBlocks: Array<{ name: string; position: { x: number; y: number; z: number } }> = [];
+  const attackedEntities: number[] = [];
+  const interactedEntities: number[] = [];
   const inventorySlots = buildInventorySlots();
   const chestSlots = buildChestSlots(inventorySlots);
 
@@ -175,10 +195,23 @@ export function createFakeMineflayerBot(options: FakeBotFixtureOptions = {}): Fa
       name: "zombie",
       type: "mob",
       position: new Vec3(10.5, 64, 5.5),
+      velocity: new Vec3(0.1, 0, -0.2),
       yaw: 0.5,
       pitch: 0,
       height: 1.95,
       width: 0.6,
+      eyeHeight: 1.74,
+      onGround: true,
+      health: 18,
+      metadata: [],
+      equipment: [
+        makeItem(0, "iron_sword", 1),
+        null,
+        null,
+        null,
+        null,
+        makeItem(5, "iron_helmet", 1),
+      ],
     };
     state.entities[3] = {
       id: 3,
@@ -197,6 +230,13 @@ export function createFakeMineflayerBot(options: FakeBotFixtureOptions = {}): Fa
     username = "ProbeBot";
     version = version;
     registry = synthetic?.registry ?? null;
+    _client = Object.assign(new EventEmitter(), {
+      state: "play",
+      write: (name: string, params?: unknown) => {
+        outgoingPackets.push({ name, params });
+        return true;
+      },
+    });
     get world() {
       return state.world;
     }
@@ -223,6 +263,7 @@ export function createFakeMineflayerBot(options: FakeBotFixtureOptions = {}): Fa
       height: 384,
     };
     time = { timeOfDay: 4200, day: 12 };
+    isAlive = true;
     health = 17;
     food = 15;
     foodSaturation = 2;
@@ -285,10 +326,16 @@ export function createFakeMineflayerBot(options: FakeBotFixtureOptions = {}): Fa
 
     chat(message: string) {
       sent.push(message);
+      if (message.startsWith("/")) {
+        this._client.write("chat_command", { command: message.slice(1) });
+      } else {
+        this._client.write("chat_message", { message });
+      }
     }
 
     whisper(username: string, message: string) {
       sent.push(`/tell ${username} ${message}`);
+      this._client.write("chat_command", { command: `tell ${username} ${message}` });
     }
 
     async look(yaw: number, pitch: number, _force?: boolean) {
@@ -320,6 +367,81 @@ export function createFakeMineflayerBot(options: FakeBotFixtureOptions = {}): Fa
       this.currentWindow = null;
     }
 
+    blockAt(point: { x: number; y: number; z: number }, _extraInfos?: boolean) {
+      if (!state.world) return null;
+      const x = Math.trunc(point.x);
+      const y = Math.trunc(point.y);
+      const z = Math.trunc(point.z);
+      const column = state.world.getColumn(Math.floor(x / 16), Math.floor(z / 16));
+      if (!column) return null;
+      return state.world.getBlock(new Vec3(x, y, z)) ?? null;
+    }
+
+    findBlocks(options: {
+      matching: (block: any) => boolean;
+      point?: { x: number; y: number; z: number };
+      maxDistance?: number;
+      count?: number;
+    }) {
+      const origin = options.point ?? state.entity.position;
+      const maxDistance = options.maxDistance ?? 16;
+      const count = options.count ?? 1;
+      const radius = Math.ceil(maxDistance);
+      const matches: Array<{ position: any; distance: number }> = [];
+      const minX = Math.floor(origin.x - radius);
+      const maxX = Math.floor(origin.x + radius);
+      const minY = Math.max(-64, Math.floor(origin.y - radius));
+      const maxY = Math.min(319, Math.floor(origin.y + radius));
+      const minZ = Math.floor(origin.z - radius);
+      const maxZ = Math.floor(origin.z + radius);
+      for (let x = minX; x <= maxX; x += 1) {
+        for (let z = minZ; z <= maxZ; z += 1) {
+          if (!state.world?.getColumn(Math.floor(x / 16), Math.floor(z / 16))) continue;
+          for (let y = minY; y <= maxY; y += 1) {
+            const distance = Math.hypot(x - origin.x, y - origin.y, z - origin.z);
+            if (distance > maxDistance) continue;
+            const block = this.blockAt({ x, y, z });
+            if (block && options.matching(block)) {
+              matches.push({ position: new Vec3(x, y, z), distance });
+            }
+          }
+        }
+      }
+      matches.sort((left, right) => left.distance - right.distance);
+      return matches.slice(0, count).map((entry) => entry.position);
+    }
+
+    activateItem(offhand = false) {
+      itemUses.push({ action: "activate", offhand });
+    }
+
+    deactivateItem() {
+      itemUses.push({ action: "deactivate", offhand: false });
+    }
+
+    async activateBlock(block: { position: { x: number; y: number; z: number } }) {
+      interactedBlocks.push({ position: block.position });
+    }
+
+    async placeBlock(
+      block: { position: { x: number; y: number; z: number } },
+      faceVector: { x: number; y: number; z: number },
+    ) {
+      placedBlocks.push({ position: block.position, face: faceVector });
+    }
+
+    async dig(block: { name: string; position: { x: number; y: number; z: number } }) {
+      dugBlocks.push({ name: block.name, position: block.position });
+    }
+
+    attack(entity: { id: number }) {
+      attackedEntities.push(entity.id);
+    }
+
+    async activateEntity(entity: { id: number }) {
+      interactedEntities.push(entity.id);
+    }
+
     quit(reason?: string) {
       quitReasons.push(reason ?? "");
       this.emit("end", "quit");
@@ -329,10 +451,17 @@ export function createFakeMineflayerBot(options: FakeBotFixtureOptions = {}): Fa
   return {
     bot: new FakeBot() as unknown as MineflayerBot,
     sent,
+    outgoingPackets,
     clickedSlots,
     closedWindows,
     controlStates,
     quitReasons,
+    itemUses,
+    interactedBlocks,
+    placedBlocks,
+    dugBlocks,
+    attackedEntities,
+    interactedEntities,
   };
 }
 

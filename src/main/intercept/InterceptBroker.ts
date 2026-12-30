@@ -11,6 +11,7 @@ import {
 } from "@shared/intercept";
 import { isRecord } from "@shared/validation/guards";
 import type { SerializePacketInput } from "@/main/protocol/packetSerialize";
+import { validatePacketData } from "@/main/protocol/packetSyntax";
 import type {
   PacketGateDecision,
   PacketGateInput,
@@ -27,7 +28,8 @@ export interface InterceptBrokerOptions {
   onChanged: () => void;
 }
 
-export type InterceptQueueActionResult = { ok: true } | { ok: false; error: string };
+export type InterceptQueueActionResult =
+  { ok: true } | { ok: false; error: string; code?: "invalid_packet_syntax" };
 
 interface HeldPacket {
   id: string;
@@ -105,10 +107,11 @@ export class InterceptBroker {
 
   /**
    * Resolve the paused head. Omitted or unchanged JSON forwards the original
-   * wire bytes; changed JSON is aligned, re-encoded, and forwarded as a rewrite.
-   * Encoding errors leave the packet paused.
+   * wire bytes; changed JSON is aligned, validated, re-encoded, and forwarded
+   * as a rewrite. Invalid syntax or encoding errors leave the packet paused.
+   * Pass unsafe=true to bypass packet syntax validation and field normalization.
    */
-  forward(id: string, dataJson?: string | null): InterceptQueueActionResult {
+  forward(id: string, dataJson?: string | null, unsafe = false): InterceptQueueActionResult {
     const head = this.pausedHead();
     if (!head || head.id !== id) return noLongerPaused();
 
@@ -128,20 +131,41 @@ export class InterceptBroker {
       }
 
       if (canonical !== head.json) {
-        const data = coerceInterceptData(parsed.value, head.input.data) as Record<string, unknown>;
-        let raw: Buffer;
-        try {
-          raw = this.options.encodePacket({
+        let data = coerceInterceptData(parsed.value, head.input.data) as Record<string, unknown>;
+        let packetName = head.input.name;
+        if (!unsafe) {
+          const validation = validatePacketData({
             version: head.input.version,
             state: head.input.state,
             direction: head.input.direction,
             name: head.input.name,
             data,
           });
+          if (!validation.ok || validation.packetId === null) {
+            return {
+              ok: false,
+              code: "invalid_packet_syntax",
+              error:
+                validation.errors.join(" ") ||
+                `Invalid ${head.input.name} packet syntax; the edit was not applied.`,
+            };
+          }
+          data = validation.data;
+          packetName = validation.name;
+        }
+        let raw: Buffer;
+        try {
+          raw = this.options.encodePacket({
+            version: head.input.version,
+            state: head.input.state,
+            direction: head.input.direction,
+            name: packetName,
+            data,
+          });
         } catch (error) {
           return {
             ok: false,
-            error: `Could not encode ${head.input.name}: ${errorMessage(error)}`,
+            error: `Could not encode ${packetName}: ${errorMessage(error)}`,
           };
         }
         decision = { action: "replace", raw, data };

@@ -373,6 +373,7 @@ export interface AppStoreActions {
   forwardInterceptPacket: (
     id: string,
     dataJson?: string | null,
+    unsafe?: boolean,
   ) => Promise<ActionResult<{ snapshot: InterceptSnapshot }>>;
   dropInterceptPacket: (id: string) => Promise<ActionResult<{ snapshot: InterceptSnapshot }>>;
 

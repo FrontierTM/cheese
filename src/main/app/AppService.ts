@@ -43,6 +43,7 @@ import { TransferRequestBroker } from "@/main/app/transfer/transferRequests";
 import { ActiveSessionService } from "@/main/bots/ActiveSessionService";
 import { BotService } from "@/main/bots/BotService";
 import { RenderService } from "@/main/bots/RenderService";
+import { SessionPacketMonitor } from "@/main/bots/SessionPacketMonitor";
 import { SessionRenderService } from "@/main/bots/SessionRenderService";
 import type { BotFactory, BotServiceSnapshot } from "@/main/bots/types";
 import { PacketStore, type PacketStoreEvent, type StoredPacket } from "@/main/capture/PacketStore";
@@ -101,6 +102,7 @@ export class AppService {
   private readonly interceptService: InterceptService;
   private readonly accountActions: AccountActionsService;
   private readonly captureTransfer: CaptureTransferService;
+  private readonly packetMonitor: SessionPacketMonitor;
   private readonly renderService: RenderService;
   private readonly sessionRender: SessionRenderService;
   private readonly bots: BotService;
@@ -171,6 +173,7 @@ export class AppService {
       now: this.now,
       onChanged: (snapshot) => this.emit("interceptChanged", { snapshot }),
     });
+    this.packetMonitor = new SessionPacketMonitor({ now: this.now });
     this.renderService = new RenderService({
       dataDir: options.dataDir,
       downloadsDir: options.downloadsDir,
@@ -184,6 +187,7 @@ export class AppService {
       now: this.now,
       bedrockSamplesPath: options.botRenderAssetsPath ?? null,
       renderService: this.renderService,
+      packetMonitor: this.packetMonitor,
       sendServerPacket: (name, data) =>
         this.proxyLifecycle.sendSessionControl("outgoing", name, data),
       sendClientPacket: (name, data) =>
@@ -250,12 +254,14 @@ export class AppService {
       botFactory: options.botFactory,
       bedrockSamplesPath: options.botRenderAssetsPath ?? null,
       renderService: this.renderService,
+      packetMonitor: this.packetMonitor,
       onChanged: (snapshot) => this.emit("botsChanged", { snapshot }),
     });
     this.activeSession = new ActiveSessionService(
       this.bots,
       this.sessionRender,
       this.renderService,
+      this.packetMonitor,
     );
     this.mcp = new McpService({
       backend: this,
@@ -444,6 +450,7 @@ export class AppService {
       request.state ?? undefined,
       request.name,
       request.data,
+      request.unsafe,
     );
   }
 
@@ -677,8 +684,8 @@ export class AppService {
     return this.interceptService.getPausedPacket(id);
   }
 
-  forwardInterceptPacket(id: unknown, dataJson?: unknown) {
-    return this.interceptService.forwardPacket(id, dataJson);
+  forwardInterceptPacket(id: unknown, dataJson?: unknown, unsafe?: unknown) {
+    return this.interceptService.forwardPacket(id, dataJson, unsafe === true);
   }
 
   dropInterceptPacket(id: unknown) {
@@ -769,6 +776,7 @@ export class AppService {
     await this.mcp.dispose();
     await this.bots.dispose();
     this.sessionRender.dispose();
+    this.packetMonitor.dispose();
     await this.stopListening();
     this.transferRequests.cancelAll();
     this.packetStore.dispose();

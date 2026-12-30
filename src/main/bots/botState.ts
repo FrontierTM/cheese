@@ -1,3 +1,5 @@
+import { compileGlobRegex } from "@shared/text/glob";
+import { toJsonSafe } from "@/main/capture/preview/jsonSafe";
 import { MINECRAFT_BOT_DEFAULT_MAX_HEALTH } from "./constants";
 import { clamp } from "./entities/geometry";
 import {
@@ -9,17 +11,26 @@ import {
 } from "./entities/metadata";
 import type {
   BotActionBarState,
+  BotArmorSlots,
   BotBossBar,
   BotChatMessage,
   BotEffectState,
+  BotEntityEquipment,
+  BotEntitySnapshot,
   BotHudState,
+  BotInventorySnapshot,
   BotItemStack,
   BotLifecycleState,
+  BotPositionSnapshot,
+  BotRotation,
   BotScoreboard,
   BotScoreboardItem,
+  BotScoreboardState,
   BotTitleState,
   BotWindowSnapshot,
   BotWorldState,
+  EntityQuery,
+  EntityWaitFilter,
   MineflayerBot,
   NearbyEntity,
   Point3,
@@ -101,7 +112,25 @@ export function chatText(value: unknown): ChatText {
   return componentToText(null, value) ?? { text: "", motd: "" };
 }
 
-function serializeItem(item: unknown, fallbackSlot = 0): BotItemStack | null {
+export function matchesTextQuery(value: string | null | undefined, query: string): boolean {
+  const needle = query.trim();
+  if (!needle) return true;
+  const target = value ?? "";
+  if (/[*?]/.test(needle)) {
+    const pattern = compileGlobRegex(needle);
+    return pattern ? pattern.test(target) : false;
+  }
+  return target.toLowerCase().includes(needle.toLowerCase());
+}
+
+export function matchesItemQuery(item: BotItemStack | null, query: string): boolean {
+  if (!item) return false;
+  if (matchesTextQuery(item.name, query)) return true;
+  if (matchesTextQuery(item.displayName, query)) return true;
+  return matchesTextQuery(item.customName, query);
+}
+
+export function serializeItem(item: unknown, fallbackSlot = 0): BotItemStack | null {
   if (!item || typeof item !== "object") return null;
   const record = item as Record<string, unknown>;
   if (typeof record.name !== "string" || !record.name) return null;
@@ -122,9 +151,12 @@ function serializeItem(item: unknown, fallbackSlot = 0): BotItemStack | null {
   };
 }
 
-export function serializeWindow(window: unknown): BotWindowSnapshot | null {
-  if (!window || typeof window !== "object") return null;
-  const record = window as Record<string, unknown>;
+function serializeSlots(record: Record<string, unknown>): {
+  slots: Array<BotItemStack | null>;
+  hotbarStart: number;
+  inventoryStart: number;
+  inventoryEnd: number;
+} {
   const rawSlots = Array.isArray(record.slots) ? record.slots : [];
   const slots = rawSlots.map((slot, index) => serializeItem(slot, index));
   const slotCount = slots.length;
@@ -144,7 +176,15 @@ export function serializeWindow(window: unknown): BotWindowSnapshot | null {
     inventoryStart,
     slotCount,
   );
+  return { slots, hotbarStart, inventoryStart, inventoryEnd };
+}
+
+export function serializeWindow(window: unknown): BotWindowSnapshot | null {
+  if (!window || typeof window !== "object") return null;
+  const record = window as Record<string, unknown>;
+  const { slots, hotbarStart, inventoryStart, inventoryEnd } = serializeSlots(record);
   const title = chatText(record.title);
+  const cursorItem = serializeItem(record.selectedItem, -1);
   return {
     id: Math.trunc(toFiniteNumber(record.id, 0)),
     type: typeof record.type === "string" ? record.type : "minecraft:container",
@@ -155,7 +195,107 @@ export function serializeWindow(window: unknown): BotWindowSnapshot | null {
     inventoryStart,
     inventoryEnd,
     hotbarStart,
-    selectedItem: serializeItem(record.selectedItem, -1),
+    cursorItem,
+    selectedItem: cursorItem,
+  };
+}
+
+export function collectInventorySnapshot(bot: Record<string, any>): BotInventorySnapshot {
+  const window = bot.inventory as Record<string, unknown> | undefined;
+  const record = window && typeof window === "object" ? window : {};
+  const { slots, hotbarStart, inventoryStart, inventoryEnd } = serializeSlots(record);
+  const selectedSlot = clamp(Math.trunc(toFiniteNumber(bot.quickBarSlot, 0)), 0, 8);
+  const hotbar = Array.from({ length: 9 }, (_, index) => slots[hotbarStart + index] ?? null);
+  const main = slots.slice(inventoryStart, Math.max(inventoryStart, hotbarStart));
+  const armor: BotArmorSlots = {
+    helmet: slots[5] ?? null,
+    chestplate: slots[6] ?? null,
+    leggings: slots[7] ?? null,
+    boots: slots[8] ?? null,
+  };
+  const offhand = slots[45] ?? null;
+  const heldItem = serializeItem(bot.heldItem, -1) ?? slots[hotbarStart + selectedSlot] ?? null;
+  const title = chatText(record.title);
+  return {
+    id: Math.trunc(toFiniteNumber(record.id, 0)),
+    type: typeof record.type === "string" ? record.type : "minecraft:inventory",
+    title: title.text,
+    titleMotd: title.motd,
+    selectedSlot,
+    heldItem,
+    cursorItem: serializeItem(record.selectedItem, -1),
+    offhand,
+    armor,
+    slots,
+    main,
+    hotbar,
+    inventoryStart,
+    inventoryEnd,
+    hotbarStart,
+  };
+}
+
+function roundDegrees(radians: number): number {
+  return Math.round(((radians * 180) / Math.PI) * 100) / 100;
+}
+
+function facingFromYaw(yaw: number): string {
+  const directions = [
+    "north",
+    "northeast",
+    "east",
+    "southeast",
+    "south",
+    "southwest",
+    "west",
+    "northwest",
+  ];
+  const index =
+    ((Math.round(-yaw / (Math.PI / 4)) % directions.length) + directions.length) %
+    directions.length;
+  return directions[index] ?? "north";
+}
+
+export function collectPositionSnapshot(bot: Record<string, any>): BotPositionSnapshot {
+  const entity = (bot.entity ?? {}) as Record<string, unknown>;
+  const position = toPoint(entity.position);
+  const velocity = toPoint(entity.velocity);
+  const yaw = typeof entity.yaw === "number" && Number.isFinite(entity.yaw) ? entity.yaw : null;
+  const pitch =
+    typeof entity.pitch === "number" && Number.isFinite(entity.pitch) ? entity.pitch : null;
+  const rotation: BotRotation | null =
+    yaw !== null && pitch !== null
+      ? {
+          yawRadians: yaw,
+          pitchRadians: pitch,
+          yawDegrees: roundDegrees(yaw),
+          pitchDegrees: roundDegrees(pitch),
+        }
+      : null;
+  const eyeHeight = toFiniteNumber(entity.eyeHeight, 1.62);
+  const eyePosition =
+    position !== null
+      ? {
+          x: position.x,
+          y: position.y + eyeHeight,
+          z: position.z,
+        }
+      : null;
+  const dimension =
+    typeof bot.game?.dimension === "string" && bot.game.dimension ? bot.game.dimension : null;
+  return {
+    position,
+    velocity,
+    rotation,
+    onGround: typeof entity.onGround === "boolean" ? entity.onGround : null,
+    dimension,
+    eyeHeight: position !== null ? eyeHeight : null,
+    eyePosition,
+    blockPosition: position
+      ? { x: Math.floor(position.x), y: Math.floor(position.y), z: Math.floor(position.z) }
+      : null,
+    chunk: position ? { x: Math.floor(position.x / 16), z: Math.floor(position.z / 16) } : null,
+    facing: rotation ? facingFromYaw(rotation.yawRadians) : null,
   };
 }
 
@@ -166,7 +306,7 @@ function coerceScoreValue(value: unknown): number {
   return Number.isFinite(parsed) ? Math.trunc(parsed) : 0;
 }
 
-function serializeScoreboard(scoreboard: unknown): BotScoreboard | null {
+export function serializeScoreboard(scoreboard: unknown): BotScoreboard | null {
   if (!scoreboard || typeof scoreboard !== "object") return null;
   const record = scoreboard as Record<string, unknown>;
   const title = chatText(record.title);
@@ -214,7 +354,16 @@ function serializeBossBars(bot: Record<string, any>): BotBossBar[] {
   return bars;
 }
 
-function serializeTabList(bot: Record<string, any>) {
+export function collectScoreboardState(bot: Record<string, any>): BotScoreboardState {
+  const scoreboardPositions = (bot.scoreboard ?? {}) as Record<string, unknown>;
+  return {
+    sidebar: serializeScoreboard(scoreboardPositions.sidebar),
+    list: serializeScoreboard(scoreboardPositions.list),
+    belowName: serializeScoreboard(scoreboardPositions.belowName),
+  };
+}
+
+export function collectTabList(bot: Record<string, any>) {
   const tablist = bot.tablist ?? bot.tabList;
   const header = chatText(tablist?.header);
   const footer = chatText(tablist?.footer);
@@ -326,7 +475,7 @@ function readWorldState(bot: Record<string, any>): BotWorldState {
   };
 }
 
-function activeTitle(title: BotTitleState | null, now: number): BotTitleState | null {
+export function activeTitle(title: BotTitleState | null, now: number): BotTitleState | null {
   if (!title) return null;
   const visibleMs =
     Math.max(0, title.fadeInTicks + title.stayTicks + title.fadeOutTicks) * 50 || 3_000;
@@ -346,7 +495,6 @@ export function collectHudState(
   const inventorySlots = Array.isArray(bot.inventory?.slots) ? bot.inventory.slots : [];
   const offhand = serializeItem(inventorySlots[45], 45);
   const experience = (bot.experience ?? {}) as Record<string, unknown>;
-  const scoreboardPositions = (bot.scoreboard ?? {}) as Record<string, unknown>;
   const oxygen = clamp(toFiniteNumber(bot.oxygenLevel, 300), 0, 300);
 
   return {
@@ -370,56 +518,216 @@ export function collectHudState(
     heldItem,
     crosshair: true,
     bossBars: serializeBossBars(bot),
-    scoreboard: {
-      sidebar: serializeScoreboard(scoreboardPositions.sidebar),
-      list: serializeScoreboard(scoreboardPositions.list),
-      belowName: serializeScoreboard(scoreboardPositions.belowName),
-    },
+    scoreboard: collectScoreboardState(bot),
     chat: events.chat.slice(-30),
     actionBar: events.actionBar,
     title: activeTitle(events.title, now),
-    tabList: serializeTabList(bot),
+    tabList: collectTabList(bot),
     menu: serializeWindow(bot.currentWindow),
     effects: serializeEffects(bot),
     world: readWorldState(bot),
   };
 }
 
-export function collectNearbyEntities(bot: Record<string, any>, limit = 24): NearbyEntity[] {
-  const origin = toPoint(bot.entity?.position);
-  const entities = bot.entities;
-  if (!origin || !entities || typeof entities !== "object") return [];
+interface DescribedEntity {
+  raw: Record<string, any>;
+  summary: NearbyEntity;
+  distance: number;
+}
+
+function describeEntity(
+  bot: Record<string, any>,
+  raw: unknown,
+  origin: Point3,
+  allowSelf = false,
+): DescribedEntity | null {
+  if (!raw || typeof raw !== "object") return null;
+  const entity = raw as Record<string, any>;
   const selfId = bot.entity?.id;
+  if (!allowSelf && (entity === bot.entity || (selfId !== undefined && entity.id === selfId))) {
+    return null;
+  }
+  const position = toPoint(entity.position);
+  if (!position) return null;
+  const dx = position.x - origin.x;
+  const dy = position.y - origin.y;
+  const dz = position.z - origin.z;
+  const distance = Math.sqrt(dx * dx + dy * dy + dz * dz);
+  const name = typeof entity.name === "string" ? entity.name : "unknown";
+  const displayName =
+    typeof entity.displayName === "string" && entity.displayName
+      ? entity.displayName
+      : humanizeEntityName(name);
   const typedBot = bot as unknown as MineflayerBot;
-  const nearby: NearbyEntity[] = [];
-  for (const raw of Object.values(entities)) {
-    if (!raw || typeof raw !== "object") continue;
-    const entity = raw as Record<string, any>;
-    if (entity === bot.entity || (selfId !== undefined && entity.id === selfId)) continue;
-    const position = toPoint(entity.position);
-    if (!position) continue;
-    const dx = position.x - origin.x;
-    const dy = position.y - origin.y;
-    const dz = position.z - origin.z;
-    const name = typeof entity.name === "string" ? entity.name : "unknown";
-    const nameTag = readNametag(typedBot, entity, "vanilla");
-    nearby.push({
+  const nameTag = readNametag(typedBot, entity, "vanilla");
+  const username = typeof entity.username === "string" ? entity.username : null;
+  const category = entityCategory(name);
+  return {
+    raw: entity,
+    distance,
+    summary: {
       id: Math.trunc(toFiniteNumber(entity.id, 0)),
       name,
-      displayName:
-        typeof entity.displayName === "string" && entity.displayName
-          ? entity.displayName
-          : humanizeEntityName(name),
+      displayName,
       type: typeof entity.type === "string" ? entity.type : "unknown",
-      category: entityCategory(name),
-      username: typeof entity.username === "string" ? entity.username : null,
+      category,
+      username,
       nameTag: nameTag?.text ?? null,
       invisible: isEntityInvisible(typedBot, entity),
-      distance: Math.round(Math.sqrt(dx * dx + dy * dy + dz * dz) * 100) / 100,
+      distance: Math.round(distance * 100) / 100,
       position: roundPoint(position),
-    });
+    },
+  };
+}
+
+export function entityMatchesFilter(entity: NearbyEntity, filter: EntityWaitFilter): boolean {
+  if (filter.entityId !== undefined && entity.id !== filter.entityId) return false;
+  if (entity.distance > filter.maxDistance) return false;
+  if (filter.category && !matchesTextQuery(entity.category, filter.category)) return false;
+  if (filter.username && !matchesTextQuery(entity.username, filter.username)) return false;
+  if (filter.name) {
+    const haystack = `${entity.name}\n${entity.displayName}\n${entity.nameTag ?? ""}`;
+    if (!matchesTextQuery(haystack, filter.name)) return false;
   }
-  return nearby.sort((left, right) => left.distance - right.distance).slice(0, limit);
+  return true;
+}
+
+export function findEntity(bot: Record<string, any>, entityId: number): Record<string, any> | null {
+  const entities = bot.entities;
+  if (!entities || typeof entities !== "object") return null;
+  const entity = (entities as Record<string, unknown>)[entityId];
+  return entity && typeof entity === "object" ? (entity as Record<string, any>) : null;
+}
+
+function serializeEntityEquipment(
+  bot: Record<string, any>,
+  entity: Record<string, any>,
+): BotEntityEquipment {
+  const raw = Array.isArray(entity.equipment) ? entity.equipment : [];
+  const typedBot = bot as unknown as MineflayerBot;
+  const hasOffhand = typedBot.supportFeature?.("doesntHaveOffHandSlot") !== true;
+  const slot = (index: number) => serializeItem(raw[index], index);
+  if (hasOffhand) {
+    return {
+      heldItem: slot(0),
+      offhand: slot(1),
+      boots: slot(2),
+      leggings: slot(3),
+      chestplate: slot(4),
+      helmet: slot(5),
+    };
+  }
+  return {
+    heldItem: slot(0),
+    offhand: null,
+    boots: slot(1),
+    leggings: slot(2),
+    chestplate: slot(3),
+    helmet: slot(4),
+  };
+}
+
+function serializeEntityDetails(
+  bot: Record<string, any>,
+  described: DescribedEntity,
+): BotEntitySnapshot {
+  const entity = described.raw;
+  const yaw = typeof entity.yaw === "number" && Number.isFinite(entity.yaw) ? entity.yaw : null;
+  const pitch =
+    typeof entity.pitch === "number" && Number.isFinite(entity.pitch) ? entity.pitch : null;
+  const rotation =
+    yaw !== null && pitch !== null
+      ? {
+          yawRadians: yaw,
+          pitchRadians: pitch,
+          yawDegrees: roundDegrees(yaw),
+          pitchDegrees: roundDegrees(pitch),
+        }
+      : null;
+  return {
+    ...described.summary,
+    uuid: typeof entity.uuid === "string" ? entity.uuid : null,
+    velocity: toPoint(entity.velocity),
+    rotation,
+    height:
+      typeof entity.height === "number" && Number.isFinite(entity.height) ? entity.height : null,
+    width: typeof entity.width === "number" && Number.isFinite(entity.width) ? entity.width : null,
+    eyeHeight:
+      typeof entity.eyeHeight === "number" && Number.isFinite(entity.eyeHeight)
+        ? entity.eyeHeight
+        : null,
+    onGround: typeof entity.onGround === "boolean" ? entity.onGround : null,
+    health:
+      typeof entity.health === "number" && Number.isFinite(entity.health) ? entity.health : null,
+    equipment: serializeEntityEquipment(bot, entity),
+    metadata: toJsonSafe(entity.metadata ?? null),
+  };
+}
+
+export function collectEntityMatches(
+  bot: Record<string, any>,
+  query: EntityQuery = {},
+): { entities: NearbyEntity[]; total: number } {
+  const origin = toPoint(bot.entity?.position);
+  const entities = bot.entities;
+  if (!origin || !entities || typeof entities !== "object") return { entities: [], total: 0 };
+  const maxDistance =
+    query.maxDistance !== undefined && Number.isFinite(query.maxDistance)
+      ? Math.max(0, query.maxDistance)
+      : Number.POSITIVE_INFINITY;
+  const limit = Math.max(1, Math.min(500, Math.trunc(query.limit ?? 24)));
+  const nearby: NearbyEntity[] = [];
+  for (const raw of Object.values(entities)) {
+    const described = describeEntity(bot, raw, origin);
+    if (!described) continue;
+    const entity = described.summary;
+    if (entity.distance > maxDistance) continue;
+    if (query.category && !matchesTextQuery(entity.category, query.category)) continue;
+    if (query.username && !matchesTextQuery(entity.username, query.username)) continue;
+    if (query.name) {
+      const haystack = `${entity.name}\n${entity.displayName}\n${entity.nameTag ?? ""}`;
+      if (!matchesTextQuery(haystack, query.name)) continue;
+    }
+    nearby.push(entity);
+  }
+  nearby.sort((left, right) => left.distance - right.distance);
+  return { entities: nearby.slice(0, limit), total: nearby.length };
+}
+
+export function collectEntityDetails(
+  bot: Record<string, any>,
+  entityId: number,
+): BotEntitySnapshot | null {
+  const origin = toPoint(bot.entity?.position);
+  if (!origin) return null;
+  const raw = findEntity(bot, entityId);
+  if (!raw) return null;
+  const described = describeEntity(bot, raw, origin, true);
+  return described ? serializeEntityDetails(bot, described) : null;
+}
+
+export function collectEntityDetailsMatches(
+  bot: Record<string, any>,
+  filter: EntityWaitFilter,
+): { entities: BotEntitySnapshot[]; total: number } {
+  const origin = toPoint(bot.entity?.position);
+  const entities = bot.entities;
+  if (!origin || !entities || typeof entities !== "object") {
+    return { entities: [], total: 0 };
+  }
+  const matches: Array<{ entity: BotEntitySnapshot; distance: number }> = [];
+  for (const raw of Object.values(entities)) {
+    const described = describeEntity(bot, raw, origin);
+    if (!described) continue;
+    if (!entityMatchesFilter(described.summary, filter)) continue;
+    matches.push({ entity: serializeEntityDetails(bot, described), distance: described.distance });
+  }
+  matches.sort((left, right) => left.distance - right.distance);
+  return { entities: matches.map((entry) => entry.entity), total: matches.length };
+}
+
+export function collectNearbyEntities(bot: Record<string, any>, limit = 24): NearbyEntity[] {
+  return collectEntityMatches(bot, { limit }).entities;
 }
 
 /**

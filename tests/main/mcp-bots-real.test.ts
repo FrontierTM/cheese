@@ -430,7 +430,7 @@ describe("MCP bots against a real Mineflayer connection", () => {
 
       const chatResult = await callTool<{ bot: { username: string } }>(client, "get_state", {});
       expect(chatResult.bot.username).toBe("RealBot");
-      await callTool(client, "bot_chat", { message: "Hello from Cheese MCP" });
+      await callTool(client, "chat", { message: "Hello from Cheese MCP" });
       for (let attempt = 0; attempt < 40 && mock.activity.chats.length === 0; attempt += 1) {
         await delay(50);
       }
@@ -491,7 +491,7 @@ describe("MCP bots against a real Mineflayer connection", () => {
           pathLength: number | null;
         };
         position: { x: number; y: number; z: number };
-      }>(client, "bot_walk_to", {
+      }>(client, "walk_to", {
         x: targetX,
         y: targetY,
         z: targetZ,
@@ -521,7 +521,7 @@ describe("MCP bots against a real Mineflayer connection", () => {
 
       const started = await callTool<{
         navigation: { status: string; goal: { kind: string } };
-      }>(client, "bot_walk_to", {
+      }>(client, "walk_to", {
         x: initial.bot.position.x,
         y: targetY,
         z: initial.bot.position.z,
@@ -536,7 +536,7 @@ describe("MCP bots against a real Mineflayer connection", () => {
         stopped: boolean;
         navigation: { status: string };
         controls: string[];
-      }>(client, "bot_stop", {});
+      }>(client, "stop", {});
       expect(stopped.stopped).toBe(true);
       expect(stopped.navigation.status).toBe("stopped");
       expect(stopped.controls).toEqual([]);
@@ -554,7 +554,7 @@ describe("MCP bots against a real Mineflayer connection", () => {
           goal: { kind: string; username: string | null; range: number };
         };
         position: { x: number; z: number };
-      }>(client, "bot_follow", { username: "Follower", range: 2, parkour: false });
+      }>(client, "follow", { username: "Follower", range: 2, parkour: false });
       expect(followed.target.username).toBe("Follower");
       expect(followed.navigation.status).toBe("following");
       expect(followed.navigation.goal).toMatchObject({
@@ -565,29 +565,29 @@ describe("MCP bots against a real Mineflayer connection", () => {
       await delay(600);
       const stoppedFollow = await callTool<{ stopped: boolean; navigation: { status: string } }>(
         client,
-        "bot_stop",
+        "stop",
         {},
       );
       expect(stoppedFollow.stopped).toBe(true);
       expect(stoppedFollow.navigation.status).toBe("stopped");
 
       const badFollow = await client.callTool({
-        name: "bot_follow",
+        name: "follow",
         arguments: { username: "NoSuchPlayer" },
       });
       expect(badFollow.isError).toBe(true);
       expect(errorCode(badFollow)).toBe("player_not_found");
 
-      const restarted = await callTool<{ navigation: { status: string } }>(client, "bot_walk_to", {
-        x: initial.bot.position.x,
+      const restarted = await callTool<{ navigation: { status: string } }>(client, "walk_to", {
+        x: targetX,
         y: targetY,
-        z: initial.bot.position.z,
-        range: 1,
+        z: targetZ,
+        range: 0.5,
         wait: false,
         timeout_ms: 5000,
       });
       expect(restarted.navigation.status).toBe("walking");
-      await callTool(client, "bot_control", { control: "sneak", state: true, duration_ms: 150 });
+      await callTool(client, "control", { control: "sneak", state: true, duration_ms: 150 });
       const afterManualControl = await callTool<{
         navigation: { status: string };
         controls: string[];

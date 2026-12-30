@@ -94,9 +94,10 @@ export class ProxyLifecycleService {
     state: ProtocolState | undefined,
     name: string,
     data: Record<string, unknown>,
+    unsafe = false,
   ): { ok: true } | { ok: false; reason: string } {
     if (!this.proxy) return { ok: false, reason: "The proxy is not listening." };
-    return this.proxy.sendFromScript(direction, state, name, data);
+    return this.proxy.sendFromScript(direction, state, name, data, unsafe);
   }
 
   sendSessionControl(

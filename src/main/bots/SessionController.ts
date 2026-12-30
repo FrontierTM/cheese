@@ -6,7 +6,19 @@ import type {
   LocalPlayPacketDecision,
   LocalPlayPacketInput,
 } from "@/main/proxy/controllers/proxySessionTypes";
-import { serializeWindow, toFiniteNumber } from "./botState";
+import {
+  blockFaceToProtocol,
+  faceVector,
+  resolveBlockForAction,
+  resolvePlaceTarget,
+} from "./blocks";
+import {
+  collectEntityDetails,
+  collectInventorySnapshot,
+  findEntity,
+  serializeWindow,
+  toFiniteNumber,
+} from "./botState";
 import { BOT_CONTROL_NAMES } from "./constants";
 import { BotError } from "./errors";
 import { requireMineflayerDependency } from "./mineflayerRuntime";
@@ -18,9 +30,13 @@ import {
 } from "./navigationHelpers";
 import type { SessionObserver } from "./SessionObserver";
 import type {
+  BlockFace,
+  BotBlockSnapshot,
   BotControlName,
+  BotEntitySnapshot,
   BotFollowInput,
   BotFollowResult,
+  BotItemStack,
   BotLookInput,
   BotNavigationGoal,
   BotNavigationPathStatus,
@@ -29,6 +45,8 @@ import type {
   BotWalkInput,
   BotWalkResult,
   BotWindowSnapshot,
+  ItemHand,
+  ItemUseAction,
   MineflayerBot,
   Point3,
 } from "./types";
@@ -245,6 +263,22 @@ export class SessionController {
   private pendingSyncUntil: number | null = null;
   private windowStateId = -1;
   private nextActionId = 1;
+  private nextSequenceNumber = 0;
+  private readonly itemUseTimers = new Map<ItemHand, ReturnType<typeof setTimeout>>();
+  private pendingDig: {
+    timer: ReturnType<typeof setTimeout>;
+    resolve: (result: {
+      position: Point3;
+      face: BlockFace;
+      block: BotBlockSnapshot;
+      sent: true;
+      waitedMs: number;
+    }) => void;
+    reject: (error: unknown) => void;
+    position: Point3;
+    face: BlockFace;
+    startedAt: number;
+  } | null = null;
   private verticalVelocity = 0;
   private groundY: number | null = null;
   private disposed = false;
@@ -607,7 +641,7 @@ export class SessionController {
         "session_navigation_unavailable",
         "Pathfinding is unavailable",
         "Pathfinding is unavailable for this proxied session.",
-        "Use bot_look and bot_control for simple straight-line movement.",
+        "Use look and control for simple straight-line movement.",
       );
     }
     this.syncObservedEntity();
@@ -1349,6 +1383,495 @@ export class SessionController {
     this.syncObservedEntity();
   }
 
+  performItemUse(input: { hand: ItemHand; action: ItemUseAction; durationMs?: number }): {
+    hand: ItemHand;
+    action: ItemUseAction;
+    using: boolean;
+    durationMs: number | null;
+  } {
+    this.ensureUsable();
+    const hand = input.hand;
+    const inventory = collectInventorySnapshot(this.bot as Record<string, any>);
+    const item = hand === "offhand" ? inventory.offhand : inventory.heldItem;
+    const existingTimer = this.itemUseTimers.get(hand);
+    if (existingTimer) {
+      clearTimeout(existingTimer);
+      this.itemUseTimers.delete(hand);
+    }
+    if (input.action === "release") {
+      this.sendReleaseUseItem();
+      return { hand, action: "release", using: false, durationMs: null };
+    }
+    if (!item) {
+      throw new BotError(
+        "empty_hand",
+        "No item in hand",
+        hand === "offhand" ? "The offhand slot is empty." : "The selected hotbar slot is empty.",
+        "Use get_inventory, then select_slot or move an item into that hand.",
+      );
+    }
+    this.sendUseItemPacket(hand);
+    let durationMs: number | null = null;
+    if (input.durationMs !== undefined && input.durationMs > 0) {
+      durationMs = Math.trunc(input.durationMs);
+      const timer = setTimeout(() => {
+        this.itemUseTimers.delete(hand);
+        if (this.disposed) return;
+        try {
+          this.sendReleaseUseItem();
+        } catch {
+          // The session may have ended before the timed release.
+        }
+      }, durationMs);
+      timer.unref?.();
+      this.itemUseTimers.set(hand, timer);
+    }
+    return { hand, action: "use", using: true, durationMs };
+  }
+
+  interactBlock(input: { x: number; y: number; z: number; face: BlockFace; hand: ItemHand }): {
+    position: Point3;
+    face: BlockFace;
+    hand: ItemHand;
+    block: BotBlockSnapshot;
+    interacted: true;
+  } {
+    this.ensureUsable();
+    const position: Point3 = {
+      x: Math.trunc(input.x),
+      y: Math.trunc(input.y),
+      z: Math.trunc(input.z),
+    };
+    const resolved = resolveBlockForAction(this.bot, position);
+    this.sendBlockUsePacket(position, input.face, input.hand);
+    return {
+      position: resolved.snapshot.position,
+      face: input.face,
+      hand: input.hand,
+      block: resolved.snapshot,
+      interacted: true,
+    };
+  }
+
+  placeBlock(input: { x: number; y: number; z: number; against: BlockFace; hand: ItemHand }): {
+    position: Point3;
+    supportPosition: Point3;
+    against: BlockFace;
+    face: BlockFace;
+    hand: ItemHand;
+    support: BotBlockSnapshot;
+    sent: true;
+  } {
+    this.ensureUsable();
+    const target = resolvePlaceTarget(
+      this.bot,
+      { x: Math.trunc(input.x), y: Math.trunc(input.y), z: Math.trunc(input.z) },
+      input.against,
+    );
+    if (!this.rawHeldItem(input.hand)) {
+      throw new BotError(
+        "empty_hand",
+        "No item in hand",
+        input.hand === "offhand"
+          ? "The offhand slot is empty."
+          : "The selected hotbar slot is empty.",
+        "Use get_inventory, then select_slot or move a block into that hand.",
+      );
+    }
+    this.sendBlockUsePacket(target.supportPosition, target.clickedFace, input.hand);
+    return {
+      position: target.target,
+      supportPosition: target.supportPosition,
+      against: input.against,
+      face: target.clickedFace,
+      hand: input.hand,
+      support: target.support,
+      sent: true,
+    };
+  }
+
+  breakBlock(input: { x: number; y: number; z: number }): Promise<{
+    position: Point3;
+    face: BlockFace;
+    block: BotBlockSnapshot;
+    sent: true;
+    waitedMs: number;
+  }> {
+    this.ensureUsable();
+    const position: Point3 = {
+      x: Math.trunc(input.x),
+      y: Math.trunc(input.y),
+      z: Math.trunc(input.z),
+    };
+    const resolved = resolveBlockForAction(this.bot, position, { requireDiggable: true });
+    const waitTime = this.digTimeFor(resolved.block);
+    if (!Number.isFinite(waitTime)) {
+      throw new BotError(
+        "block_not_diggable",
+        "Block cannot be broken",
+        "The server reports an infinite dig time for this block.",
+        "Choose a diggable block.",
+      );
+    }
+    this.cancelPendingDig(
+      new BotError(
+        "break_replaced",
+        "Break replaced",
+        "A newer break_block action replaced the active dig.",
+      ),
+    );
+    const face: BlockFace = "top";
+    this.sendBlockDigPacket(0, position, face, this.nextSequence());
+    const startedAt = this.now();
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => {
+        if (this.pendingDig?.timer !== timer) return;
+        this.pendingDig = null;
+        try {
+          this.sendBlockDigPacket(2, position, face, this.nextSequence());
+        } catch (error) {
+          reject(error);
+          return;
+        }
+        resolve({
+          position,
+          face,
+          block: resolved.snapshot,
+          sent: true,
+          waitedMs: Math.max(0, this.now() - startedAt),
+        });
+      }, waitTime);
+      timer.unref?.();
+      this.pendingDig = { timer, resolve, reject, position, face, startedAt };
+    });
+  }
+
+  attackEntity(entityId: number): {
+    entityId: number;
+    entity: BotEntitySnapshot | null;
+    sent: true;
+  } {
+    this.requireEntityTarget(entityId);
+    const attackFields = this.fieldsFor("toServer", "attack");
+    if (attackFields.length > 0) {
+      const params: Record<string, unknown> = {};
+      this.assignField(params, attackFields, ["entityId", "target", "id"], entityId);
+      this.assignField(params, attackFields, ["sneaking"], this.controls.has("sneak"));
+      this.sendServerPacketChecked("attack", params, "Could not attack entity");
+    } else {
+      const params = this.buildUseEntityParams(entityId, 1, "main");
+      this.sendServerPacketChecked("use_entity", params, "Could not attack entity");
+    }
+    return {
+      entityId,
+      entity: collectEntityDetails(this.bot as Record<string, any>, entityId),
+      sent: true,
+    };
+  }
+
+  interactEntity(
+    entityId: number,
+    hand: ItemHand,
+  ): {
+    entityId: number;
+    hand: ItemHand;
+    entity: BotEntitySnapshot | null;
+    sent: true;
+  } {
+    this.requireEntityTarget(entityId);
+    const params = this.buildUseEntityParams(entityId, 0, hand);
+    this.sendServerPacketChecked("use_entity", params, "Could not interact with entity");
+    return {
+      entityId,
+      hand,
+      entity: collectEntityDetails(this.bot as Record<string, any>, entityId),
+      sent: true,
+    };
+  }
+
+  respawn(force: boolean): { sent: boolean; aliveBefore: boolean } {
+    this.ensureUsable();
+    const health =
+      typeof (this.bot as Record<string, any>).health === "number" &&
+      Number.isFinite((this.bot as Record<string, any>).health)
+        ? ((this.bot as Record<string, any>).health as number)
+        : null;
+    const alive =
+      (this.bot as Record<string, any>).isAlive !== false && (health === null || health > 0);
+    if (alive && !force) {
+      return { sent: false, aliveBefore: true };
+    }
+    const fields = this.fieldsFor("toServer", "client_command");
+    const params: Record<string, unknown> = {};
+    const field = fields.find((entry) => ["payload", "actionId", "action"].includes(entry.name));
+    if (field) {
+      params[field.name] = field.name === "payload" ? 0 : "perform_respawn";
+    } else {
+      params.actionId = "perform_respawn";
+    }
+    this.sendServerPacketChecked("client_command", params, "Could not request respawn");
+    return { sent: true, aliveBefore: alive };
+  }
+
+  sendPlayPacket(name: string, data: Record<string, unknown>): { name: string; sent: true } {
+    this.ensureUsable();
+    const packetName = name.trim();
+    if (!packetName) {
+      throw new BotError(
+        "invalid_packet_name",
+        "Packet name is empty",
+        "Pass the serverbound play packet name to send.",
+      );
+    }
+    this.sendServerPacketChecked(packetName, data, `Could not send ${packetName}`);
+    return { name: packetName, sent: true };
+  }
+
+  private requireEntityTarget(entityId: number): Record<string, any> {
+    this.ensureUsable();
+    if (!Number.isInteger(entityId)) {
+      throw new BotError(
+        "invalid_entity_id",
+        "Invalid entity id",
+        "The entity id must be an integer.",
+        "Call get_entities to list nearby entity ids.",
+      );
+    }
+    const ownId = (this.bot as Record<string, any>).entity?.id;
+    if (typeof ownId === "number" && ownId === entityId) {
+      throw new BotError(
+        "invalid_entity_target",
+        "Cannot target yourself",
+        "The active player entity cannot attack or interact with itself.",
+        "Pick another entity id from get_entities.",
+      );
+    }
+    const raw = findEntity(this.bot as Record<string, any>, entityId);
+    if (!raw) {
+      throw new BotError(
+        "entity_not_found",
+        "Entity not found",
+        `No tracked entity with id ${entityId} exists in this session.`,
+        "Call get_entities or wait_for_entity to find a current entity id.",
+      );
+    }
+    return raw;
+  }
+
+  private buildUseEntityParams(
+    entityId: number,
+    mouse: number,
+    hand: ItemHand,
+  ): Record<string, unknown> {
+    const fields = this.fieldsFor("toServer", "use_entity");
+    const params: Record<string, unknown> = {};
+    this.assignField(params, fields, ["target", "entityId", "id"], entityId);
+    this.assignField(params, fields, ["mouse", "action"], mouse);
+    if (mouse === 0) {
+      this.assignField(params, fields, ["hand"], hand === "offhand" ? 1 : 0);
+    }
+    this.assignField(params, fields, ["location"], new Vec3(0, 0, 0));
+    this.assignField(params, fields, ["sneaking"], this.controls.has("sneak"));
+    return params;
+  }
+
+  private sendBlockUsePacket(location: Point3, face: BlockFace, hand: ItemHand): void {
+    let packetName = "block_place";
+    let fields = this.fieldsFor("toServer", packetName);
+    if (fields.length === 0) {
+      packetName = "use_item_on";
+      fields = this.fieldsFor("toServer", packetName);
+    }
+    if (fields.length === 0) {
+      throw new BotError(
+        "session_packet_unavailable",
+        "Block interaction unavailable",
+        `This protocol version has no ${packetName} packet.`,
+      );
+    }
+    const params: Record<string, unknown> = {};
+    this.assignField(params, fields, ["hand"], hand === "offhand" ? 1 : 0);
+    this.assignField(
+      params,
+      fields,
+      ["location", "position"],
+      new Vec3(location.x, location.y, location.z),
+    );
+    this.assignField(params, fields, ["direction", "face"], blockFaceToProtocol(face));
+    const direction = faceVector(face);
+    const cursor = {
+      x: 0.5 + direction.x * 0.5,
+      y: 0.5 + direction.y * 0.5,
+      z: 0.5 + direction.z * 0.5,
+    };
+    const cursorXField = fields.find((field) => field.name === "cursorX");
+    const scale =
+      cursorXField &&
+      !typeIncludes(cursorXField.type, "f32") &&
+      !typeIncludes(cursorXField.type, "f64")
+        ? 16
+        : 1;
+    this.assignField(params, fields, ["cursorX"], cursor.x * scale);
+    this.assignField(params, fields, ["cursorY"], cursor.y * scale);
+    this.assignField(params, fields, ["cursorZ"], cursor.z * scale);
+    if (fields.some((field) => field.name === "insideBlock")) params.insideBlock = false;
+    if (fields.some((field) => field.name === "worldBorderHit")) params.worldBorderHit = false;
+    if (fields.some((field) => field.name === "sequence")) params.sequence = this.nextSequence();
+    if (fields.some((field) => field.name === "heldItem")) {
+      const rawItem = this.rawHeldItem(hand);
+      const Item = this.itemFactory((this.bot as Record<string, any>).registry);
+      params.heldItem = typeof Item.toNotch === "function" ? Item.toNotch(rawItem) : null;
+    }
+    this.sendServerPacketChecked(packetName, params, "Could not use block");
+  }
+
+  private sendBlockDigPacket(
+    status: number,
+    position: Point3,
+    face: BlockFace,
+    sequence: number,
+  ): void {
+    const fields = this.fieldsFor("toServer", "block_dig");
+    const params: Record<string, unknown> = {};
+    this.assignField(params, fields, ["status"], status);
+    this.assignField(
+      params,
+      fields,
+      ["location", "position"],
+      new Vec3(position.x, position.y, position.z),
+    );
+    this.assignField(params, fields, ["face", "direction"], blockFaceToProtocol(face));
+    if (fields.some((field) => field.name === "sequence")) params.sequence = sequence;
+    this.sendServerPacketChecked("block_dig", params, "Could not dig block");
+  }
+
+  private sendUseItemPacket(hand: ItemHand): void {
+    const fields = this.fieldsFor("toServer", "use_item");
+    if (fields.length > 0) {
+      const params: Record<string, unknown> = {};
+      this.assignField(params, fields, ["hand"], hand === "offhand" ? 1 : 0);
+      if (fields.some((field) => field.name === "sequence")) params.sequence = this.nextSequence();
+      if (fields.some((field) => field.name === "rotation")) {
+        params.rotation = {
+          x: toNotchianYaw(this.state.yaw),
+          y: toNotchianPitch(this.state.pitch),
+        };
+      }
+      this.sendServerPacketChecked("use_item", params, "Could not use item");
+      return;
+    }
+    const placementFields = this.fieldsFor("toServer", "block_place");
+    const params: Record<string, unknown> = {};
+    this.assignField(params, placementFields, ["location", "position"], new Vec3(-1, 255, -1));
+    this.assignField(params, placementFields, ["direction", "face"], -1);
+    this.assignField(params, placementFields, ["hand"], hand === "offhand" ? 1 : 0);
+    this.assignField(params, placementFields, ["cursorX"], -1);
+    this.assignField(params, placementFields, ["cursorY"], -1);
+    this.assignField(params, placementFields, ["cursorZ"], -1);
+    if (placementFields.some((field) => field.name === "heldItem")) {
+      const rawItem = this.rawHeldItem(hand);
+      const Item = this.itemFactory((this.bot as Record<string, any>).registry);
+      params.heldItem = typeof Item.toNotch === "function" ? Item.toNotch(rawItem) : null;
+    }
+    this.sendServerPacketChecked("block_place", params, "Could not use item");
+  }
+
+  private sendReleaseUseItem(): void {
+    const fields = this.fieldsFor("toServer", "block_dig");
+    const params: Record<string, unknown> = {};
+    this.assignField(params, fields, ["status"], 5);
+    this.assignField(params, fields, ["location", "position"], new Vec3(0, 0, 0));
+    this.assignField(
+      params,
+      fields,
+      ["face", "direction"],
+      supportsFeature(this.versionName, "useItemWithOwnPacket") ? 0 : 5,
+    );
+    if (fields.some((field) => field.name === "sequence")) params.sequence = 0;
+    this.sendServerPacketChecked("block_dig", params, "Could not release item use");
+  }
+
+  private rawHeldItem(hand: ItemHand): Record<string, any> | null {
+    const bot = this.bot as Record<string, any>;
+    if (hand === "offhand") {
+      const offhand = bot.inventory?.slots?.[45];
+      return offhand && typeof offhand === "object" ? (offhand as Record<string, any>) : null;
+    }
+    const held = bot.heldItem;
+    if (held && typeof held === "object") return held as Record<string, any>;
+    const slots = bot.inventory?.slots;
+    if (!Array.isArray(slots)) return null;
+    const start = finite(bot.inventory?.hotbarStart) ? bot.inventory.hotbarStart : 36;
+    const selected = finite(bot.quickBarSlot) ? bot.quickBarSlot : 0;
+    const item = slots[start + selected];
+    return item && typeof item === "object" ? (item as Record<string, any>) : null;
+  }
+
+  private nextSequence(): number {
+    const value = this.nextSequenceNumber;
+    this.nextSequenceNumber = (this.nextSequenceNumber + 1) % 32768;
+    return value;
+  }
+
+  private assignField(
+    params: Record<string, unknown>,
+    fields: PacketFieldInfo[],
+    names: readonly string[],
+    value: unknown,
+  ): void {
+    const field = fields.find((entry) => names.includes(entry.name));
+    if (field) params[field.name] = value;
+  }
+
+  private sendServerPacketChecked(
+    name: string,
+    params: Record<string, unknown>,
+    title: string,
+  ): void {
+    const result = this.sendServerPacket(name, params);
+    if (!result.ok) {
+      throw new BotError(
+        "session_send_failed",
+        title,
+        result.reason || `Cheese could not send the ${name} packet to the server.`,
+      );
+    }
+  }
+
+  private digTimeFor(block: Record<string, any>): number {
+    try {
+      const bot = this.bot as Record<string, any>;
+      if (typeof bot.digTime === "function") {
+        const wait = bot.digTime(block);
+        if (typeof wait === "number" && Number.isFinite(wait) && wait >= 0) {
+          return Math.min(wait, 30_000);
+        }
+        if (wait === Number.POSITIVE_INFINITY) return wait;
+      }
+    } catch {
+      // Fall back to hardness-based timing below.
+    }
+    const hardness =
+      typeof block.hardness === "number" && Number.isFinite(block.hardness) ? block.hardness : null;
+    if (hardness === null || hardness < 0) return Number.POSITIVE_INFINITY;
+    return Math.min(30_000, Math.max(0, hardness * 1000));
+  }
+
+  private cancelPendingDig(error: unknown): void {
+    const pending = this.pendingDig;
+    if (!pending) return;
+    this.pendingDig = null;
+    clearTimeout(pending.timer);
+    if (!this.disposed) {
+      try {
+        this.sendBlockDigPacket(1, pending.position, pending.face, 0);
+      } catch {
+        // The connection may already be closing.
+      }
+    }
+    if (error !== undefined) pending.reject(error);
+  }
+
   private buildClickPacket(
     window: any,
     slot: number,
@@ -1434,6 +1957,43 @@ export class SessionController {
     };
   }
 
+  selectSlot(slotInput: number): {
+    selectedSlot: number;
+    heldItem: BotItemStack | null;
+  } {
+    this.ensureUsable();
+    if (!Number.isInteger(slotInput) || slotInput < 0 || slotInput > 8) {
+      throw new BotError(
+        "invalid_hotbar_slot",
+        "Invalid hotbar slot",
+        "The hotbar slot must be an integer from 0 to 8.",
+      );
+    }
+    const serverField = this.fieldsFor("toServer", "held_item_slot")[0]?.name ?? "slotId";
+    const result = this.sendServerPacket("held_item_slot", { [serverField]: slotInput });
+    if (!result.ok) {
+      throw new BotError(
+        "session_send_failed",
+        "Could not select hotbar slot",
+        result.reason || "Cheese could not send the hotbar slot packet to the server.",
+      );
+    }
+    const clientField = this.fieldsFor("toClient", "held_item_slot")[0]?.name ?? "slot";
+    const mirror = this.sendClientPacket("held_item_slot", { [clientField]: slotInput });
+    if (!mirror.ok) {
+      throw new BotError(
+        "session_send_failed",
+        "Could not sync hotbar slot to the Minecraft client",
+        mirror.reason || "Cheese could not update the local Minecraft client's selected slot.",
+      );
+    }
+    this.bot.quickBarSlot = slotInput;
+    if (typeof this.bot.updateHeldItem === "function") this.bot.updateHeldItem();
+    this.syncObservedEntity();
+    const inventory = collectInventorySnapshot(this.bot);
+    return { selectedSlot: slotInput, heldItem: inventory.heldItem };
+  }
+
   clickSlot(
     slot: number,
     mouseButton: number,
@@ -1508,6 +2068,11 @@ export class SessionController {
     }
     for (const timer of this.controlTimers.values()) clearTimeout(timer);
     this.controlTimers.clear();
+    for (const timer of this.itemUseTimers.values()) clearTimeout(timer);
+    this.itemUseTimers.clear();
+    this.cancelPendingDig(
+      new BotError("session_not_active", "Session ended", "The proxied Minecraft session ended."),
+    );
     this.controls.clear();
     this.path = [];
     this.pathIndex = 0;

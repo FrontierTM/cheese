@@ -641,6 +641,12 @@ describe("MCP scripting tools", () => {
       expect(reference.events.map((event) => event.name)).toContain("packet.incoming");
       expect(reference.api.length).toBeGreaterThan(0);
       expect(reference.api.some((entry) => entry.signature.includes("require("))).toBe(true);
+      expect(
+        reference.api.some((entry) => entry.signature.includes("cheese.sendToServerUnsafe(")),
+      ).toBe(true);
+      expect(reference.api.some((entry) => entry.signature.includes("event.modifyUnsafe("))).toBe(
+        true,
+      );
       expect(reference.example).toContain("cheese.on");
       expect(reference.limits.length).toBeGreaterThan(0);
 
@@ -911,16 +917,30 @@ describe("MCP intercept tools", () => {
         ) as { pausedPacket: { json: string } | null };
         expect(pausedResource.pausedPacket?.json).toContain('"v": "101"');
 
+        const invalidEdit = await client.callTool({
+          name: "resume_intercept_packet",
+          arguments: { id: firstId, dataJson: '{"wrong":true}' },
+        });
+        expect(invalidEdit.isError).toBe(true);
+        expect(toolText(invalidEdit)).toContain("invalid_packet_syntax");
+        expect(service.getInterceptSnapshot().pausedId).toBe(firstId);
+
         const resumed = await callTool<{
           resumed: boolean;
           edited: boolean;
+          validated: boolean;
           id: string;
           snapshot: { pausedId: string | null; queue: Array<{ id: string; status: string }> };
         }>(client, "resume_intercept_packet", {
           id: firstId,
           dataJson: '{"keepAliveId":"202"}',
         });
-        expect(resumed).toMatchObject({ resumed: true, edited: true, id: firstId });
+        expect(resumed).toMatchObject({
+          resumed: true,
+          edited: true,
+          validated: true,
+          id: firstId,
+        });
         await waitUntil(
           () => received.includes("ka:202") && received.includes("time:100"),
           4000,
@@ -953,16 +973,57 @@ describe("MCP intercept tools", () => {
         );
         expect(secondPacket.packet.json).toContain('"v": "102"');
 
+        const unsafeResumed = await callTool<{
+          resumed: boolean;
+          edited: boolean;
+          validated: boolean;
+          unsafe: boolean;
+          id: string;
+          snapshot: { queue: unknown[]; pausedId: string | null };
+        }>(client, "resume_intercept_packet", {
+          id: secondId,
+          dataJson: '{"keepAliveId":"103","extra":true}',
+          unsafe: true,
+        });
+        expect(unsafeResumed).toMatchObject({
+          resumed: true,
+          edited: true,
+          validated: false,
+          unsafe: true,
+          id: secondId,
+        });
+        await waitUntil(() => received.includes("ka:103"), 4000, "MCP unsafe resumed packet");
+        expect(
+          service
+            .getAllStoredPackets()
+            .some(
+              (packet) =>
+                packet.direction === "incoming" &&
+                packet.name === "keep_alive" &&
+                packet.provenance.kind === "proxy_rewritten" &&
+                packet.provenance.reason === "intercept_rewritten" &&
+                (packet.data as { extra?: boolean }).extra === true,
+            ),
+        ).toBe(true);
+
+        remote.write("keep_alive", { keepAliveId: 104n });
+        await waitUntil(
+          () => service.getInterceptSnapshot().pausedId !== null,
+          4000,
+          "MCP third paused packet",
+        );
+        const thirdId = service.getInterceptSnapshot().pausedId!;
+        expect(thirdId).not.toBe(secondId);
         const dropped = await callTool<{
           dropped: boolean;
           id: string;
           snapshot: { queue: unknown[]; pausedId: string | null };
-        }>(client, "drop_intercept_packet", { id: secondId });
-        expect(dropped).toMatchObject({ dropped: true, id: secondId });
+        }>(client, "drop_intercept_packet", { id: thirdId });
+        expect(dropped).toMatchObject({ dropped: true, id: thirdId });
         expect(dropped.snapshot.queue).toEqual([]);
         expect(dropped.snapshot.pausedId).toBeNull();
         await new Promise((resolve) => setTimeout(resolve, 80));
-        expect(received).not.toContain("ka:102");
+        expect(received).not.toContain("ka:104");
 
         const deleted = await callTool<{ deleted: boolean; remaining: number }>(
           client,

@@ -7,6 +7,7 @@
  * package, and tests compare both implementations for parity.
  */
 import { pcFeatures, pcProtocolVersions, protocolPack } from "./generated/protocolPack";
+import { applyProtocolDataFixes } from "./protocolFixes";
 
 interface VersionEntry {
   version: number;
@@ -282,7 +283,7 @@ function minecraftData(versionInput: string | number): SlimData | null {
   const supportFeature = createSupportFeature(versionObj);
   const data: SlimData = {
     type: "pc",
-    protocol: packed.protocol,
+    protocol: applyProtocolDataFixes(packed.protocol),
     version: versionObj,
     supportFeature,
     isOlderThan: (other: string) => versionObj["<"](other),

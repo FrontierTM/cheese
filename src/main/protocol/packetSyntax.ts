@@ -276,7 +276,13 @@ function normalizeFields(
     } else {
       continue;
     }
-    const schema = buildTypeSchema(rawType, ctx, referenced);
+    const builtSchema = buildTypeSchema(rawType, ctx, referenced);
+    // Optional NBT uses TAG_End (0) rather than a presence boolean; expose it
+    // as an optional field so validation accepts an omitted or null payload.
+    const schema: PacketSchemaNode =
+      rawType === "anonOptionalNbt" || rawType === "optionalNbt"
+        ? { kind: "option", of: builtSchema }
+        : builtSchema;
     const presence: PacketSchemaField["presence"] =
       schema.kind === "option" ? "optional" : schema.kind === "switch" ? "conditional" : "required";
     fields.push({
@@ -1261,6 +1267,28 @@ function packetContainerSchema(rawDefinition: unknown, ctx: SyntaxContext): Pack
   return buildTypeSchema(rawDefinition, ctx, new Set());
 }
 
+function resolvePacketDefinition(ctx: SyntaxContext, name: string): unknown {
+  const direct = ctx.types[`packet_${name}`];
+  if (direct !== undefined) return direct;
+  const packetType = ctx.types.packet;
+  if (Array.isArray(packetType) && packetType[0] === "container" && Array.isArray(packetType[1])) {
+    for (const field of packetType[1]) {
+      if (!isRecord(field) || field.name !== "params") continue;
+      const fieldType = field.type;
+      if (!Array.isArray(fieldType) || fieldType[0] !== "switch") continue;
+      const options = isRecord(fieldType[1]) ? fieldType[1] : {};
+      if (options.compareTo !== "name" || !isRecord(options.fields)) continue;
+      const mapped = options.fields[name];
+      if (typeof mapped === "string") {
+        const resolved = lookupRawType(ctx, mapped);
+        if (resolved !== undefined) return resolved;
+      }
+      if (mapped !== undefined) return mapped;
+    }
+  }
+  return lookupRawType(ctx, `packet_common_${name}`);
+}
+
 function errorResult(
   input: { version: string; state: ProtocolState; direction: PacketDirection; name: string },
   error: PacketSyntaxError,
@@ -1332,7 +1360,7 @@ export function getPacketSyntax(input: PacketLookupInput): PacketSyntaxLookup {
       },
     };
   }
-  const rawDefinition = ctx.types[`packet_${resolved}`];
+  const rawDefinition = resolvePacketDefinition(ctx, resolved);
   if (rawDefinition === undefined) {
     return {
       ok: false,
@@ -1469,7 +1497,7 @@ function validatePacketDataWithRaw(input: PacketValidationInput): PacketValidati
       raw: null,
     };
   }
-  const rawDefinition = ctx.types[`packet_${resolved}`];
+  const rawDefinition = resolvePacketDefinition(ctx, resolved);
   if (rawDefinition === undefined) {
     return {
       result: errorResult(input, {

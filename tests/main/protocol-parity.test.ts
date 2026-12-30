@@ -6,6 +6,7 @@ import { join, resolve } from "node:path";
 import realMinecraftData from "minecraft-data";
 import realProtocol from "minecraft-protocol";
 import { minecraftData as slimMinecraftData } from "@/main/protocol/generated/nmpSlim.js";
+import { applyProtocolDataFixes } from "@/main/protocol/protocolFixes";
 
 const require = createRequire(import.meta.url);
 const vendorRoot = resolve(import.meta.dirname, "..", "..", "vendor", "minecraft-data");
@@ -29,6 +30,12 @@ const branchVersions = new Set(manifest.versions.map((entry) => entry.version));
 
 function hashProtocol(value: unknown): string {
   return createHash("sha256").update(JSON.stringify(value)).digest("hex");
+}
+
+function expectedSlimProtocolHash(protocol: unknown): string {
+  const types = (protocol as { types?: Record<string, unknown> })?.types;
+  if (!types?.packet_common_custom_click_action) return hashProtocol(protocol);
+  return hashProtocol(applyProtocolDataFixes(structuredClone(protocol)));
 }
 
 describe("slim protocol runtime parity", () => {
@@ -56,7 +63,7 @@ describe("slim protocol runtime parity", () => {
       expect(slim.version.minecraftVersion).toBe(real.version.minecraftVersion);
       expect(slim.version.majorVersion).toBe(real.version.majorVersion);
       expect(slim.version.dataVersion).toBe(real.version.dataVersion);
-      expect(hashProtocol(slim.protocol)).toBe(hashProtocol(real.protocol));
+      expect(hashProtocol(slim.protocol)).toBe(expectedSlimProtocolHash(real.protocol));
 
       for (const feature of featureNames) {
         const realSupport = real.supportFeature as (name: string) => unknown;
@@ -82,7 +89,9 @@ describe("slim protocol runtime parity", () => {
       expect(slim.version.version).toBe(branchVersion.version);
       expect(slim.version.minecraftVersion).toBe(branchVersion.minecraftVersion);
       expect(slim.version.majorVersion).toBe(branchVersion.majorVersion);
-      expect(hashProtocol(slim.protocol)).toBe(hashProtocol(branchProtocol));
+      expect(hashProtocol(slim.protocol)).toBe(
+        hashProtocol(applyProtocolDataFixes(branchProtocol)),
+      );
     }
 
     expect([...(slimMinecraftData.supportedVersions.pc as string[])]).toEqual(

@@ -105,8 +105,9 @@ describe("packet syntax search", () => {
     });
     expect(login.ok).toBe(true);
     if (login.ok) {
-      expect(login.result.total).toBe(4);
+      expect(login.result.total).toBe(5);
       expect(login.result.packets.map((packet) => packet.name)).toContain("login_start");
+      expect(login.result.packets.map((packet) => packet.name)).toContain("cookie_response");
       expect(
         login.result.packets.every(
           (packet) => packet.state === "login" && packet.direction === "outgoing",

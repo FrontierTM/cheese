@@ -1075,6 +1075,64 @@ describe("proxied session rendering", () => {
       await waitUntil(() => clicks.some((packet) => packet.windowId === 2), 3000, "menu click");
       const menuPacket = clicks.find((packet) => packet.windowId === 2);
       expect(menuPacket).toMatchObject({ windowId: 2, stateId: 7, slot: 0 });
+
+      // Player-inventory updates (window 0) carry their own state counter and must
+      // not overwrite the open container window's state ID.
+      server.write("set_slot", {
+        windowId: 0,
+        stateId: 99,
+        slot: 45,
+        item: emptySlot,
+      });
+      await delay(50);
+      const stateClick = await callTool<{ clicked: boolean }>(mcp, "click_slot", {
+        slot: 0,
+        mouse_button: 0,
+        mode: 0,
+      });
+      expect(stateClick.clicked).toBe(true);
+      await waitUntil(
+        () => clicks.filter((packet) => packet.windowId === 2).length >= 2,
+        3000,
+        "second menu click",
+      );
+      const menuClicks = clicks.filter((packet) => packet.windowId === 2);
+      expect(menuClicks.at(-1)).toMatchObject({ windowId: 2, stateId: 7, slot: 0 });
+
+      // Drag and double-click modes are valid window_click modes even though
+      // prismarine-windows does not implement optimistic local prediction for them.
+      const dragClick = await callTool<{ clicked: boolean }>(mcp, "click_slot", {
+        slot: -999,
+        mouse_button: 0,
+        mode: 5,
+      });
+      expect(dragClick.clicked).toBe(true);
+      const doubleClick = await callTool<{ clicked: boolean }>(mcp, "click_slot", {
+        slot: 0,
+        mouse_button: 0,
+        mode: 6,
+      });
+      expect(doubleClick.clicked).toBe(true);
+      await waitUntil(
+        () => clicks.some((packet) => packet.mode === 5) && clicks.some((packet) => packet.mode === 6),
+        3000,
+        "drag and double click packets",
+      );
+      expect(clicks.find((packet) => packet.mode === 5)).toMatchObject({
+        windowId: 2,
+        stateId: 7,
+        slot: -999,
+        mouseButton: 0,
+        mode: 5,
+      });
+      expect(clicks.find((packet) => packet.mode === 6)).toMatchObject({
+        windowId: 2,
+        stateId: 7,
+        slot: 0,
+        mouseButton: 0,
+        mode: 6,
+      });
+
       const closedMenu = await callTool<{ closed: boolean }>(mcp, "close_window", {});
       expect(closedMenu.closed).toBe(true);
       await waitUntil(

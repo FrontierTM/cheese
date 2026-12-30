@@ -38,6 +38,11 @@ import {
   type ScriptRecord,
   type ScriptsSnapshot,
 } from "@shared/scripts";
+import {
+  previewLiveViewState,
+  renderPreviewLiveFrame,
+  updatePreviewLiveViewSettings,
+} from "./live-frame-mock";
 
 /**
  * Browser preview shim for `electrobun/view`. It implements the tiny RPC
@@ -1357,6 +1362,14 @@ function handleRequest(method: string, params: unknown): unknown {
         return new Promise((resolve) => window.setTimeout(() => resolve(buildBootstrap()), 5000));
       }
       return buildBootstrap();
+    case "openLiveView":
+      return ok({ opened: true });
+    case "getLiveViewState":
+      return previewLiveViewState();
+    case "updateLiveViewSettings":
+      return updatePreviewLiveViewSettings(input.settings);
+    case "renderLiveFrame":
+      return renderPreviewLiveFrame();
     case "windowControl":
       return { maximized: false };
     case "setTitleBarMaxOverlay":

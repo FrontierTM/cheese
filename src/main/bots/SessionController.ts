@@ -261,7 +261,7 @@ export class SessionController {
   private nextSyntheticTeleportId = SYNTHETIC_TELEPORT_START;
   private syntheticTeleportIds = new Set<number>();
   private pendingSyncUntil: number | null = null;
-  private windowStateId = -1;
+  private readonly windowStateIds = new Map<number, number>();
   private nextActionId = 1;
   private nextSequenceNumber = 0;
   private readonly itemUseTimers = new Map<ItemHand, ReturnType<typeof setTimeout>>();
@@ -1344,10 +1344,13 @@ export class SessionController {
         return;
       }
       if (record.name === "window_items" || record.name === "set_slot") {
-        if (finite(packet.stateId)) this.windowStateId = Math.trunc(packet.stateId);
+        if (finite(packet.windowId) && finite(packet.stateId)) {
+          this.windowStateIds.set(Math.trunc(packet.windowId), Math.trunc(packet.stateId));
+        }
         return;
       }
       if (record.name === "login" || record.name === "respawn") {
+        this.windowStateIds.clear();
         const synced = stateFromObserver(this.observer);
         if (synced) {
           this.state = synced;
@@ -1894,7 +1897,7 @@ export class SessionController {
     let changedSlots: Array<{ location: number; item: unknown }> = [];
     if (supportsFeature(version, "transactionPacketExists")) {
       changedSlots = [];
-    } else if (typeof window.acceptClick === "function") {
+    } else if (typeof window.acceptClick === "function" && mode !== 5 && mode !== 6) {
       let indices: number[];
       if ([0, 3, 4].includes(mode)) {
         const accepted = window.acceptClick(click);
@@ -1915,11 +1918,12 @@ export class SessionController {
       }));
     }
     if (supportsFeature(version, "stateIdUsed")) {
+      const windowId = finite(window.id) ? Math.trunc(window.id) : 0;
       return {
         name: "window_click",
         params: {
-          windowId: window.id,
-          stateId: this.windowStateId,
+          windowId,
+          stateId: this.windowStateIds.get(windowId) ?? 0,
           slot,
           mouseButton,
           mode,

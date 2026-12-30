@@ -4,7 +4,7 @@
 
 Cheese is a desktop proxy and packet workbench for Minecraft: Java Edition. Your client connects to Cheese on a local port, Cheese logs in to the real server with the account you picked, forwards the session, and keeps a copy of every packet so you can look inside. Everything stays on your machine.
 
-![Cheese demo: set up a session, pause and edit a packet, inspect traffic, script the proxy, and watch MCP activity](assets/screenshots/demo.gif)
+![Cheese demo: set up a session, pause and edit a packet, inspect traffic, script the proxy, watch MCP activity, and stream the live view window](assets/screenshots/demo.gif)
 
 ## What you can do
 
@@ -14,7 +14,7 @@ Cheese is a desktop proxy and packet workbench for Minecraft: Java Edition. Your
 - **Pause and edit live traffic.** Set pause rules, click a paused packet in Monitor, change its JSON, then Resume or Drop it.
 - **Script the proxy.** Run event-driven JavaScript against proxy events to inspect, drop, rewrite, or send packets, with a live console.
 - **See the whole session.** Stats, entity breakdowns, and timelines are computed from the capture already in memory.
-- **Watch it live.** Open **Settings → Open live view** to stream the active bot or proxied session into its own window with configurable FPS, resolution, view distance, field of view, JPEG quality, nametags, and HUD overlays.
+- **Watch it live.** Open **Settings → Live view → Open live view** to stream the active bot or proxied session into its own window with configurable FPS, resolution, view distance, field of view, JPEG quality, nametags, and HUD overlays.
 - **Plug in an AI assistant.** A built-in local MCP server exposes the workspace, can drive and control either a Mineflayer bot or the Minecraft session connected through the proxy, and can render packet-derived screenshots with the full in-game HUD.
 - **Keep what you find.** Export `.cheese` captures, ReplayMod `.mcpr` replays, packet lists as JSON/JSONL/CSV, or everything at once.
 
@@ -46,7 +46,7 @@ pnpm test
 2. Enter the server you want to join and pick your Minecraft version. Leave the listen address at `127.0.0.1:25565` unless something else already uses that port.
 3. Press **Start listening**, then join the local address from Minecraft.
 4. Packets appear in **Monitor**. Click one to inspect it, or switch to Stats, Entities, Filters, Codecs, Scripts, Intercept, and Settings from the top bar.
-5. In **Settings**, press **Open live view** to watch the active bot or proxied session render live in a separate window. Its FPS, resolution, view distance, FOV, quality, nametag, and HUD controls save automatically.
+5. In **Settings → Live view**, press **Open live view** to watch the active bot or proxied session render live in a separate window. Its FPS, resolution, view distance, FOV, JPEG quality, nametag, and HUD/tab-list/debug controls save automatically; Pause freezes the last frame and Resume continues streaming.
 6. Press **Disconnect** when you're done. The capture stays in memory until you close the app, and you can reopen it from Home.
 
 A few search examples:
@@ -163,6 +163,7 @@ The server listens on loopback, requires the bearer token, and validates `Host`/
 - Filters, hidden packet types, and stats only observe traffic. Only enabled scripts, active shared interception (proxy relay and bot traffic), explicit resends, synthetic clientbound injection, and session action tools (which send control packets and, for proxied sessions, suppress conflicting client movement/look updates) can drop, edit, or inject packets.
 - Supported Java versions run from 1.7 through 26.4.1 (whatever the bundled protocol data covers). Bedrock and classic 0.30c are not supported.
 - Captures are capped at 10,000 packets / 64 MiB in memory. The live session packet journal keeps the most recent 2,000 packets, and chat history keeps up to 100 messages. Nothing is written to disk unless you save or export, or turn logging on.
+- Live view settings are saved to `live-view.json` in the app-data folder. The window requests one JPEG frame at a time from the main process (no frame backlog) and renders with CPU software rasterization, so high FPS or resolution settings can slow packet forwarding while the window is open.
 - Exports can contain decrypted chat and player data. Logging and the MCP server are off by default, and MCP write tools can change live app state.
 - No telemetry. Microsoft tokens never leave the main process.
 

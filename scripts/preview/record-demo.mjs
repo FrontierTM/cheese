@@ -273,6 +273,17 @@ async function clickTarget(expression, options) {
   await clickAt(point.x, point.y);
 }
 
+/** Clicks a range input at a fraction of its track width. */
+async function clickRangeAt(selector, fraction, { moveMs = 380 } = {}) {
+  const rect = requireRect(await findTargetRect(selector), `Range not found: ${selector}`);
+  const x = Math.round(rect.x + rect.width * fraction);
+  const y = Math.round(rect.y + rect.height / 2);
+  await evaluate(`window.__demoCursorMove(${x}, ${y}, ${moveMs})`);
+  await send("Input.dispatchMouseEvent", { type: "mouseMoved", x, y });
+  await sleep(90);
+  await clickAt(x, y);
+}
+
 /* --------------------------------------------------------------- recorder -- */
 
 const takes = [];
@@ -438,7 +449,50 @@ try {
   await sleep(500);
   await evaluate("window.__demoCursorMove(1010, 470, 450)");
   await send("Input.dispatchMouseEvent", { type: "mouseMoved", x: 1010, y: 470 });
-  await sleep(1150);
+  await sleep(950);
+
+  // Open the live view window from the Settings card.
+  await clickTarget(byText("button", "Open live view"), { moveMs: 420 });
+  await sleep(600);
+
+  await stopTake();
+
+  // Take 3 — live view window: stream, frame rate, overlays, pause/resume.
+  await send("Page.navigate", { url: `${PREVIEW_URL}/live.html` });
+  await sleep(800);
+  await waitForText("Live view");
+  await waitForText("Stream settings");
+  await waitUntil(
+    `(() => {
+      const img = document.querySelector('main img');
+      return Boolean(img && img.complete && img.naturalWidth > 0);
+    })()`,
+    "live view frame",
+  );
+  await sleep(900);
+  await installCursor(670, 545);
+  startTake("live");
+  await sleep(700);
+
+  // Raise frame rate from 8 to 15 fps.
+  await clickRangeAt('document.querySelector("#live-fps")', 14 / 29);
+  await sleep(850);
+
+  // Turn on the tab list and debug overlays.
+  await clickTarget(byAria("Tab list"), { moveMs: 460 });
+  await sleep(750);
+  await clickTarget(byAria("Debug overlay"), { moveMs: 300 });
+  await sleep(900);
+
+  // Pause the stream, then resume live rendering.
+  await clickTarget(byText("button", "Pause"), { moveMs: 520 });
+  await waitForText("Paused — showing last frame");
+  await sleep(650);
+  await clickTarget(byText("button", "Resume"), { moveMs: 280 });
+  await sleep(500);
+  await evaluate("window.__demoCursorMove(810, 600, 420)");
+  await send("Input.dispatchMouseEvent", { type: "mouseMoved", x: 810, y: 600 });
+  await sleep(900);
 
   await stopTake();
 

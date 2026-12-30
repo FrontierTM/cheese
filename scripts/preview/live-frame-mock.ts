@@ -15,6 +15,8 @@ import {
  * into a canvas so the live window can be recorded in a plain browser.
  */
 
+// Start preview captures at Wide HD so the rendered frame stays detailed; the
+// rest of the controls still use the real defaults and constraints.
 const PREVIEW_LIVE_SETTINGS: LiveViewSettings = {
   ...DEFAULT_LIVE_VIEW_SETTINGS,
   width: 960,
@@ -291,7 +293,6 @@ function drawCloud(
 function drawSky(
   ctx: CanvasRenderingContext2D,
   w: number,
-  h: number,
   s: number,
   horizon: number,
   time: number,
@@ -305,7 +306,14 @@ function drawSky(
 
   const glow = 48 * s + Math.sin(time * 1.4) * 2 * s;
   fill(ctx, "rgba(255, 243, 176, 0.16)", w - 118 * s - glow, 34 * s - glow, glow * 2, glow * 2);
-  fill(ctx, "rgba(255, 243, 176, 0.3)", w - 104 * s - glow * 0.55, 48 * s - glow * 0.55, glow * 1.1, glow * 1.1);
+  fill(
+    ctx,
+    "rgba(255, 243, 176, 0.3)",
+    w - 104 * s - glow * 0.55,
+    48 * s - glow * 0.55,
+    glow * 1.1,
+    glow * 1.1,
+  );
   fill(ctx, "#fff3b0", w - 96 * s, 56 * s, 26 * s, 26 * s);
   fill(ctx, "#fff8d6", w - 90 * s, 62 * s, 14 * s, 14 * s);
 
@@ -336,8 +344,7 @@ function drawTerrain(
 ): void {
   // Far hazy mountains.
   for (let x = 0; x < w; x += 10 * s) {
-    const height =
-      (18 + 11 * Math.sin(x / (92 * s) + 1.4) + 6 * Math.sin(x / (37 * s) + 0.3)) * s;
+    const height = (18 + 11 * Math.sin(x / (92 * s) + 1.4) + 6 * Math.sin(x / (37 * s) + 0.3)) * s;
     const quantized = Math.max(4 * s, Math.round(height / (4 * s)) * 4 * s);
     fill(ctx, "#7d9fc0", x, horizon - quantized, 10 * s, quantized + 1);
   }
@@ -359,7 +366,7 @@ function drawTerrain(
   for (let index = 0; index < 180; index += 1) {
     const noiseX = Math.abs(Math.sin(index * 12.9898) * 43758.5453) % 1;
     const noiseY = Math.abs(Math.sin(index * 78.233) * 12543.123) % 1;
-    const depth = Math.pow(noiseY, 1.45);
+    const depth = noiseY ** 1.45;
     const y = horizon + depth * (h - horizon);
     const blockWidth = (10 + depth * 26) * s;
     const blockHeight = (2 + depth * 4) * s;
@@ -392,11 +399,21 @@ function drawTerrain(
     const noiseY = Math.abs(Math.sin(index * 17.3) * 4721.77) % 1;
     const x = noiseX * w;
     const y = horizon + (0.34 + noiseY * 0.56) * (h - horizon);
-    if (Math.abs(x - (pathStartX + (pathEndX - pathStartX) * ((y - horizon) / (h - horizon)))) < 68 * s * ((y - horizon) / (h - horizon))) {
+    if (
+      Math.abs(x - (pathStartX + (pathEndX - pathStartX) * ((y - horizon) / (h - horizon)))) <
+      68 * s * ((y - horizon) / (h - horizon))
+    ) {
       continue;
     }
     fill(ctx, "#2f6b2b", x, y, 1.5 * s, 6 * s);
-    fill(ctx, flowerColors[index % flowerColors.length] ?? "#f4d35e", x - 2 * s, y - 2 * s, 5.5 * s, 4 * s);
+    fill(
+      ctx,
+      flowerColors[index % flowerColors.length] ?? "#f4d35e",
+      x - 2 * s,
+      y - 2 * s,
+      5.5 * s,
+      4 * s,
+    );
   }
 }
 
@@ -503,7 +520,7 @@ function drawPlayer(
   return { nameX: cx, nameY: base - 40 * k - 13 * s };
 }
 
-function drawFlowerAndEntities(
+function drawEntities(
   ctx: CanvasRenderingContext2D,
   w: number,
   h: number,
@@ -547,15 +564,7 @@ function drawFlowerAndEntities(
     const plateWidth = sheepNameWidth + 10 * s;
     const y = h * 0.655 - 43 * s;
     fill(ctx, "rgba(12, 14, 18, 0.62)", sheepX - plateWidth / 2, y, plateWidth, 14 * s);
-    drawText(
-      ctx,
-      "Sheep",
-      sheepX,
-      y + 2.4 * s,
-      font,
-      "#ffffff",
-      "center",
-    );
+    drawText(ctx, "Sheep", sheepX, y + 2.4 * s, font, "#ffffff", "center");
   }
 }
 
@@ -787,9 +796,7 @@ function drawDebugOverlay(
     `XYZ: 128.400 / 72.000 / -64.200`,
     `Facing: south (-135.0 / 12.5)`,
     `Chunk: 8 4 -5 · View distance ${settings.viewDistance} chunks`,
-    `Source: bot · CheeseMcpBot · ${
-      Math.floor(time * 10) % 2 === 0 ? "streaming" : "streaming▮"
-    }`,
+    `Source: bot · CheeseMcpBot · ${Math.floor(time * 10) % 2 === 0 ? "streaming" : "streaming▮"}`,
   ];
   ctx.font = font;
   let width = 0;
@@ -851,10 +858,7 @@ function drawTabList(ctx: CanvasRenderingContext2D, w: number, s: number): void 
   });
 }
 
-function renderFrame(
-  settings: LiveViewSettings,
-  timeSeconds: number,
-): LiveViewFrame {
+function renderFrame(settings: LiveViewSettings, timeSeconds: number): LiveViewFrame {
   const startedAt = performance.now();
   const width = settings.width;
   const height = settings.height;
@@ -863,12 +867,12 @@ function renderFrame(
   ctx.imageSmoothingEnabled = false;
 
   const horizon = Math.round(height * 0.52);
-  drawSky(ctx, width, height, s, horizon, timeSeconds);
+  drawSky(ctx, width, s, horizon, timeSeconds);
   drawTerrain(ctx, width, height, s, horizon);
   drawTree(ctx, width * 0.09, height * 0.615, 1.1, s);
   drawTree(ctx, width * 0.86, height * 0.585, 0.9, s);
   drawTree(ctx, width * 0.72, height * 0.545, 0.62, s);
-  drawFlowerAndEntities(ctx, width, height, s, timeSeconds, settings);
+  drawEntities(ctx, width, height, s, timeSeconds, settings);
   drawFirstPersonHand(ctx, width, height, s, timeSeconds);
   drawHud(ctx, width, height, s, settings, timeSeconds);
 
@@ -941,9 +945,4 @@ export function renderPreviewLiveFrame(): LiveViewRenderResponse {
       message: error instanceof Error ? error.message : String(error),
     };
   }
-}
-
-/** Test hook: resets preview settings. */
-export function resetPreviewLiveView(): void {
-  settings = { ...PREVIEW_LIVE_SETTINGS };
 }

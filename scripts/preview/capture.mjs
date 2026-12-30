@@ -125,6 +125,15 @@ async function waitForText(text, timeout = 8000) {
   throw new Error(`Timed out waiting for text: ${text}`);
 }
 
+async function waitUntil(expression, description, timeout = 8000) {
+  const started = Date.now();
+  while (Date.now() - started < timeout) {
+    if (await evaluate(expression)) return;
+    await sleep(100);
+  }
+  throw new Error(`Timed out waiting for: ${description}`);
+}
+
 async function click(selectorExpression, { optional = false } = {}) {
   const clicked = await evaluate(`(() => {
     const el = ${selectorExpression};
@@ -146,6 +155,11 @@ const clickContains = (selector, text) =>
 
 async function load(state) {
   await send("Page.navigate", { url: `${PREVIEW_URL}/?state=${state}` });
+  await sleep(800);
+}
+
+async function loadLiveView() {
+  await send("Page.navigate", { url: `${PREVIEW_URL}/live.html` });
   await sleep(800);
 }
 
@@ -405,6 +419,28 @@ const scenarios = {
     await clickNav("Settings");
     await waitForText("App preferences");
     await waitForText("MCP live usage");
+  },
+  async "live-view"() {
+    await loadLiveView();
+    await waitForText("Live view");
+    await waitForText("Stream settings");
+    await waitUntil(
+      `(() => { const img = document.querySelector('main img'); return Boolean(img && img.complete && img.naturalWidth > 0); })()`,
+      "live view frame",
+    );
+    await sleep(500);
+  },
+  async "live-view-debug"() {
+    await loadLiveView();
+    await waitForText("Live view");
+    await waitForText("Stream settings");
+    await waitUntil(
+      `(() => { const img = document.querySelector('main img'); return Boolean(img && img.complete && img.naturalWidth > 0); })()`,
+      "live view frame",
+    );
+    await click(clickAria("Debug overlay"));
+    await click(clickAria("Tab list"));
+    await sleep(600);
   },
   async "settings-live"() {
     await load("live");

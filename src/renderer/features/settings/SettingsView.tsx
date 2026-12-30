@@ -23,6 +23,7 @@ import { formatEndpoint } from "@/renderer/lib/text/format";
 import { cn } from "@/renderer/lib/ui/cn";
 import { useAppStore } from "@/renderer/store/appStore";
 import { BotActivityCard } from "./BotActivityCard";
+import { LiveViewCard } from "./LiveViewCard";
 import { LoggingSettingsCard } from "./LoggingSettingsCard";
 import { McpLiveUsageCard } from "./McpLiveUsageCard";
 import { McpSettingsCard } from "./McpSettingsCard";
@@ -186,7 +187,7 @@ export function SettingsView() {
           sectionLabel="Settings overview"
           title="Settings"
           meta={summaryLine}
-          description="Live MCP and bot activity, preferences for the MCP server, transfers, chat signing, interface scale, and packet logging. Saved to preferences.json as you edit."
+          description="Live view window, live MCP and bot activity, preferences for the MCP server, transfers, chat signing, interface scale, and packet logging. Changes save automatically."
           actions={
             <>
               <span
@@ -235,6 +236,7 @@ export function SettingsView() {
 
         <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,0.95fr)_minmax(0,1.05fr)]">
           <div className="flex min-w-0 flex-col gap-4">
+            <LiveViewCard />
             <section
               aria-label="App preferences"
               className={cn(STATS_CARD, "flex min-w-0 flex-col")}

@@ -1,3 +1,4 @@
+import type { LiveViewStatus } from "@shared/live/liveView";
 import type {
   LocalPlayPacketDecision,
   LocalPlayPacketInput,
@@ -52,6 +53,7 @@ import type {
   FindBlocksQuery,
   ItemHand,
   ItemUseAction,
+  LiveFrameInput,
   MineflayerBot,
   NearbyEntity,
   PanoramaInput,
@@ -291,6 +293,37 @@ export class SessionRenderService {
       error: active.error ?? observer?.fatalError ?? null,
       warnings: this.collectWarnings(observer),
     };
+  }
+
+  /** Live-view status for the proxied session, or null when no session is connected. */
+  getLiveViewStatus(): LiveViewStatus | null {
+    if (!this.session) return null;
+    const snapshot = this.getSnapshot();
+    const base = {
+      source: "session" as const,
+      username: snapshot.username ?? "Session",
+      version: snapshot.version,
+      warnings: snapshot.warnings,
+    };
+    if (snapshot.ready) return { ...base, state: "ready", message: null };
+    if (snapshot.error) return { ...base, state: "error", message: snapshot.error };
+    return {
+      ...base,
+      state: "connecting",
+      message: "Waiting for the Minecraft client to join the world…",
+    };
+  }
+
+  /** Render one live-viewer frame without saving it or touching MCP state. */
+  async renderLiveFrame(input: LiveFrameInput): Promise<ScreenshotResult> {
+    const data = await this.prepareRender("render a live frame");
+    const result = await this.renderer.renderScreenshot(data, {
+      ...input,
+      viewDistance: input.viewDistance ?? BOT_DEFAULT_VIEW_DISTANCE,
+      format: "jpeg",
+      save: false,
+    });
+    return { ...result, source: "session" };
   }
 
   /** Structured HUD state for the active session, or null when it is not ready. */

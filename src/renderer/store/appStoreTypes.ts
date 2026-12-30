@@ -192,6 +192,8 @@ export interface AppStoreActions {
   openInMonitor: (options: OpenInMonitorOptions) => void;
   openCaptureTransfer: (tab: "export" | "import") => void;
   closeCaptureTransfer: () => void;
+  /** Open (or focus) the separate live game view window. */
+  openLiveView: () => Promise<boolean>;
 
   selectPacket: (id: number | null) => void;
   selectInterceptPacket: (id: string | null) => void;

@@ -531,6 +531,38 @@ describe("proxied session rendering", () => {
       expect(panorama.png.height).toBe(90);
       expect(panorama.metadata).toMatchObject({ source: "session", faces: 4 });
 
+      // The live view window stream renders the same proxied session as JPEG frames.
+      expect(service.getLiveViewState().status).toMatchObject({
+        source: "session",
+        state: "ready",
+        username: "SessionUser",
+        version: "1.21.4",
+      });
+      const liveSettings = {
+        ...service.getLiveViewState().settings,
+        width: 480,
+        height: 270,
+        viewDistance: 2,
+        includeHud: true,
+      };
+      expect(service.updateLiveViewSettings(liveSettings).ok).toBe(true);
+      const liveFrame = await service.renderLiveFrame();
+      expect(liveFrame.status).toBe("frame");
+      if (liveFrame.status === "frame") {
+        expect(liveFrame.live).toMatchObject({ source: "session", state: "ready" });
+        expect(liveFrame.frame.mimeType).toBe("image/jpeg");
+        expect(liveFrame.frame.meta).toMatchObject({
+          source: "session",
+          username: "SessionUser",
+          width: 480,
+          height: 270,
+        });
+        expect(liveFrame.frame.meta.position).toMatchObject({ x: 10.5, y: 65, z: 9.5 });
+        const jpegBytes = Buffer.from(liveFrame.frame.imageBase64, "base64");
+        expect(jpegBytes.subarray(0, 3).toString("hex")).toBe("ffd8ff");
+        expect(jpegBytes.length).toBe(liveFrame.frame.meta.bytes);
+      }
+
       const sessionHud = await callTool<{ hud: { health: number; chat: Array<{ text: string }> } }>(
         mcp,
         "get_hud",
@@ -563,6 +595,9 @@ describe("proxied session rendering", () => {
         hud: unknown;
       }>(mcp, "get_state");
       expect(inactiveState).toMatchObject({ source: null, active: false, hud: null });
+      const liveAfterEnd = await service.renderLiveFrame();
+      expect(liveAfterEnd.status).toBe("unavailable");
+      expect(liveAfterEnd.live.state).toBe("idle");
     } finally {
       await mcp.close();
       await service.dispose();

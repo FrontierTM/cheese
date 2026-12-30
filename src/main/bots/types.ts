@@ -491,6 +491,12 @@ export interface ScreenshotInput {
   directory?: string;
 }
 
+/** One live-viewer frame: always JPEG, never written to disk. */
+export type LiveFrameInput = Pick<
+  ScreenshotInput,
+  "width" | "height" | "viewDistance" | "fov" | "includeHud" | "hud" | "nametags" | "quality"
+>;
+
 export interface ScreenshotResult {
   source: "bot" | "session";
   username: string;

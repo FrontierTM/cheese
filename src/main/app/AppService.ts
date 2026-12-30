@@ -18,6 +18,11 @@ import {
 } from "@shared/contracts/models";
 import type { BunMessages } from "@shared/contracts/rpc";
 import type { InterceptSnapshot } from "@shared/intercept";
+import type {
+  LiveViewRenderResponse,
+  LiveViewSettings,
+  LiveViewState,
+} from "@shared/live/liveView";
 import type { McpUsageSnapshot } from "@shared/mcp/usage";
 import type {
   ScriptSendPacketRequest,
@@ -50,6 +55,7 @@ import { PacketStore, type PacketStoreEvent, type StoredPacket } from "@/main/ca
 import { CodecManager } from "@/main/codecs/CodecManager";
 import { FilterService } from "@/main/filters/FilterService";
 import { InterceptService } from "@/main/intercept/InterceptService";
+import { LiveViewService } from "@/main/live/LiveViewService";
 import { McpService } from "@/main/mcp/McpService";
 import { getVersionCatalog } from "@/main/protocol/catalog";
 import type { SessionStartInfo } from "@/main/proxy/ProxyServer";
@@ -107,6 +113,7 @@ export class AppService {
   private readonly sessionRender: SessionRenderService;
   private readonly bots: BotService;
   private readonly activeSession: ActiveSessionService;
+  private readonly liveView: LiveViewService;
   private readonly mcp: McpService;
   /** Import applies atomically and returns the full snapshot in its RPC response. */
   private suppressPacketStoreEvents = false;
@@ -268,6 +275,10 @@ export class AppService {
       this.renderService,
       this.packetMonitor,
     );
+    this.liveView = new LiveViewService({
+      dataDir: options.dataDir,
+      sessions: this.activeSession,
+    });
     this.mcp = new McpService({
       backend: this,
       now: this.now,
@@ -288,6 +299,18 @@ export class AppService {
 
   getActiveSessionService(): ActiveSessionService {
     return this.activeSession;
+  }
+
+  getLiveViewState(): LiveViewState {
+    return this.liveView.getState();
+  }
+
+  updateLiveViewSettings(input: unknown): ActionResult<{ settings: LiveViewSettings }> {
+    return this.liveView.updateSettings(input);
+  }
+
+  renderLiveFrame(): Promise<LiveViewRenderResponse> {
+    return this.liveView.renderFrame();
   }
 
   getBotsSnapshot(): BotServiceSnapshot {
@@ -775,6 +798,7 @@ export class AppService {
   }
 
   async dispose(): Promise<void> {
+    this.liveView.dispose();
     this.interceptService.dispose();
     this.scriptService.dispose();
     this.filterService.dispose();

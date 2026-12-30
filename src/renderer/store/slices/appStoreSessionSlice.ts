@@ -32,7 +32,8 @@ type SessionActionKey =
   | "setMonitorView"
   | "openInMonitor"
   | "openCaptureTransfer"
-  | "closeCaptureTransfer";
+  | "closeCaptureTransfer"
+  | "openLiveView";
 
 let bootstrapInFlight = false;
 
@@ -216,6 +217,15 @@ export function createSessionSlice({
 
     closeCaptureTransfer: () => {
       if (get().captureTransferTab !== null) set({ captureTransferTab: null });
+    },
+
+    openLiveView: async () => {
+      const result = await action("openLiveView", {}, { timeoutMs: 15_000 });
+      if (!result.ok) {
+        runtime.reportErrorToast("Couldn't open live view", result.error.message);
+        return false;
+      }
+      return true;
     },
   };
 }

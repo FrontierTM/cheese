@@ -42,6 +42,10 @@ export default defineConfig({
     emptyOutDir: true,
     target: "es2022",
     rolldownOptions: {
+      input: {
+        main: resolve(projectRoot, "src/renderer/index.html"),
+        live: resolve(projectRoot, "src/renderer/live.html"),
+      },
       output: {
         codeSplitting: {
           groups: [

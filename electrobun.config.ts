@@ -31,6 +31,7 @@ export default {
                 ? { "native/win-x64/cheese-window-helper.dll": "native/cheese-window-helper.dll" }
                 : {}),
             "dist/index.html": "views/renderer/index.html",
+            "dist/live.html": "views/renderer/live.html",
             "dist/assets": "views/renderer/assets",
             // Externalized bot packages resolved next to the bundled main process.
             ".hutch/bot-runtime/node_modules": "bun/node_modules",

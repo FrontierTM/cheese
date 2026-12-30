@@ -5,13 +5,32 @@ import { getPacketSyntax, validateAndEncodePacket } from "@/main/protocol/packet
 
 const VERSION = "1.21.11";
 
+function encodeVarInt(value: number): Buffer {
+  const bytes: number[] = [];
+  let remaining = value >>> 0;
+  do {
+    let byte = remaining & 0x7f;
+    remaining >>>= 7;
+    if (remaining !== 0) byte |= 0x80;
+    bytes.push(byte);
+  } while (remaining !== 0);
+  return Buffer.from(bytes);
+}
+
 function customClickActionPayload(id: string, nbtHex: string): Buffer {
   const idBytes = Buffer.from(id, "utf8");
-  return Buffer.concat([Buffer.from([0x41, idBytes.length]), idBytes, Buffer.from(nbtHex, "hex")]);
+  const nbtBytes = Buffer.from(nbtHex, "hex");
+  return Buffer.concat([
+    Buffer.from([0x41]),
+    encodeVarInt(idBytes.length),
+    idBytes,
+    encodeVarInt(nbtBytes.length),
+    nbtBytes,
+  ]);
 }
 
 describe("custom_click_action protocol fix", () => {
-  test("uses anonOptionalNbt for every packaged version that defines the packet", () => {
+  test("uses length-prefixed optional NBT for every packaged version that defines the packet", () => {
     let checked = 0;
     for (const version of SUPPORTED_VERSIONS) {
       const protocol = loadVersionData(version).protocol as {
@@ -22,13 +41,14 @@ describe("custom_click_action protocol fix", () => {
       const field = (definition[1] as Array<{ name?: unknown; type?: unknown }>).find(
         (entry) => entry.name === "nbt",
       );
-      expect(field?.type).toBe("anonOptionalNbt");
+      expect(field?.type).toBe("anonLengthPrefixedNbt");
+      expect(protocol.types?.anonLengthPrefixedNbt).toBe("native");
       checked += 1;
     }
     expect(checked).toBeGreaterThan(0);
   });
 
-  test("encodes the NBT payload without a presence boolean", () => {
+  test("encodes NBT after a VarInt byte-length prefix", () => {
     const raw = serializePacket({
       version: VERSION,
       state: "play",
@@ -51,7 +71,7 @@ describe("custom_click_action protocol fix", () => {
     );
   });
 
-  test("encodes an absent payload as TAG_End", () => {
+  test("encodes an absent payload as a length-1 TAG_End buffer", () => {
     const raw = serializePacket({
       version: VERSION,
       state: "play",
@@ -107,7 +127,7 @@ describe("custom_click_action protocol fix", () => {
     );
   });
 
-  test("decodes a bare NBT payload and an empty payload", () => {
+  test("decodes a length-prefixed NBT payload and an empty payload", () => {
     const withPayload = deserializePacket({
       version: VERSION,
       state: "play",

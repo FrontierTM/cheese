@@ -74,6 +74,12 @@ Both session sources render through the same shared `RenderService` and software
 
 The renderer cache is keyed by attached bot identity and view distance, so switching between a bot and a proxied session reuses one renderer configuration and releases stale attachments on disconnect/session end.
 
+## Live view window
+
+**Settings → Live view → Open live view** opens a separate desktop window that continuously renders whichever session source is active — the launched Mineflayer bot or the proxied Minecraft session — using the same `RenderService` pipeline as `screenshot`, encoded as JPEG frames on demand. The window polls the main process one frame at a time (no frame backlog), shows measured FPS and render time, and follows session changes automatically, displaying idle, connecting, and error states instead of failing.
+
+Its settings are saved to `live-view.json` in the app-data folder and cover frame rate (1–30 FPS), resolution (160×90 up to 1280×720, with presets), chunk view distance (2–8), field of view (30–110°), JPEG quality (40–100), entity nametag mode, the HUD overlay, the tab list, and the debug overlay. Live rendering is still CPU-bound software rasterization in the main process, so higher FPS and resolution settings trade CPU time for smoother frames. `ActiveSessionService` exposes `getLiveViewStatus()` and `renderLiveFrame()` to both bots and proxied sessions, and `LiveViewService` serializes settings and frame rendering for the live window's own RPC channel (`live.html`).
+
 ## Driving a proxied Minecraft session
 
 MCP action tools work against a live proxied session through `SessionController` (`src/main/bots/SessionController.ts`):
@@ -120,7 +126,7 @@ MCP action tools work against a live proxied session through `SessionController`
 - Filtering targets client movement/look conflicts and synthetic teleport confirmations; other client actions (chat, inventory clicks, close-window) continue to relay normally.
 - Slot clicks send the authoritative click upstream; the real Minecraft client's inventory window updates from the server's normal `window_items` / `set_slot` responses.
 - Walk/follow movement is tick-driven by Cheese rather than the vanilla client's local physics; pathfinding quality depends on the observer's loaded chunks/entities.
-- Rendering is synchronous software rasterization intended for snapshots and panoramas, not video.
+- Rendering is synchronous software rasterization. Snapshots and panoramas are exact single frames; the live view window streams JPEG frames at a user-configured 1–30 FPS and shares the main process, so high FPS/resolution settings can slow packet forwarding.
 - The live packet journal keeps the most recent 2,000 packets per monitor (and clears the old source's events on each new session/bot launch); chat history keeps up to 100 messages. Use `clear_session_packets` to reset the active source's journal, `after_sequence`/`since_ms` to poll incrementally, and the proxy capture and its search/export tools for long histories.
 - All session inspection, wait, render, and action tools — including `get_position`, `get_window`, `get_inventory`, `get_scoreboard`, `get_chat`, `get_tab_list`, `get_entities`, `get_entity`, `get_block`, `find_blocks`, `wait_for_*`, `use_item`, `interact_block`, `place_block`, `break_block`, `attack_entity`, `interact_entity`, `respawn`, `get_syntax_packet`, `search_syntax_packets`, `compare_packet_syntax`, `validate_packet`, `send_packet`, `send_packet_sequence`, `send_unsafe_packet`, `clear_session_packets`, `click_slot`, `select_slot`, and `close_window` — are shared, as are the intercept tools; only `launch_bot` and `disconnect_bot` are bot-only, and `inject_client_packet` requires a proxied session.
 - `break_block` on a proxied session uses local dig-time estimation; very high-latency servers or custom dig-speed plugins may reject the finish packet, so use `wait_for_block` to confirm the result.

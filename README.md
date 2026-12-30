@@ -14,6 +14,7 @@ Cheese is a desktop proxy and packet workbench for Minecraft: Java Edition. Your
 - **Pause and edit live traffic.** Set pause rules, click a paused packet in Monitor, change its JSON, then Resume or Drop it.
 - **Script the proxy.** Run event-driven JavaScript against proxy events to inspect, drop, rewrite, or send packets, with a live console.
 - **See the whole session.** Stats, entity breakdowns, and timelines are computed from the capture already in memory.
+- **Watch it live.** Open **Settings → Open live view** to stream the active bot or proxied session into its own window with configurable FPS, resolution, view distance, field of view, JPEG quality, nametags, and HUD overlays.
 - **Plug in an AI assistant.** A built-in local MCP server exposes the workspace, can drive and control either a Mineflayer bot or the Minecraft session connected through the proxy, and can render packet-derived screenshots with the full in-game HUD.
 - **Keep what you find.** Export `.cheese` captures, ReplayMod `.mcpr` replays, packet lists as JSON/JSONL/CSV, or everything at once.
 
@@ -45,7 +46,8 @@ pnpm test
 2. Enter the server you want to join and pick your Minecraft version. Leave the listen address at `127.0.0.1:25565` unless something else already uses that port.
 3. Press **Start listening**, then join the local address from Minecraft.
 4. Packets appear in **Monitor**. Click one to inspect it, or switch to Stats, Entities, Filters, Codecs, Scripts, Intercept, and Settings from the top bar.
-5. Press **Disconnect** when you're done. The capture stays in memory until you close the app, and you can reopen it from Home.
+5. In **Settings**, press **Open live view** to watch the active bot or proxied session render live in a separate window. Its FPS, resolution, view distance, FOV, quality, nametag, and HUD controls save automatically.
+6. Press **Disconnect** when you're done. The capture stays in memory until you close the app, and you can reopen it from Home.
 
 A few search examples:
 

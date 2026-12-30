@@ -730,12 +730,17 @@ export function collectNearbyEntities(bot: Record<string, any>, limit = 24): Nea
   return collectEntityMatches(bot, { limit }).entities;
 }
 
+const entityFreeWrappers = new WeakMap<object, Record<string, any>>();
+
 /**
  * Wrap a bot with an empty entity map. Cheese renders entities in its own pass
  * (nametags, display blocks, falling blocks, physics poses, Bedrock models),
- * while the upstream renderer only draws terrain from this wrapper.
+ * while the upstream renderer only draws terrain from this wrapper. The wrapper
+ * is cached per bot because the renderer attaches per-bot listeners to it.
  */
 export function withoutEntities<T extends Record<string, any>>(bot: T): T {
+  const cached = entityFreeWrappers.get(bot);
+  if (cached) return cached as T;
   const wrapper = Object.create(bot) as T;
   Object.defineProperty(wrapper, "entities", {
     value: {},
@@ -743,5 +748,6 @@ export function withoutEntities<T extends Record<string, any>>(bot: T): T {
     configurable: true,
     writable: true,
   });
+  entityFreeWrappers.set(bot, wrapper);
   return wrapper;
 }

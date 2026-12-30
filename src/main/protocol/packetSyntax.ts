@@ -279,8 +279,11 @@ function normalizeFields(
     const builtSchema = buildTypeSchema(rawType, ctx, referenced);
     // Optional NBT uses TAG_End (0) rather than a presence boolean; expose it
     // as an optional field so validation accepts an omitted or null payload.
+    // Length-prefixed optional NBT uses the same logical optionality.
     const schema: PacketSchemaNode =
-      rawType === "anonOptionalNbt" || rawType === "optionalNbt"
+      rawType === "anonOptionalNbt" ||
+      rawType === "optionalNbt" ||
+      rawType === "anonLengthPrefixedNbt"
         ? { kind: "option", of: builtSchema }
         : builtSchema;
     const presence: PacketSchemaField["presence"] =

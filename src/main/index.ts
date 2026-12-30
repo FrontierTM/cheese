@@ -1,7 +1,7 @@
 import type { Pointer } from "bun:ffi";
 import { basename, isAbsolute, join } from "node:path";
-import type { WindowControlAction } from "@shared/contracts/models";
-import type { BunMessages, CheeseRPC } from "@shared/contracts/rpc";
+import type { ActionResult, WindowControlAction } from "@shared/contracts/models";
+import type { BunMessages, CheeseRPC, LiveViewRPC } from "@shared/contracts/rpc";
 import Electrobun, {
   ApplicationMenu,
   BrowserView,
@@ -43,7 +43,17 @@ function isAllowedExternalUrl(raw: unknown): raw is string {
   }
 }
 
-async function getMainViewUrl(): Promise<string> {
+interface ViewUrls {
+  main: string;
+  live: string;
+}
+
+const BUNDLED_VIEW_URLS: ViewUrls = {
+  main: "views://renderer/index.html",
+  live: "views://renderer/live.html",
+};
+
+async function getViewUrls(): Promise<ViewUrls> {
   const channel = await import("electrobun/main")
     .then((module) => module.Updater.localInfo.channel())
     .catch(() => "dev");
@@ -51,16 +61,18 @@ async function getMainViewUrl(): Promise<string> {
   if (channel === "dev") {
     try {
       await fetch(DEV_SERVER_URL, { method: "HEAD" });
-      return DEV_SERVER_URL;
+      return { main: DEV_SERVER_URL, live: `${DEV_SERVER_URL}/live.html` };
     } catch {
-      // No Vite server: fall through to the bundled view.
+      // No Vite server: fall through to the bundled views.
     }
   }
-  return "views://renderer/index.html";
+  return BUNDLED_VIEW_URLS;
 }
 
 let sendToWebview: ((type: keyof BunMessages, payload: unknown) => void) | undefined;
 let mainWindow: BrowserWindow | undefined;
+let liveWindow: BrowserWindow | undefined;
+let viewUrls: ViewUrls = BUNDLED_VIEW_URLS;
 let windowTracker: WindowStateTracker | undefined;
 let windowStateStore: WindowStateStore | undefined;
 let windowSaveTimer: ReturnType<typeof setTimeout> | null = null;
@@ -185,6 +197,61 @@ const service = new AppService({
     }
   },
 });
+
+function createLiveViewRpc() {
+  return BrowserView.defineRPC<LiveViewRPC>({
+    maxRequestTime: 30_000,
+    handlers: {
+      requests: {
+        getLiveViewState: () => service.getLiveViewState(),
+        updateLiveViewSettings: ({ settings }) => service.updateLiveViewSettings(settings),
+        renderLiveFrame: () => service.renderLiveFrame(),
+      },
+      messages: {},
+    },
+  });
+}
+
+function openLiveViewWindow(): ActionResult<{ opened: boolean }> {
+  try {
+    if (liveWindow) {
+      liveWindow.show();
+      liveWindow.activate();
+      return ok({ opened: true });
+    }
+    const window = new BrowserWindow({
+      title: "Cheese Live View",
+      url: viewUrls.live,
+      frame: { width: 1180, height: 760 },
+      titleBarStyle: "default",
+      activate: true,
+      rpc: createLiveViewRpc(),
+    });
+    liveWindow = window;
+    window.on("close", () => {
+      if (liveWindow === window) liveWindow = undefined;
+    });
+    return ok({ opened: true });
+  } catch (error) {
+    return fail(
+      "live_view_open_failed",
+      "Could not open live view",
+      error instanceof Error ? error.message : String(error),
+      "Close and reopen Cheese, then try again.",
+    );
+  }
+}
+
+function closeLiveViewWindow(): void {
+  const window = liveWindow;
+  liveWindow = undefined;
+  if (!window) return;
+  try {
+    window.close();
+  } catch {
+    // The window may already be disposing during quit.
+  }
+}
 
 const rpc = BrowserView.defineRPC<CheeseRPC>({
   maxRequestTime: 30_000,
@@ -373,6 +440,7 @@ const rpc = BrowserView.defineRPC<CheeseRPC>({
           };
         }
       },
+      openLiveView: () => openLiveViewWindow(),
       windowControl: ({ action }) => {
         const allowed: readonly string[] = ["query", "minimize", "toggleMaximize", "close"];
         if (!allowed.includes(action)) return { maximized: false };
@@ -427,10 +495,10 @@ windowTracker = new WindowStateTracker({
   maximized: resolvedWindow.maximized,
 });
 
-const url = await getMainViewUrl();
+viewUrls = await getViewUrls();
 const window = new BrowserWindow({
   title: "Cheese",
-  url,
+  url: viewUrls.main,
   frame: resolvedWindow.frame,
   // Windows hiddenInset keeps the native resize frame, DWM shadow and
   // WebView2 non-client drag/snap behavior while still hiding the system
@@ -487,6 +555,7 @@ window.on("resize", (event: unknown) => {
 
 window.on("close", () => {
   flushWindowState(false);
+  closeLiveViewWindow();
 });
 
 // Maximize only after the native window exists; startup resize/move events
@@ -518,5 +587,6 @@ windowInitTimer = setTimeout(() => {
 
 Electrobun.events.on("before-quit", () => {
   flushWindowState(true);
+  closeLiveViewWindow();
   void service.dispose();
 });

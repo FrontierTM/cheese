@@ -1,4 +1,5 @@
 import { isBotActiveState } from "@shared/contracts/bots";
+import { createIdleLiveViewStatus, type LiveViewStatus } from "@shared/live/liveView";
 import { toJsonSafe } from "@/main/capture/preview/jsonSafe";
 import { validatePacketData } from "@/main/protocol/packetSyntax";
 import type { BotService } from "./BotService";
@@ -58,6 +59,7 @@ import type {
   InventoryQuery,
   ItemHand,
   ItemUseAction,
+  LiveFrameInput,
   NearbyEntity,
   PanoramaInput,
   PanoramaResult,
@@ -90,6 +92,12 @@ export interface InactiveSessionState extends SessionRenderSnapshot {
 }
 
 export type ActiveSessionState = BotSessionState | ActiveProxySessionState | InactiveSessionState;
+
+/** Raw result of rendering one live-viewer frame from the active session source. */
+export type LiveFrameRenderOutcome =
+  | { status: "frame"; frame: ScreenshotResult; live: LiveViewStatus }
+  | { status: "unavailable"; live: LiveViewStatus }
+  | { status: "error"; live: LiveViewStatus; message: string };
 
 export type WindowInspectionInput = WindowQuery;
 export type InventoryInspectionInput = InventoryQuery;
@@ -211,6 +219,26 @@ function entityWaitFingerprint(entities: readonly BotEntitySnapshot[]): string {
 
 function blockMatchesName(block: BotBlockSnapshot, query: string): boolean {
   return matchesTextQuery(`${block.name}\n${block.displayName}`, query);
+}
+
+function errorMessage(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
+/** Error/unavailable live outcome for a source that is not ready, or null when it is. */
+function nonReadyLiveOutcome(
+  live: LiveViewStatus,
+  fallbackMessage?: string,
+): LiveFrameRenderOutcome | null {
+  if (live.state === "ready" && live.source) return null;
+  if (live.state === "error") {
+    return {
+      status: "error",
+      live,
+      message: fallbackMessage ?? live.message ?? "The active session is not ready.",
+    };
+  }
+  return { status: "unavailable", live };
 }
 
 function noActiveSessionError(): BotError {
@@ -606,6 +634,40 @@ export class ActiveSessionService {
       found: entity !== null,
       entity,
     };
+  }
+
+  /**
+   * Live-view status for whichever source owns the window. An active bot or
+   * proxied session wins; a retained terminal bot session reports its error.
+   */
+  getLiveViewStatus(): LiveViewStatus {
+    if (this.bots.hasActiveBot()) {
+      return this.bots.getLiveViewStatus() ?? createIdleLiveViewStatus();
+    }
+    const session = this.sessions.getLiveViewStatus();
+    if (session) return session;
+    if (this.bots.hasSession()) {
+      return this.bots.getLiveViewStatus() ?? createIdleLiveViewStatus();
+    }
+    return createIdleLiveViewStatus();
+  }
+
+  /** Render one JPEG frame for the live viewer from the active bot or proxied session. */
+  async renderLiveFrame(input: LiveFrameInput): Promise<LiveFrameRenderOutcome> {
+    const initial = this.getLiveViewStatus();
+    const notReady = nonReadyLiveOutcome(initial);
+    if (notReady) return notReady;
+    try {
+      const frame =
+        initial.source === "bot"
+          ? await this.bots.renderLiveFrame(input)
+          : await this.sessions.renderLiveFrame(input);
+      return { status: "frame", frame, live: this.getLiveViewStatus() };
+    } catch (error) {
+      const message = errorMessage(error);
+      const live = this.getLiveViewStatus();
+      return nonReadyLiveOutcome(live, message) ?? { status: "error", live, message };
+    }
   }
 
   getRenderInfo(): Promise<RenderInfo> {

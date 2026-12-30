@@ -7,6 +7,7 @@ import {
   isBotActiveState,
 } from "@shared/contracts/bots";
 import type { Account, ProxyState } from "@shared/contracts/models";
+import type { LiveViewStatus } from "@shared/live/liveView";
 import { isValidUsername } from "@shared/validation/validation";
 import type { PacketGate } from "@/main/proxy/controllers/proxySessionTypes";
 import type { RenderSessionData } from "./BotRenderer";
@@ -58,6 +59,7 @@ import type {
   ItemHand,
   ItemUseAction,
   LaunchBotInput,
+  LiveFrameInput,
   MineflayerBot,
   NearbyEntity,
   PanoramaInput,
@@ -1083,6 +1085,50 @@ export class BotService {
       this.notifyChanged();
     }
     return { closed };
+  }
+
+  /** Live-view status for the retained bot session, or null when no bot exists. */
+  getLiveViewStatus(): LiveViewStatus | null {
+    if (!this.session) return null;
+    const info = this.withRenderWarnings(this.session);
+    const base = {
+      source: "bot" as const,
+      username: info.username,
+      version: info.version ?? info.requestedVersion,
+      warnings: info.warnings,
+    };
+    if (info.state === "ready" && info.spawned) {
+      return { ...base, state: "ready", message: null };
+    }
+    if (info.state === "error" || info.state === "disconnected") {
+      return {
+        ...base,
+        state: "error",
+        message:
+          info.error ??
+          (info.kicked ? "The bot was kicked from the server." : `The bot ${info.state}.`),
+      };
+    }
+    const message = info.authPrompt
+      ? `Waiting for Microsoft sign-in (code ${info.authPrompt.userCode}).`
+      : info.state === "spawning"
+        ? "Bot is spawning…"
+        : "Bot is connecting…";
+    return { ...base, state: "connecting", message };
+  }
+
+  /** Render one live-viewer frame without recording bot activity. */
+  async renderLiveFrame(input: LiveFrameInput): Promise<ScreenshotResult> {
+    const session = this.requireReadySession("render a live frame");
+    const data = this.renderDataFor(session);
+    const result = await this.renderer.renderScreenshot(data, {
+      ...input,
+      viewDistance: input.viewDistance ?? session.viewDistance,
+      format: "jpeg",
+      save: false,
+    });
+    session.setWarnings(result.warnings);
+    return result;
   }
 
   private renderDataFor(session: BotSession): RenderSessionData {

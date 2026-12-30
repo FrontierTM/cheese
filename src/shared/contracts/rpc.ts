@@ -6,6 +6,11 @@ import type {
   InterceptRuleInput,
   InterceptSnapshot,
 } from "@shared/intercept";
+import type {
+  LiveViewRenderResponse,
+  LiveViewSettings,
+  LiveViewState,
+} from "@shared/live/liveView";
 import type { McpUsageSnapshot } from "@shared/mcp/usage";
 import type {
   ScriptDefinition,
@@ -371,6 +376,10 @@ export type BunRequests = {
     params: { url: string };
     response: ActionResult<{ opened: boolean }>;
   };
+  openLiveView: {
+    params: Record<string, never>;
+    response: ActionResult<{ opened: boolean }>;
+  };
   windowControl: {
     params: { action: import("./models").WindowControlAction };
     response: { maximized: boolean };
@@ -430,5 +439,26 @@ export type CheeseRPC = {
   webview: RPCSchema<{
     requests: Record<string, never>;
     messages: WebviewMessages;
+  }>;
+};
+
+/** RPC surface of the separate live view window (loaded from `live.html`). */
+export type LiveViewRequests = {
+  getLiveViewState: { params: Record<string, never>; response: LiveViewState };
+  updateLiveViewSettings: {
+    params: { settings: LiveViewSettings };
+    response: ActionResult<{ settings: LiveViewSettings }>;
+  };
+  renderLiveFrame: { params: Record<string, never>; response: LiveViewRenderResponse };
+};
+
+export type LiveViewRPC = {
+  bun: RPCSchema<{
+    requests: LiveViewRequests;
+    messages: Record<string, never>;
+  }>;
+  webview: RPCSchema<{
+    requests: Record<string, never>;
+    messages: Record<string, never>;
   }>;
 };

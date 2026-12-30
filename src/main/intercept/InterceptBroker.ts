@@ -61,7 +61,8 @@ function formatPausedJson(data: unknown): string {
 }
 
 /**
- * FIFO interrupt queue for one proxy session. Packets pass through synchronously
+ * FIFO interrupt queue for the active session (proxied relay traffic or a
+ * Mineflayer bot's incoming/outgoing packets). Packets pass through synchronously
  * when interception is off (or nothing is held and no rule matches). A matching
  * packet pauses; every later packet waits behind it until the paused head is
  * forwarded or dropped, then non-matching queued packets release in order until

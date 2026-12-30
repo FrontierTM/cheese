@@ -1,6 +1,14 @@
 import { EventEmitter } from "node:events";
-import type { ProtocolState } from "@shared/contracts/models";
+import type { PacketProvenance, ProtocolState } from "@shared/contracts/models";
+import { proxyRewritten } from "@shared/protocol/provenance";
 import { Vec3 } from "vec3";
+import { packetIdFromBuffer } from "../protocol/catalog";
+import { serializePacket } from "../protocol/packetSerialize";
+import type {
+  PacketGate,
+  PacketGateDecision,
+  PacketGateInput,
+} from "../proxy/controllers/proxySessionTypes";
 import { BotNavigator } from "./BotNavigator";
 import { faceVector, resolveBlockForAction, resolvePlaceTarget } from "./blocks";
 import {
@@ -55,6 +63,8 @@ export interface BotSessionOptions {
   now: () => number;
   /** Receives raw incoming and outgoing packets for shared session packet tools. */
   onPacket?: (observation: PacketObservation) => void;
+  /** Shared live interception gate for incoming and outgoing bot traffic. */
+  gatePacket?: PacketGate;
 }
 
 function normalizeProtocolState(value: unknown): ProtocolState {
@@ -99,12 +109,19 @@ export class BotSession extends EventEmitter {
   private readonly navigator: BotNavigator;
   private readonly hudEvents: HudEventTracker;
   private readonly onPacket?: (observation: PacketObservation) => void;
+  private readonly gatePacket?: PacketGate;
+  private readonly rewrittenIncomingMeta = new WeakMap<object, PacketProvenance>();
   private rawClientWrite: {
+    original: (...args: any[]) => any;
+    wrapped: (...args: any[]) => any;
+  } | null = null;
+  private rawClientEmit: {
     original: (...args: any[]) => any;
     wrapped: (...args: any[]) => any;
   } | null = null;
   private manualDisconnect = false;
   private closedEmitted = false;
+  private disposed = false;
 
   constructor(options: BotSessionOptions) {
     super();
@@ -112,6 +129,7 @@ export class BotSession extends EventEmitter {
     this.viewDistance = options.viewDistance;
     this.now = options.now;
     this.onPacket = options.onPacket;
+    this.gatePacket = options.gatePacket;
     const createdAt = this.now();
     this.info = {
       label: options.label,
@@ -165,15 +183,21 @@ export class BotSession extends EventEmitter {
     const handler = (
       packet: Record<string, any> | undefined,
       meta: Record<string, any> | undefined,
+      raw?: unknown,
     ) => {
       if (packet && typeof meta?.name === "string") {
         try {
+          const payload = raw instanceof Uint8Array ? Buffer.from(raw) : undefined;
+          const provenance =
+            meta && typeof meta === "object" ? this.rewrittenIncomingMeta.get(meta) : undefined;
           this.onPacket?.({
             timestamp: this.now(),
             direction: "incoming",
             state: normalizeProtocolState(meta.state),
             name: meta.name,
             data: packet,
+            ...(payload && payload.length > 0 ? { raw: payload } : {}),
+            ...(provenance ? { provenance } : {}),
           });
         } catch {
           // Packet observation must never interfere with the Mineflayer client.
@@ -195,24 +219,241 @@ export class BotSession extends EventEmitter {
     on.call(client, "packet", handler);
     this.rawClientListeners.push(["packet", handler]);
 
-    const originalWrite = client.write;
-    if (typeof originalWrite === "function" && this.onPacket) {
-      const onPacket = this.onPacket;
-      const now = this.now;
-      const wrappedWrite = function (this: unknown, name: string, params?: unknown) {
-        if (typeof name === "string") {
-          try {
-            onPacket({
-              timestamp: now(),
-              direction: "outgoing",
-              state: normalizeProtocolState(client.state),
-              name,
-              data: params,
-            });
-          } catch {
-            // Packet observation must never interfere with the Mineflayer client.
+    const originalEmit = client.emit;
+    const gatePacket = this.gatePacket;
+    const now = this.now;
+    const rewrittenIncomingMeta = this.rewrittenIncomingMeta;
+    const serializeObservedPacket = this.serializeObservedPacket.bind(this);
+    const resolveVersion = () => this.resolvePacketVersion();
+    const packetIdFor = (raw: Buffer) => this.packetIdForRaw(raw);
+    const isPromiseLike = (
+      value: PacketGateDecision | Promise<PacketGateDecision>,
+    ): value is Promise<PacketGateDecision> =>
+      typeof (value as { then?: unknown } | null)?.then === "function";
+
+    if (typeof originalEmit === "function" && typeof gatePacket === "function") {
+      interface PendingIncoming {
+        captured: Array<{ event: string; args: any[] }>;
+        tailEvents: string[];
+        tailIndex: number;
+      }
+      const pendingTails = new Set<PendingIncoming>();
+      const replayIncoming = (
+        captured: Array<{ event: string; args: any[] }>,
+        meta: Record<string, any>,
+        decision: PacketGateDecision | null,
+      ) => {
+        if (this.disposed || this.isTerminal()) return;
+        if (decision?.action === "drop") return;
+        if (decision?.action !== "replace") {
+          for (const entry of captured) {
+            originalEmit.apply(client, [entry.event, ...entry.args]);
+          }
+          return;
+        }
+        const raw = Buffer.from(decision.raw);
+        const metaClone = { ...meta, size: raw.length };
+        rewrittenIncomingMeta.set(metaClone, proxyRewritten("intercept_rewritten"));
+        for (const entry of captured) {
+          if (entry.event === "packet") {
+            originalEmit.call(client, "packet", decision.data, metaClone, raw, raw);
+          } else if (entry.event === meta.name) {
+            originalEmit.call(client, entry.event, decision.data, metaClone);
+          } else if (entry.event === `raw.${meta.name}` || entry.event === "raw") {
+            originalEmit.call(client, entry.event, raw, metaClone);
+          } else {
+            originalEmit.apply(client, [entry.event, ...entry.args]);
           }
         }
+      };
+      const suppressIncomingTails = (meta: Record<string, any>): void => {
+        const pending: PendingIncoming = {
+          captured: [],
+          tailEvents: [meta.name, `raw.${meta.name}`, "raw"],
+          tailIndex: 0,
+        };
+        pendingTails.add(pending);
+        queueMicrotask(() => pendingTails.delete(pending));
+      };
+      const wrappedEmit = function (this: unknown, event: string | symbol, ...args: any[]) {
+        if (event !== "packet") {
+          if (typeof event === "string") {
+            for (const pending of pendingTails) {
+              if (pending.tailEvents[pending.tailIndex] === event) {
+                pending.captured.push({ event, args });
+                pending.tailIndex += 1;
+                if (pending.tailIndex >= pending.tailEvents.length) pendingTails.delete(pending);
+                return false;
+              }
+            }
+          }
+          return originalEmit.apply(this, [event, ...args]);
+        }
+        const data = args[0] as unknown;
+        const meta = args[1] as Record<string, any> | undefined;
+        if (!meta || typeof meta.name !== "string") {
+          return originalEmit.apply(this, [event, ...args]);
+        }
+        const state = normalizeProtocolState(meta.state);
+        const raw = args[2] instanceof Uint8Array ? Buffer.from(args[2]) : Buffer.alloc(0);
+        const input: PacketGateInput = {
+          version: resolveVersion(),
+          state,
+          direction: "incoming",
+          name: meta.name,
+          packetId: packetIdFor(raw),
+          data,
+          raw,
+          timestamp: now(),
+        };
+        let outcome: PacketGateDecision | Promise<PacketGateDecision>;
+        try {
+          outcome = gatePacket(input);
+        } catch {
+          outcome = { action: "allow" };
+        }
+        if (isPromiseLike(outcome)) {
+          const pending: PendingIncoming = {
+            captured: [{ event: "packet", args }],
+            tailEvents: [meta.name, `raw.${meta.name}`, "raw"],
+            tailIndex: 0,
+          };
+          pendingTails.add(pending);
+          queueMicrotask(() => pendingTails.delete(pending));
+          void Promise.resolve(outcome).then(
+            (decision) => replayIncoming(pending.captured, meta, decision),
+            () => replayIncoming(pending.captured, meta, { action: "allow" }),
+          );
+          return false;
+        }
+        if (!outcome || outcome.action === "allow") {
+          return originalEmit.apply(this, [event, ...args]);
+        }
+        if (outcome.action === "drop") {
+          suppressIncomingTails(meta);
+          return false;
+        }
+        // Synchronous replace: emit the rewritten event group and suppress the
+        // original tail events that minecraft-protocol emits right after packet.
+        const rawBuffer = Buffer.from(outcome.raw);
+        const metaClone = { ...meta, size: rawBuffer.length };
+        rewrittenIncomingMeta.set(metaClone, proxyRewritten("intercept_rewritten"));
+        originalEmit.call(client, "packet", outcome.data, metaClone, rawBuffer, rawBuffer);
+        originalEmit.call(client, meta.name, outcome.data, metaClone);
+        originalEmit.call(client, `raw.${meta.name}`, rawBuffer, metaClone);
+        originalEmit.call(client, "raw", rawBuffer, metaClone);
+        suppressIncomingTails(meta);
+        return false;
+      };
+      try {
+        client.emit = wrappedEmit;
+        this.rawClientEmit = { original: originalEmit, wrapped: wrappedEmit };
+      } catch {
+        // Some instrumented clients expose a read-only emit method.
+      }
+    }
+
+    const originalWrite = client.write;
+    if (typeof originalWrite === "function" && (this.onPacket || this.gatePacket)) {
+      const onPacket = this.onPacket;
+      const selfGate = this.gatePacket;
+      const selfDisposed = () => this.disposed;
+      const selfTerminal = () => this.isTerminal();
+      const observeOutgoing = (
+        state: ProtocolState,
+        name: string,
+        data: unknown,
+        raw: Buffer | undefined,
+        provenance?: PacketProvenance,
+      ): void => {
+        if (!onPacket) return;
+        try {
+          onPacket({
+            timestamp: now(),
+            direction: "outgoing",
+            state,
+            name,
+            data,
+            ...(raw ? { raw } : {}),
+            ...(provenance ? { provenance } : {}),
+          });
+        } catch {
+          // Packet observation must never interfere with the Mineflayer client.
+        }
+      };
+      const deliverReplacement = (
+        receiver: unknown,
+        state: ProtocolState,
+        name: string,
+        data: unknown,
+        raw: Buffer,
+      ): void => {
+        observeOutgoing(state, name, data, raw, proxyRewritten("intercept_rewritten"));
+        try {
+          if (typeof client.writeRaw === "function") {
+            client.writeRaw(raw);
+          } else {
+            originalWrite.call(receiver, name, data);
+          }
+        } catch {
+          // The connection may have closed while the packet was paused.
+        }
+      };
+      const wrappedWrite = function (this: unknown, name: string, params?: unknown) {
+        if (typeof name !== "string") return originalWrite.call(this, name, params);
+        const state = normalizeProtocolState(client.state);
+        const raw = serializeObservedPacket(state, name, params);
+        const gate = selfGate;
+        if (typeof gate !== "function") {
+          observeOutgoing(state, name, params, raw);
+          return originalWrite.call(this, name, params);
+        }
+        const payload = raw ?? Buffer.alloc(0);
+        let outcome: PacketGateDecision | Promise<PacketGateDecision>;
+        try {
+          outcome = gate({
+            version: resolveVersion(),
+            state,
+            direction: "outgoing",
+            name,
+            packetId: packetIdFor(payload),
+            data: params ?? {},
+            raw: payload,
+            timestamp: now(),
+          });
+        } catch {
+          outcome = { action: "allow" };
+        }
+        const deliverAllowed = () => {
+          if (selfDisposed() || selfTerminal()) return;
+          observeOutgoing(state, name, params, raw);
+          try {
+            originalWrite.call(this, name, params);
+          } catch {
+            // The connection may have closed while the packet was paused.
+          }
+        };
+        if (isPromiseLike(outcome)) {
+          void Promise.resolve(outcome).then((decision) => {
+            if (!decision || decision.action === "allow") {
+              deliverAllowed();
+            } else if (decision.action === "replace") {
+              if (selfDisposed() || selfTerminal()) return;
+              deliverReplacement(this, state, name, decision.data, decision.raw);
+            }
+          }, deliverAllowed);
+          return;
+        }
+        if (!outcome || outcome.action === "allow") {
+          observeOutgoing(state, name, params, raw);
+          return originalWrite.call(this, name, params);
+        }
+        if (outcome.action === "drop") return;
+        if (outcome.action === "replace") {
+          deliverReplacement(this, state, name, outcome.data, outcome.raw);
+          return;
+        }
+        observeOutgoing(state, name, params, raw);
         return originalWrite.call(this, name, params);
       };
       try {
@@ -257,6 +498,42 @@ export class BotSession extends EventEmitter {
       ["cookie_request", onCookieRequest],
       ["store_cookie", onStoreCookie],
     );
+  }
+
+  private resolvePacketVersion(): string {
+    return typeof this.bot.version === "string" && this.bot.version
+      ? this.bot.version
+      : (this.info.version ?? this.info.requestedVersion);
+  }
+
+  private packetIdForRaw(raw: Buffer): number {
+    if (raw.length === 0) return 0;
+    try {
+      return packetIdFromBuffer(raw);
+    } catch {
+      return 0;
+    }
+  }
+
+  private serializeObservedPacket(
+    state: ProtocolState,
+    name: string,
+    data: unknown,
+  ): Buffer | undefined {
+    try {
+      return serializePacket({
+        version: this.resolvePacketVersion(),
+        state,
+        direction: "outgoing",
+        name,
+        data:
+          data && typeof data === "object" && !Array.isArray(data)
+            ? (data as Record<string, unknown>)
+            : {},
+      });
+    } catch {
+      return undefined;
+    }
   }
 
   private applyObjectData(entityId: number, objectData: number): void {
@@ -349,6 +626,14 @@ export class BotSession extends EventEmitter {
       }
     }
     this.rawClientWrite = null;
+    if (this.rawClientEmit && client && client.emit === this.rawClientEmit.wrapped) {
+      try {
+        client.emit = this.rawClientEmit.original;
+      } catch {
+        // The client may already be torn down.
+      }
+    }
+    this.rawClientEmit = null;
     const offClient = client?.removeListener ?? client?.off;
     if (typeof offClient === "function") {
       for (const [event, handler] of this.rawClientListeners) {
@@ -1007,6 +1292,46 @@ export class BotSession extends EventEmitter {
     return { name: packetName, sent: true };
   }
 
+  sendPlayRawPacket(raw: Buffer): {
+    name: "raw_payload";
+    sent: true;
+    rawBytes: number;
+    rawHex: string;
+  } {
+    this.requireReady("send a raw packet");
+    if (raw.length === 0) {
+      throw new BotError(
+        "invalid_raw_hex",
+        "Raw packet payload is empty",
+        "Pass at least one payload byte including the packet id.",
+      );
+    }
+    const client = this.bot._client;
+    if (typeof client?.writeRaw !== "function") {
+      throw new BotError(
+        "bot_send_failed",
+        "Raw packet send unavailable",
+        "This bot cannot write raw packet payloads.",
+      );
+    }
+    try {
+      client.writeRaw(Buffer.from(raw));
+    } catch (error) {
+      throw new BotError(
+        "bot_send_failed",
+        "Could not send raw packet payload",
+        humanizeError(error),
+      );
+    }
+    this.touch();
+    return {
+      name: "raw_payload",
+      sent: true,
+      rawBytes: raw.length,
+      rawHex: raw.toString("hex"),
+    };
+  }
+
   private requireEntityTarget(entityId: number): Record<string, any> {
     if (!Number.isInteger(entityId)) {
       throw new BotError(
@@ -1098,6 +1423,7 @@ export class BotSession extends EventEmitter {
   }
 
   dispose(): void {
+    this.disposed = true;
     this.manualDisconnect = true;
     this.navigator.dispose();
     this.clearControlState(true);

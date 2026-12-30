@@ -68,6 +68,8 @@ export interface PacketValidationResult {
   direction: PacketDirection;
   name: string;
   packetId: number | null;
+  /** True when the packet can be sent by send_packet / send_packet_sequence. */
+  sendable: boolean;
   data: Record<string, unknown>;
   errors: string[];
   warnings: string[];
@@ -406,6 +408,10 @@ function describeMapper(mappings: Record<string, string>): string {
   const shown = entries.slice(0, 8).map(([key, value]) => `${key}=${value}`);
   const suffix = entries.length > shown.length ? `, ... (${entries.length} total)` : "";
   return ` { ${shown.join(", ")}${suffix} }`;
+}
+
+export function describePacketSchema(schema: PacketSchemaNode): string {
+  return describeSchema(schema, 0);
 }
 
 function describeSchema(schema: PacketSchemaNode, depth = 0): string {
@@ -1266,6 +1272,7 @@ function errorResult(
     direction: input.direction,
     name: input.name,
     packetId: null,
+    sendable: input.state === "play" && input.direction === "outgoing",
     data: {},
     errors: [error.message],
     warnings: [],
@@ -1389,10 +1396,12 @@ export type PacketValidationEncodeResult =
       direction: PacketDirection;
       name: string;
       packetId: number;
+      sendable: boolean;
       data: Record<string, unknown>;
       raw: Buffer;
       errors: [];
       warnings: string[];
+      suggestions?: string[];
     }
   | {
       ok: false;
@@ -1401,6 +1410,7 @@ export type PacketValidationEncodeResult =
       direction: PacketDirection;
       name: string;
       packetId: number | null;
+      sendable: boolean;
       data: Record<string, unknown>;
       raw: null;
       errors: string[];
@@ -1408,100 +1418,97 @@ export type PacketValidationEncodeResult =
       suggestions?: string[];
     };
 
-/** Validate decoded packet data, then encode the normalized result for the wire. */
-export function validateAndEncodePacket(
-  input: PacketValidationInput,
-): PacketValidationEncodeResult {
-  const validation = validatePacketData(input);
-  if (!validation.ok || validation.packetId === null) {
-    return { ...validation, ok: false, raw: null };
-  }
-  try {
-    const raw = serializePacket({
-      version: validation.version,
-      state: validation.state,
-      direction: validation.direction,
-      name: validation.name,
-      data: validation.data,
-    });
-    return { ...validation, ok: true, packetId: validation.packetId, raw, errors: [] };
-  } catch (error) {
-    return {
-      ...validation,
-      ok: false,
-      packetId: validation.packetId,
-      raw: null,
-      errors: [
-        `Encoder rejected ${validation.name}: ${error instanceof Error ? error.message : String(error)}`,
-      ],
-    };
-  }
+interface PacketValidationWithRaw {
+  result: PacketValidationResult;
+  raw: Buffer | null;
 }
 
-export function validatePacketData(input: PacketValidationInput): PacketValidationResult {
+/** Validate decoded packet data and encode the normalized result once for the wire. */
+function validatePacketDataWithRaw(input: PacketValidationInput): PacketValidationWithRaw {
   if (!isSupportedVersion(input.version)) {
-    return errorResult(input, {
-      code: "invalid_version",
-      message: `Unsupported Minecraft version "${input.version}".`,
-      hint: "Call get_catalog for the supported version labels.",
-    });
+    return {
+      result: errorResult(input, {
+        code: "invalid_version",
+        message: `Unsupported Minecraft version "${input.version}".`,
+        hint: "Call get_catalog for the supported version labels.",
+      }),
+      raw: null,
+    };
   }
   const ctx = createContext(input.version, input.state, input.direction);
   if (!ctx) {
-    return errorResult(input, {
-      code: "invalid_version",
-      message: `Unsupported Minecraft version "${input.version}".`,
-      hint: "Call get_catalog for the supported version labels.",
-    });
+    return {
+      result: errorResult(input, {
+        code: "invalid_version",
+        message: `Unsupported Minecraft version "${input.version}".`,
+        hint: "Call get_catalog for the supported version labels.",
+      }),
+      raw: null,
+    };
   }
   const resolved = resolvePacketName(ctx, input.name);
   if (!resolved) {
     const suggestions = packetSuggestions(ctx, input.name);
-    return errorResult(input, {
-      code: "unknown_packet",
-      message: `Packet "${input.name}" is not defined for ${input.direction} ${input.state} in Minecraft ${input.version}.`,
-      hint: "Call get_syntax_packet with a packet name from get_packet_types, or check state and direction.",
-      ...(suggestions.length > 0 ? { suggestions } : {}),
-    });
+    return {
+      result: errorResult(input, {
+        code: "unknown_packet",
+        message: `Packet "${input.name}" is not defined for ${input.direction} ${input.state} in Minecraft ${input.version}.`,
+        hint: "Call get_syntax_packet with a packet name from get_packet_types, or check state and direction.",
+        ...(suggestions.length > 0 ? { suggestions } : {}),
+      }),
+      raw: null,
+    };
   }
   const packetId = ctx.mappings.get(resolved) ?? null;
   if (packetId === null) {
-    return errorResult(input, {
-      code: "unknown_packet",
-      message: `Packet "${resolved}" has no protocol id for ${input.direction} ${input.state} in Minecraft ${input.version}.`,
-    });
+    return {
+      result: errorResult(input, {
+        code: "unknown_packet",
+        message: `Packet "${resolved}" has no protocol id for ${input.direction} ${input.state} in Minecraft ${input.version}.`,
+      }),
+      raw: null,
+    };
   }
   const rawDefinition = ctx.types[`packet_${resolved}`];
   if (rawDefinition === undefined) {
-    return errorResult(input, {
-      code: "packet_definition_missing",
-      message: `Protocol data has no definition for packet "${resolved}" in ${input.direction} ${input.state} for Minecraft ${input.version}.`,
-    });
+    return {
+      result: errorResult(input, {
+        code: "packet_definition_missing",
+        message: `Protocol data has no definition for packet "${resolved}" in ${input.direction} ${input.state} for Minecraft ${input.version}.`,
+      }),
+      raw: null,
+    };
   }
   const schema = packetContainerSchema(rawDefinition, ctx);
   const errors: string[] = [];
   const warnings: string[] = [];
+  const sendable = input.state === "play" && input.direction === "outgoing";
   if (!isRecord(input.data)) {
     errors.push("Packet data must be a JSON object.");
     return {
-      ok: false,
-      version: input.version,
-      state: input.state,
-      direction: input.direction,
-      name: resolved,
-      packetId,
-      data: {},
-      errors,
-      warnings,
+      result: {
+        ok: false,
+        version: input.version,
+        state: input.state,
+        direction: input.direction,
+        name: resolved,
+        packetId,
+        sendable,
+        data: {},
+        errors,
+        warnings,
+      },
+      raw: null,
     };
   }
   const normalized =
     schema.kind === "container"
       ? normalizeContainerFields(schema.fields, input.data, "", ctx, errors, warnings, 0)
       : input.data;
+  let raw: Buffer | null = null;
   if (errors.length === 0) {
     try {
-      serializePacket({
+      raw = serializePacket({
         version: input.version,
         state: input.state,
         direction: input.direction,
@@ -1515,14 +1522,39 @@ export function validatePacketData(input: PacketValidationInput): PacketValidati
     }
   }
   return {
-    ok: errors.length === 0,
-    version: input.version,
-    state: input.state,
-    direction: input.direction,
-    name: resolved,
-    packetId,
-    data: normalized,
-    errors,
-    warnings,
+    result: {
+      ok: errors.length === 0,
+      version: input.version,
+      state: input.state,
+      direction: input.direction,
+      name: resolved,
+      packetId,
+      sendable,
+      data: normalized,
+      errors,
+      warnings,
+    },
+    raw: errors.length === 0 ? raw : null,
   };
+}
+
+/** Validate decoded packet data, then encode the normalized result for the wire. */
+export function validateAndEncodePacket(
+  input: PacketValidationInput,
+): PacketValidationEncodeResult {
+  const { result, raw } = validatePacketDataWithRaw(input);
+  if (!result.ok || result.packetId === null || raw === null) {
+    return { ...result, ok: false, packetId: result.packetId, raw: null };
+  }
+  return {
+    ...result,
+    ok: true,
+    packetId: result.packetId,
+    raw,
+    errors: [],
+  };
+}
+
+export function validatePacketData(input: PacketValidationInput): PacketValidationResult {
+  return validatePacketDataWithRaw(input).result;
 }

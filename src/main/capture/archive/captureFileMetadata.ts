@@ -33,6 +33,9 @@ const PROVENANCE_REASONS: readonly PacketProvenanceReason[] = [
   "script_sent",
   "script_rewritten",
   "intercept_rewritten",
+  "session_control",
+  "client_injection",
+  "raw_injection",
 ];
 
 /* ------------------------------------------------------------------ */

@@ -101,12 +101,27 @@ export interface PacketWaitInput extends PacketQuery {
   count: number;
   lookbackMs: number;
   includeData: boolean;
+  includeRawHex: boolean;
 }
 
 export interface SessionPacketListInput extends PacketQuery {
   limit: number;
   order: "newest" | "oldest";
   includeData: boolean;
+  includeRawHex: boolean;
+  afterSequence?: number;
+  sinceMs?: number;
+}
+
+export interface PacketSequenceStepInput {
+  name: string;
+  data: Record<string, unknown>;
+  delayMs?: number;
+}
+
+export interface SendPacketSequenceInput {
+  packets: PacketSequenceStepInput[];
+  stopOnError: boolean;
 }
 
 export interface ChatWaitInput {
@@ -223,12 +238,40 @@ function emptyScoreboard(): BotScoreboardState {
   return { sidebar: null, list: null, belowName: null };
 }
 
-function serializePacketEvent(event: SessionPacketEvent, includeData: boolean) {
-  const { data, ...metadata } = event;
+function serializePacketEvent(
+  event: SessionPacketEvent,
+  includeData: boolean,
+  includeRawHex = false,
+) {
+  const { data, raw, ...metadata } = event;
   return {
     ...metadata,
+    ...(raw
+      ? {
+          rawBytes: raw.length,
+          ...(includeRawHex ? { rawHex: raw.toString("hex") } : {}),
+        }
+      : {}),
     ...(includeData ? { data: toJsonSafe(data) } : {}),
   };
+}
+
+function describeSequenceError(error: unknown): {
+  code?: string;
+  title?: string;
+  message: string;
+  hint?: string;
+} {
+  if (error instanceof BotError) {
+    return {
+      code: error.code,
+      title: error.title,
+      message: error.message,
+      ...(error.hint ? { hint: error.hint } : {}),
+    };
+  }
+  if (error instanceof Error) return { message: error.message };
+  return { message: String(error) };
 }
 
 /**
@@ -963,6 +1006,245 @@ export class ActiveSessionService {
     throw noActiveSessionError();
   }
 
+  async sendUnsafeRawPacket(raw: Buffer): Promise<{
+    source: "bot" | "session";
+    username: string;
+    name: string;
+    sent: true;
+    validated: false;
+    raw: true;
+    rawBytes: number;
+    rawHex: string;
+  }> {
+    const target = this.resolveTarget();
+    if (target === "bot") {
+      return {
+        source: "bot",
+        ...this.bots.sendPlayRawPacket(raw),
+        validated: false,
+        raw: true,
+      };
+    }
+    if (target === "session") {
+      const result = await this.sessions.sendPlayRawPacket(raw);
+      return {
+        source: "session",
+        username: this.targetUsername("session"),
+        ...result,
+        validated: false,
+        raw: true,
+      };
+    }
+    throw noActiveSessionError();
+  }
+
+  async injectClientPacket(
+    name: string,
+    data: Record<string, unknown>,
+  ): Promise<{
+    source: "session";
+    username: string;
+    name: string;
+    sent: true;
+    version: string;
+    packetId: number;
+    validated: true;
+    warnings: string[];
+  }> {
+    const target = this.resolveLiveTarget();
+    if (target !== "session") {
+      throw new BotError(
+        "proxied_session_required",
+        "Proxied session required",
+        "Clientbound injection writes a synthetic packet to the local Minecraft client, so a proxied session must be active.",
+        "Connect a Minecraft client through the Cheese proxy; launched Mineflayer bots have no local client to inject into.",
+      );
+    }
+    const version = this.getActiveVersion();
+    if (!version) {
+      throw new BotError(
+        "session_version_unavailable",
+        "Session version unavailable",
+        "Cheese could not determine the active session's Minecraft version for packet validation.",
+        "Wait for the session to connect, then check get_state.",
+      );
+    }
+    const validation = validatePacketData({
+      version,
+      state: "play",
+      direction: "incoming",
+      name,
+      data,
+    });
+    if (!validation.ok || validation.packetId === null) {
+      throw new BotError(
+        "invalid_packet_syntax",
+        "Invalid packet syntax",
+        validation.errors.join(" ") || `Packet "${name}" did not pass syntax validation.`,
+        "Call get_syntax_packet with direction incoming and validate_packet with direction incoming, fix the reported errors, or check the active version.",
+        {
+          version,
+          packet: validation.name,
+          direction: "incoming",
+          errors: validation.errors,
+          warnings: validation.warnings,
+          ...(validation.suggestions ? { suggestions: validation.suggestions } : {}),
+        },
+      );
+    }
+    const result = await this.sessions.injectClientPacket(validation.name, validation.data);
+    return {
+      source: "session",
+      username: this.targetUsername("session"),
+      ...result,
+      version,
+      packetId: validation.packetId,
+      validated: true,
+      warnings: [
+        ...validation.warnings,
+        "Synthetic clientbound packet injected into the local Minecraft client only; the server did not send it and may not know about resulting client state.",
+      ],
+    };
+  }
+
+  async sendPacketSequence(input: SendPacketSequenceInput): Promise<{
+    source: SessionPacketSource;
+    username: string;
+    version: string;
+    ok: boolean;
+    total: number;
+    sent: number;
+    failed: number;
+    skipped: number;
+    waitedMs: number;
+    warnings: string[];
+    steps: Array<{
+      index: number;
+      name: string;
+      delayMs: number;
+      status: "sent" | "failed" | "skipped";
+      sent: boolean;
+      packetId: number | null;
+      warnings: string[];
+      error?: { code?: string; title?: string; message: string; hint?: string };
+      reason?: string;
+    }>;
+  }> {
+    const target = this.resolveTarget();
+    if (!target) throw noActiveSessionError();
+    const version = this.getActiveVersion();
+    if (!version) {
+      throw new BotError(
+        "session_version_unavailable",
+        "Session version unavailable",
+        "Cheese could not determine the active session's Minecraft version for packet validation.",
+        "Wait for the session to connect, then check get_state.",
+      );
+    }
+    const preflight = input.packets.map((step, index) => {
+      const validation = validatePacketData({
+        version,
+        state: "play",
+        direction: "outgoing",
+        name: step.name,
+        data: step.data,
+      });
+      return { index, step, validation };
+    });
+    const failures = preflight
+      .filter((entry) => !entry.validation.ok || entry.validation.packetId === null)
+      .map((entry) => ({
+        index: entry.index,
+        name: entry.validation.name,
+        errors: entry.validation.errors,
+        warnings: entry.validation.warnings,
+        ...(entry.validation.suggestions ? { suggestions: entry.validation.suggestions } : {}),
+      }));
+    if (failures.length > 0) {
+      throw new BotError(
+        "invalid_packet_syntax",
+        "Invalid packet sequence syntax",
+        `Packet sequence validation failed for ${failures.length} of ${input.packets.length} step(s); no packets were sent.`,
+        "Call validate_packet or get_syntax_packet for each step, fix the reported errors, or use send_unsafe_packet for individual unchecked sends.",
+        { version, sent: 0, failures },
+      );
+    }
+    const username = this.targetUsername(target);
+    const startedAt = Date.now();
+    const steps: Array<{
+      index: number;
+      name: string;
+      delayMs: number;
+      status: "sent" | "failed" | "skipped";
+      sent: boolean;
+      packetId: number | null;
+      warnings: string[];
+      error?: { code?: string; title?: string; message: string; hint?: string };
+      reason?: string;
+    }> = [];
+    let sent = 0;
+    let failed = 0;
+    let skipped = 0;
+    let stopped = false;
+    for (const entry of preflight) {
+      const { index, step, validation } = entry;
+      const delayMs = Math.max(0, Math.trunc(step.delayMs ?? 0));
+      const base = {
+        index,
+        name: validation.name,
+        delayMs,
+        packetId: validation.packetId,
+        warnings: validation.warnings,
+      };
+      if (stopped) {
+        skipped += 1;
+        steps.push({
+          ...base,
+          status: "skipped",
+          sent: false,
+          reason: "Skipped because an earlier step failed and stop_on_error is true.",
+        });
+        continue;
+      }
+      if (delayMs > 0) {
+        await new Promise<void>((resolve) => setTimeout(resolve, delayMs));
+      }
+      try {
+        if (target === "bot") {
+          this.bots.sendPlayPacket(validation.name, validation.data);
+        } else {
+          await this.sessions.sendPlayPacket(validation.name, validation.data);
+        }
+        sent += 1;
+        steps.push({ ...base, status: "sent", sent: true });
+      } catch (error) {
+        failed += 1;
+        steps.push({
+          ...base,
+          status: "failed",
+          sent: false,
+          error: describeSequenceError(error),
+        });
+        if (input.stopOnError) stopped = true;
+      }
+    }
+    return {
+      source: target,
+      username,
+      version,
+      ok: failed === 0,
+      total: steps.length,
+      sent,
+      failed,
+      skipped,
+      waitedMs: Math.max(0, Date.now() - startedAt),
+      warnings: [
+        "Raw packet sequence sent to the live server; syntax validation cannot guarantee the server will accept or safely handle each step.",
+      ],
+      steps,
+    };
+  }
+
   async waitForPacket(input: PacketWaitInput): Promise<{
     source: SessionPacketSource;
     found: boolean;
@@ -987,7 +1269,9 @@ export class ActiveSessionService {
       cancelled: result.cancelled,
       waitedMs: result.waitedMs,
       count: result.packets.length,
-      packets: result.packets.map((event) => serializePacketEvent(event, input.includeData)),
+      packets: result.packets.map((event) =>
+        serializePacketEvent(event, input.includeData, input.includeRawHex),
+      ),
       latestSequence: result.latestSequence,
     };
   }
@@ -1012,7 +1296,11 @@ export class ActiveSessionService {
       };
     }
     const predicate = buildPacketQueryPredicate(input);
-    const matching = this.packetMonitor.snapshot(source).filter(predicate);
+    const matching = this.packetMonitor.snapshot(source).filter((event) => {
+      if (input.afterSequence !== undefined && event.sequence <= input.afterSequence) return false;
+      if (input.sinceMs !== undefined && event.timestamp < input.sinceMs) return false;
+      return predicate(event);
+    });
     const ordered =
       input.order === "newest"
         ? [...matching].sort((left, right) => right.sequence - left.sequence)
@@ -1026,7 +1314,27 @@ export class ActiveSessionService {
       limit,
       packets: ordered
         .slice(0, limit)
-        .map((event) => serializePacketEvent(event, input.includeData)),
+        .map((event) => serializePacketEvent(event, input.includeData, input.includeRawHex)),
+    };
+  }
+
+  clearSessionPackets(): {
+    source: SessionPacketSource | null;
+    cleared: number;
+    latestSequence: number;
+  } {
+    const source = this.resolveLiveTarget();
+    if (!source) {
+      return {
+        source: null,
+        cleared: 0,
+        latestSequence: this.packetMonitor.latestSequence,
+      };
+    }
+    return {
+      source,
+      cleared: this.packetMonitor.clearEvents(source),
+      latestSequence: this.packetMonitor.latestSequence,
     };
   }
 

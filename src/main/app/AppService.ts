@@ -192,6 +192,9 @@ export class AppService {
         this.proxyLifecycle.sendSessionControl("outgoing", name, data),
       sendClientPacket: (name, data) =>
         this.proxyLifecycle.sendSessionControl("incoming", name, data),
+      sendClientInjection: (name, data) =>
+        this.proxyLifecycle.sendSessionClientInjection(name, data),
+      sendRawPacket: (raw) => this.proxyLifecycle.sendSessionRaw(raw),
       sendChat: (text) => this.proxyLifecycle.sendSessionChat(text),
     });
     this.proxyLifecycle = new ProxyLifecycleService({
@@ -255,6 +258,8 @@ export class AppService {
       bedrockSamplesPath: options.botRenderAssetsPath ?? null,
       renderService: this.renderService,
       packetMonitor: this.packetMonitor,
+      gatePacket: (input) => this.interceptService.gate(input),
+      onSessionEnded: () => this.interceptService.sessionEnded(),
       onChanged: (snapshot) => this.emit("botsChanged", { snapshot }),
     });
     this.activeSession = new ActiveSessionService(

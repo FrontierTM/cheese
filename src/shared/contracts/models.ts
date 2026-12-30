@@ -133,7 +133,9 @@ export type PacketProvenanceReason =
   | "script_sent"
   | "script_rewritten"
   | "intercept_rewritten"
-  | "session_control";
+  | "session_control"
+  | "client_injection"
+  | "raw_injection";
 
 /**
  * Origin provenance for one captured packet. Direction identifies the leg the

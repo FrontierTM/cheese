@@ -36,6 +36,19 @@ const handSchema = z
   .default("main")
   .describe("Which hand to use (default main).");
 
+function parseRawHexPayload(value: string): Buffer {
+  const normalized = value.trim().replace(/^0x/i, "").replace(/\s+/g, "");
+  if (!normalized || normalized.length % 2 !== 0 || !/^[0-9a-f]+$/i.test(normalized)) {
+    throw new CheeseToolError({
+      code: "invalid_raw_hex",
+      title: "Invalid raw packet payload",
+      message: "raw_hex must be a non-empty even-length hexadecimal payload (packet id + body).",
+      hint: "Pass hex such as 0a01 or 0a 01. Include the packet id as the first byte(s).",
+    });
+  }
+  return Buffer.from(normalized, "hex");
+}
+
 export function registerSessionActionTools(server: McpServer, backend: AppService): void {
   registerJsonTool(
     server,
@@ -543,7 +556,7 @@ export function registerSessionActionTools(server: McpServer, backend: AppServic
     {
       title: "Validate and send a serverbound play packet",
       description:
-        "Validate one serverbound play-state packet name and decoded fields against the active bot or proxied session's Minecraft version, then send it to the live server. Validation checks required/conditional fields, mapper values, bitfields, arrays, buffers, and 64-bit integers, normalizes JSON-friendly values (decimal strings or $cheese bigint tags for 64-bit integers, hex strings or $cheese bytes tags for binary fields), and runs a dry-run encode. Invalid syntax is rejected with invalid_packet_syntax and nothing is sent. Valid packets return warnings for unknown/ignored fields plus a live-server warning. Call get_syntax_packet for the exact field schema and example first. This is an advanced debugging tool: it can move the player, modify inventory, or change server state.",
+        "Validate one serverbound play-state packet name and decoded fields against the active bot or proxied session's Minecraft version, then send it to the live server. Validation checks required/conditional fields, mapper values, bitfields, arrays, buffers, and 64-bit integers, normalizes JSON-friendly values (decimal strings or $cheese bigint tags for 64-bit integers, hex strings or $cheese bytes tags for binary fields), and runs a dry-run encode. Invalid syntax is rejected with invalid_packet_syntax and nothing is sent. Valid packets return warnings for unknown/ignored fields plus a live-server warning. Call get_syntax_packet for the exact field schema and example and validate_packet to dry-run fields first. This is an advanced debugging tool: it can move the player, modify inventory, or change server state.",
       inputSchema: z.object({
         name: z
           .string()
@@ -568,27 +581,154 @@ export function registerSessionActionTools(server: McpServer, backend: AppServic
 
   registerJsonTool(
     server,
-    "send_unsafe_packet",
+    "send_packet_sequence",
     {
-      title: "Send an unchecked serverbound play packet",
+      title: "Validate and send a sequence of serverbound play packets",
       description:
-        "Send one serverbound play-state packet from the active Mineflayer bot or proxied Minecraft session without syntax validation or field normalization. Cheese passes the packet name and data straight to the session's protocol encoder: unknown packet names, missing/unknown fields, or invalid values may be encoded unpredictably or rejected by the encoder. Use send_packet with get_syntax_packet for normal validated sends; use this only for deliberate malformed-packet/server-bug testing. This can change live server state.",
+        "Validate every packet in an ordered sequence against the active bot or proxied session's Minecraft version before sending anything, then send them in order with optional per-step delays. If any step fails validation, the whole call is rejected with invalid_packet_syntax and nothing is sent. Valid steps are normalized like send_packet, and each step reports sent/failed/skipped status, packetId, and validation warnings. delay_ms is waited before that step (0–10000 ms, default 0); total packets 1–50. stop_on_error (default true) skips remaining steps after a runtime send failure; set false to continue. Returns ok, sent/failed/skipped counts, waitedMs, a live-server caution, and per-step results. Useful for multi-packet GUI transactions, drag clicks, and protocol-order tests. Call validate_packet or get_syntax_packet first; this can change live server state.",
+      inputSchema: z.object({
+        packets: z
+          .array(
+            z.object({
+              name: z
+                .string()
+                .min(1)
+                .max(120)
+                .describe(
+                  "Serverbound play packet name (for example client_command or window_click).",
+                ),
+              data: z
+                .record(z.string(), z.unknown())
+                .default({})
+                .describe(
+                  "Decoded packet fields matching get_syntax_packet for the active version.",
+                ),
+              delay_ms: z
+                .number()
+                .int()
+                .min(0)
+                .max(10_000)
+                .default(0)
+                .describe("Delay in milliseconds waited before sending this step (default 0)."),
+            }),
+          )
+          .min(1)
+          .max(50),
+        stop_on_error: z
+          .boolean()
+          .default(true)
+          .describe(
+            "Skip remaining steps if a step fails at send time (default true); set false to continue.",
+          ),
+      }),
+      annotations: DESTRUCTIVE_ANNOTATIONS,
+    },
+    async ({ packets, stop_on_error }) => {
+      try {
+        return await backend.getActiveSessionService().sendPacketSequence({
+          packets: packets.map((packet) => ({
+            name: packet.name,
+            data: packet.data,
+            delayMs: packet.delay_ms,
+          })),
+          stopOnError: stop_on_error,
+        });
+      } catch (error) {
+        throw toCheeseError(error);
+      }
+    },
+  );
+
+  registerJsonTool(
+    server,
+    "inject_client_packet",
+    {
+      title: "Inject a synthetic clientbound play packet into the proxied client",
+      description:
+        'Validate a clientbound (incoming) play-state packet against the active proxied session\'s Minecraft version and inject it into the local Minecraft client only, without sending anything to the server. Useful for testing GUIs, scoreboards, chat, titles, and HUD rendering without a cooperating server (for example system_chat, open_window, scoreboard_objective, scoreboard_score, scoreboard_display_objective, set_title_text, set_title_subtitle, set_title_time). The packet is validated/normalized and encoded like send_packet, written to the real local client, and fed into Cheese\'s packet-derived observer/HUD/renderer so get_chat, get_window, get_scoreboard, get_hud, and screenshots reflect it. Only works when a proxied session is active (not a launched bot); nothing is sent upstream. Use get_syntax_packet and validate_packet with direction incoming to see field names and example data for the active version. NBT component fields (for example system_chat content, titles, and open_window windowTitle) use prismarine-nbt JSON such as {"type":"compound","value":{"text":{"type":"string","value":"Hello"}}}; validate_packet cannot check NBT internals. This can desynchronize the local client from the server until the next server update.',
       inputSchema: z.object({
         name: z
           .string()
           .min(1)
           .max(120)
-          .describe("Packet name passed directly to the session protocol encoder."),
+          .describe("Clientbound play packet name (for example system_chat or open_window)."),
         data: z
           .record(z.string(), z.unknown())
           .default({})
-          .describe("Raw decoded fields passed directly to the session protocol encoder."),
+          .describe(
+            "Decoded clientbound packet fields matching get_syntax_packet direction=incoming.",
+          ),
       }),
-      annotations: DESTRUCTIVE_ANNOTATIONS,
+      annotations: WRITE_ANNOTATIONS,
     },
     async ({ name, data }) => {
       try {
-        return await backend.getActiveSessionService().sendUnsafePacket(name, data);
+        return await backend.getActiveSessionService().injectClientPacket(name, data);
+      } catch (error) {
+        throw toCheeseError(error);
+      }
+    },
+  );
+
+  registerJsonTool(
+    server,
+    "send_unsafe_packet",
+    {
+      title: "Send an unchecked serverbound play packet or raw payload",
+      description:
+        "Send one serverbound play-state packet without syntax validation or field normalization. With name + data, Cheese passes the decoded name/fields straight to the session's protocol encoder (unknown names, missing/unknown fields, or invalid values may encode unpredictably or be rejected). With raw_hex instead of name/data, Cheese parses even-length hex payload bytes (packet id + body, optional 0x prefix/spaces) and writes them directly to the active bot or proxied session's upstream connection, bypassing both the schema and encoder for true raw-payload injection. Exactly one of raw_hex or name/data must be provided. Returns validated: false (and raw: true plus rawBytes/rawHex for raw payloads). Use send_packet/validate_packet with get_syntax_packet for normal validated sends; use this only for deliberate malformed-packet/server-bug testing. This can change live server state.",
+      inputSchema: z.object({
+        name: z
+          .string()
+          .min(1)
+          .max(120)
+          .optional()
+          .describe(
+            "Packet name passed directly to the session protocol encoder; required without raw_hex.",
+          ),
+        data: z
+          .record(z.string(), z.unknown())
+          .optional()
+          .describe(
+            "Decoded fields passed directly to the session protocol encoder; omit with raw_hex.",
+          ),
+        raw_hex: z
+          .string()
+          .min(2)
+          .max(2_097_152)
+          .optional()
+          .describe(
+            "Raw payload bytes (packet id + body) as even-length hex, written directly without encoder validation. Cannot be combined with name/data.",
+          ),
+      }),
+      annotations: DESTRUCTIVE_ANNOTATIONS,
+    },
+    async ({ name, data, raw_hex }) => {
+      if (raw_hex !== undefined) {
+        if (name !== undefined || data !== undefined) {
+          throw new CheeseToolError({
+            code: "invalid_packet_request",
+            title: "Conflicting packet input",
+            message: "Pass either raw_hex or name/data to send_unsafe_packet, not both.",
+            hint: "Use raw_hex alone for raw payload injection, or name + data for encoder pass-through.",
+          });
+        }
+        const raw = parseRawHexPayload(raw_hex);
+        try {
+          return await backend.getActiveSessionService().sendUnsafeRawPacket(raw);
+        } catch (error) {
+          throw toCheeseError(error);
+        }
+      }
+      if (name === undefined) {
+        throw new CheeseToolError({
+          code: "invalid_packet_name",
+          title: "Packet name is required",
+          message: "Pass name + data, or pass raw_hex for raw payload injection.",
+        });
+      }
+      try {
+        return await backend.getActiveSessionService().sendUnsafePacket(name, data ?? {});
       } catch (error) {
         throw toCheeseError(error);
       }

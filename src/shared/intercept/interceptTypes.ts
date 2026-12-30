@@ -82,7 +82,7 @@ export function createDefaultInterceptRule(now = 0): InterceptRule {
   return {
     id: DEFAULT_INTERCEPT_RULE_ID,
     name: "All packets",
-    description: "Pause every relayed packet.",
+    description: "Pause every proxied or bot packet.",
     enabled: true,
     direction: "both",
     state: "any",

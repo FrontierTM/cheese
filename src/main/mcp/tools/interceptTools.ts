@@ -73,7 +73,7 @@ export function registerInterceptTools(server: McpServer, backend: AppService): 
     {
       title: "Get intercept configuration and queue",
       description:
-        "Return the live interception snapshot: enabled state, pause rules, held packet metadata in queue order (the head is paused, the rest are queued), and the paused packet id. Intercepted packets are displayed in Monitor; only the paused head can be fetched, edited, resumed, or dropped.",
+        "Return the live interception snapshot: enabled state, pause rules, held packet metadata in queue order (the head is paused, the rest are queued), and the paused packet id. The shared queue intercepts proxied relay traffic and the active Mineflayer bot's incoming/outgoing packets. Intercepted packets are displayed in Monitor; only the paused head can be fetched, edited, resumed, or dropped.",
       inputSchema: z.object({}),
       annotations: READ_ONLY_ANNOTATIONS,
     },
@@ -86,7 +86,7 @@ export function registerInterceptTools(server: McpServer, backend: AppService): 
     {
       title: "Turn packet interception on or off",
       description:
-        "Enable or disable live packet interception. When enabled, every relayed packet matching an enabled pause rule pauses and all later packets freeze behind it until resumed or dropped. Disabling interception immediately forwards all held packets unchanged. Use deliberately on an active session because matching traffic cannot continue until it is resolved.",
+        "Enable or disable live packet interception for the active session (proxied relay traffic or a Mineflayer bot's incoming/outgoing packets). When enabled, every packet matching an enabled pause rule pauses and all later packets freeze behind it until resumed or dropped. Disabling interception immediately forwards all held packets unchanged. Use deliberately on an active session because matching traffic cannot continue until it is resolved.",
       inputSchema: z.object({
         enabled: z.boolean().describe("True to pause matching live packets, false to release all."),
       }),
@@ -101,7 +101,7 @@ export function registerInterceptTools(server: McpServer, backend: AppService): 
     {
       title: "Create or update an intercept pause rule",
       description:
-        "Create or replace one pause rule that decides which relayed packets interception freezes. Without originalId a new rule is created (enabled defaults to true); with originalId an existing rule is updated and omitted description/enabled keep their current values. Rules take effect immediately, including for already queued packets.",
+        "Create or replace one pause rule that decides which proxied relay or bot packets interception freezes. Without originalId a new rule is created (enabled defaults to true); with originalId an existing rule is updated and omitted description/enabled keep their current values. Rules take effect immediately, including for already queued packets.",
       inputSchema: z.object({
         rule: ruleInputSchema,
         originalId: z
@@ -184,7 +184,7 @@ export function registerInterceptTools(server: McpServer, backend: AppService): 
     {
       title: "Get the paused intercept packet",
       description:
-        'Return the paused head packet\'s metadata, rawHex, and decoded data as editable JSON. JSON uses lossless $cheese tags for 64-bit integers ({"$cheese":"bigint","v":"123"}) and byte arrays ({"$cheese":"bytes","v":"0a0b"}). Queued packets behind the head are metadata-only in get_intercept_snapshot and cannot be fetched until they become the paused head.',
+        'Return the paused head packet\'s metadata, rawHex, and decoded data as editable JSON for proxied relay or bot traffic. JSON uses lossless $cheese tags for 64-bit integers ({"$cheese":"bigint","v":"123"}) and byte arrays ({"$cheese":"bytes","v":"0a0b"}). Queued packets behind the head are metadata-only in get_intercept_snapshot and cannot be fetched until they become the paused head.',
       inputSchema: z.object({ id: z.string().describe(pausedIdDescription) }),
       annotations: READ_ONLY_ANNOTATIONS,
     },
@@ -197,7 +197,7 @@ export function registerInterceptTools(server: McpServer, backend: AppService): 
     {
       title: "Resume (forward) the paused intercept packet",
       description:
-        "Resume the paused head packet, optionally with edited JSON in dataJson; omit or null dataJson to forward the original wire bytes unchanged. JSON uses $cheese tags for BigInt/bytes; plain integer numbers/strings in former BigInt/Long fields and hex strings in former byte fields are coerced automatically. Edited dataJson is validated against the packet schema for its version, state, direction, and name (required/conditional fields, mapper values, bitfields, arrays, buffers, 64-bit integers) and normalized before encoding; invalid syntax is rejected with invalid_packet_syntax and leaves the packet paused. Set unsafe: true to bypass validation and field normalization for deliberate malformed-packet testing. Invalid JSON or a codec error leaves the packet paused and returns the error. Resuming forwards this packet and releases queued packets in order until the next rule match pauses.",
+        "Resume the paused head packet for proxied relay or bot traffic, optionally with edited JSON in dataJson; omit or null dataJson to forward/replay the original packet unchanged. JSON uses $cheese tags for BigInt/bytes; plain integer numbers/strings in former BigInt/Long fields and hex strings in former byte fields are coerced automatically. Edited dataJson is validated against the packet schema for its version, state, direction, and name (required/conditional fields, mapper values, bitfields, arrays, buffers, 64-bit integers) and normalized before encoding; invalid syntax is rejected with invalid_packet_syntax and leaves the packet paused. Set unsafe: true to bypass validation and field normalization for deliberate malformed-packet testing. Invalid JSON or a codec error leaves the packet paused and returns the error. Resuming forwards the packet to the proxy relay target, or delivers the re-encoded raw bytes/decoded event through the bot client path, then releases queued packets in order until the next rule match pauses.",
       inputSchema: z.object({
         id: z.string().describe(pausedIdDescription),
         dataJson: z
@@ -235,7 +235,7 @@ export function registerInterceptTools(server: McpServer, backend: AppService): 
     {
       title: "Drop the paused intercept packet",
       description:
-        "Discard the paused head packet without forwarding it, then release queued packets in order until the next rule match pauses. This permanently drops the packet from live traffic.",
+        "Discard the paused head packet without forwarding it (proxied relay or bot traffic), then release queued packets in order until the next rule match pauses. This permanently drops the packet from live traffic.",
       inputSchema: z.object({ id: z.string().describe(pausedIdDescription) }),
       annotations: DESTRUCTIVE_ANNOTATIONS,
     },

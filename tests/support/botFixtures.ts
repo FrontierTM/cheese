@@ -123,6 +123,7 @@ export interface FakeBotFixture {
   bot: MineflayerBot;
   sent: string[];
   outgoingPackets: Array<{ name: string; params: unknown }>;
+  rawOutgoingPackets: Buffer[];
   clickedSlots: Array<{ slot: number; mouseButton: number; mode: number }>;
   closedWindows: number[];
   controlStates: Record<string, boolean>;
@@ -151,6 +152,7 @@ export function createFakeMineflayerBot(options: FakeBotFixtureOptions = {}): Fa
   const synthetic = options.withWorld === false ? null : createSyntheticWorld(version);
   const sent: string[] = [];
   const outgoingPackets: Array<{ name: string; params: unknown }> = [];
+  const rawOutgoingPackets: Buffer[] = [];
   const clickedSlots: Array<{ slot: number; mouseButton: number; mode: number }> = [];
   const closedWindows: number[] = [];
   const controlStates: Record<string, boolean> = {};
@@ -235,6 +237,9 @@ export function createFakeMineflayerBot(options: FakeBotFixtureOptions = {}): Fa
       write: (name: string, params?: unknown) => {
         outgoingPackets.push({ name, params });
         return true;
+      },
+      writeRaw: (buffer: Buffer) => {
+        rawOutgoingPackets.push(Buffer.from(buffer));
       },
     });
     get world() {
@@ -452,6 +457,7 @@ export function createFakeMineflayerBot(options: FakeBotFixtureOptions = {}): Fa
     bot: new FakeBot() as unknown as MineflayerBot,
     sent,
     outgoingPackets,
+    rawOutgoingPackets,
     clickedSlots,
     closedWindows,
     controlStates,

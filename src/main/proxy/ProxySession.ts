@@ -10,10 +10,13 @@ import {
   loadVersionData,
   offlineUuid,
   type ProtocolClient,
+  packetIdFromBuffer,
   protocol,
   toProtocolState,
 } from "@/main/protocol/catalog";
+import { deserializePacket } from "@/main/protocol/packetSerialize";
 import { validatePacketData } from "@/main/protocol/packetSyntax";
+import { readPacketMappings } from "@/main/protocol/packetTypes";
 import { ChatSigner } from "@/main/proxy/chat/chatSigning";
 import { ProxyChatController } from "@/main/proxy/controllers/ProxyChatController";
 import { ProxyLoginController } from "@/main/proxy/controllers/ProxyLoginController";
@@ -337,13 +340,27 @@ export class ProxySession {
         reason: `Could not encode ${packetName}: ${error instanceof Error ? error.message : String(error)}`,
       };
     }
+    let capturedData = packetData;
+    if (direction === "incoming" && reason === "client_injection") {
+      try {
+        const decoded = deserializePacket({
+          version: this.options.version,
+          state: resolvedState,
+          direction,
+          raw,
+        });
+        if (decoded.name === packetName) capturedData = decoded.data;
+      } catch {
+        // Keep the validated data if decoding fails; the local client still gets the bytes.
+      }
+    }
     target.writeRaw(raw);
     this.relay.capture(
       direction,
       resolvedState,
       packetName,
       raw,
-      packetData,
+      capturedData,
       proxyGenerated(reason),
     );
     return { ok: true, state: resolvedState };
@@ -357,6 +374,57 @@ export class ProxySession {
   ): { ok: true } | { ok: false; reason: string } {
     const result = this.sendGenerated(direction, "play", name, data, "session_control", true);
     return result.ok ? { ok: true } : result;
+  }
+
+  /** Inject a validated synthetic clientbound play packet into the local client only. */
+  sendSessionClientInjection(
+    name: string,
+    data: Record<string, unknown>,
+  ): { ok: true } | { ok: false; reason: string } {
+    const result = this.sendGenerated("incoming", "play", name, data, "client_injection", false);
+    return result.ok ? { ok: true } : result;
+  }
+
+  /** Write raw payload bytes (packet id + body) directly to the upstream server. */
+  sendSessionRaw(raw: Buffer): { ok: true } | { ok: false; reason: string } {
+    if (this.ended || this.finishing) {
+      return { ok: false, reason: "The session is no longer active." };
+    }
+    if (!this.upstream || this.upstream.ended || this.upstreamState !== "play") {
+      return { ok: false, reason: "The upstream server is not connected in play state." };
+    }
+    if (raw.length === 0) {
+      return { ok: false, reason: "Raw packet payload is empty." };
+    }
+    try {
+      this.upstream.writeRaw(Buffer.from(raw));
+    } catch (error) {
+      return {
+        ok: false,
+        reason: `Could not write raw packet: ${error instanceof Error ? error.message : String(error)}`,
+      };
+    }
+    let packetId: number | null = null;
+    try {
+      packetId = packetIdFromBuffer(raw);
+    } catch {
+      packetId = null;
+    }
+    const name =
+      packetId === null
+        ? "raw_payload"
+        : (readPacketMappings(this.options.version, "play", "outgoing").find(
+            (entry) => entry.packetId === packetId,
+          )?.name ?? "raw_payload");
+    this.relay.capture(
+      "outgoing",
+      "play",
+      name,
+      raw,
+      { rawInjection: true },
+      proxyGenerated("raw_injection"),
+    );
+    return { ok: true };
   }
 
   /** Send a chat message or command as the proxied player. */

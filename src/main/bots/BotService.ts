@@ -8,6 +8,7 @@ import {
 } from "@shared/contracts/bots";
 import type { Account, ProxyState } from "@shared/contracts/models";
 import { isValidUsername } from "@shared/validation/validation";
+import type { PacketGate } from "@/main/proxy/controllers/proxySessionTypes";
 import type { RenderSessionData } from "./BotRenderer";
 import { BotSession } from "./BotSession";
 import { collectBlockAt, collectBlockMatches } from "./blocks";
@@ -86,6 +87,10 @@ export interface BotServiceOptions {
   onChanged?: (snapshot: BotServiceSnapshot) => void;
   /** Live packet journal shared with session tools. */
   packetMonitor?: SessionPacketMonitor;
+  /** Shared live interception gate applied to bot incoming and outgoing packets. */
+  gatePacket?: PacketGate;
+  /** Called when a bot session ends so shared intercept queues can be released. */
+  onSessionEnded?: () => void;
 }
 
 export interface LaunchBotResult {
@@ -241,6 +246,7 @@ export class BotService {
     } else {
       this.options.packetMonitor?.cancelWaiters("bot");
       if (!this.hasActiveSession()) this.stopHeartbeat();
+      if (previous && isBotActiveState(previous)) this.options.onSessionEnded?.();
     }
     this.notifyChanged();
   }
@@ -534,6 +540,7 @@ export class BotService {
       bot,
       now: this.now,
       onPacket: (observation) => this.options.packetMonitor?.record("bot", observation),
+      gatePacket: this.options.gatePacket,
     });
     pendingSession.current = session;
     session.on("state", () => this.handleSessionState(session));
@@ -899,6 +906,25 @@ export class BotService {
     return { username, ...result };
   }
 
+  sendPlayRawPacket(raw: Buffer): {
+    username: string;
+    name: "raw_payload";
+    sent: true;
+    rawBytes: number;
+    rawHex: string;
+  } {
+    const session = this.resolveSession();
+    const username = session.getInfo().username;
+    const result = session.sendPlayRawPacket(raw);
+    this.recordActivity({
+      username,
+      kind: "action",
+      message: `Sent raw packet payload (${result.rawBytes} byte${result.rawBytes === 1 ? "" : "s"})`,
+    });
+    this.notifyChanged();
+    return { username, ...result };
+  }
+
   disconnectBot(reason?: string): { bot: BotInfo } {
     const session = this.resolveSession();
     const username = session.getInfo().username;
@@ -911,6 +937,7 @@ export class BotService {
     this.lastBotState = null;
     this.stopHeartbeat();
     this.options.packetMonitor?.cancelWaiters("bot");
+    this.options.onSessionEnded?.();
     if (previousState === "disconnected") {
       this.recordActivity({
         username,

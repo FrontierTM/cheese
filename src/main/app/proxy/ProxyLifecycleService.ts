@@ -114,6 +114,19 @@ export class ProxyLifecycleService {
     return this.proxy.sendSessionChat(text);
   }
 
+  sendSessionClientInjection(
+    name: string,
+    data: Record<string, unknown>,
+  ): { ok: true } | { ok: false; reason: string } {
+    if (!this.proxy) return { ok: false, reason: "The proxy is not listening." };
+    return this.proxy.sendSessionClientInjection(name, data);
+  }
+
+  sendSessionRaw(raw: Buffer): { ok: true } | { ok: false; reason: string } {
+    if (!this.proxy) return { ok: false, reason: "The proxy is not listening." };
+    return this.proxy.sendSessionRaw(raw);
+  }
+
   private startCancelled(): ActionResult<{ proxy: ProxyState }> {
     return fail(
       "start_cancelled",

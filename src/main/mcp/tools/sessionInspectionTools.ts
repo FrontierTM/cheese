@@ -1,10 +1,18 @@
 import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import type { AppService } from "@/main/app/AppService";
-import { getPacketSyntax } from "@/main/protocol/packetSyntax";
+import { toJsonSafe } from "@/main/capture/preview/jsonSafe";
+import { comparePacketSyntax } from "@/main/protocol/packetCompare";
+import { searchPacketSyntax } from "@/main/protocol/packetSearch";
+import { getPacketSyntax, validateAndEncodePacket } from "@/main/protocol/packetSyntax";
 import { toCheeseError } from "./imageToolSupport";
 import { blockCoordinates } from "./sessionSchemas";
-import { CheeseToolError, READ_ONLY_ANNOTATIONS, registerJsonTool } from "./toolUtils";
+import {
+  CheeseToolError,
+  IDEMPOTENT_WRITE_ANNOTATIONS,
+  READ_ONLY_ANNOTATIONS,
+  registerJsonTool,
+} from "./toolUtils";
 
 const packetFilterFields = {
   direction: z
@@ -46,6 +54,25 @@ const timeoutField = z
   .max(120_000)
   .default(10_000)
   .describe("Maximum wait in milliseconds (50–120000, default 10000).");
+
+const protocolStateSchema = z.enum(["handshaking", "status", "login", "configuration", "play"]);
+const packetDirectionSchema = z.enum(["outgoing", "incoming"]);
+
+function resolvePacketVersion(backend: AppService, version?: string): string {
+  return (
+    version ?? backend.getActiveSessionService().getActiveVersion() ?? backend.getSettings().version
+  );
+}
+
+function packetVersionField() {
+  return z
+    .string()
+    .min(1)
+    .optional()
+    .describe(
+      "Optional Minecraft version label from get_catalog (defaults to the active session version, then the saved proxy version).",
+    );
+}
 
 const chatFilterFields = {
   channel: z
@@ -398,7 +425,7 @@ export function registerSessionInspectionTools(server: McpServer, backend: AppSe
     {
       title: "Get packet field syntax for a Minecraft version",
       description:
-        "Return the decoded-field syntax for one packet in a Minecraft version, protocol state, and direction: packet id, ordered fields with presence (required/optional/conditional), readable type text, full normalized schema tree (container, mapper values, switches, arrays, options, bitfields, buffers), referenced type definitions, and a placeholder example object. Defaults version to the active session's version (or the saved proxy version when idle), state to play, and direction to outgoing (serverbound). Use this before send_packet to build valid decoded data; send_packet validates against this schema and rejects invalid syntax, while send_unsafe_packet bypasses it.",
+        "Return the decoded-field syntax for one packet in a Minecraft version, protocol state, and direction: packet id, ordered fields with presence (required/optional/conditional), readable type text, full normalized schema tree (container, mapper values, switches, arrays, options, bitfields, buffers), referenced type definitions, and a placeholder example object. Defaults version to the active session's version (or the saved proxy version when idle), state to play, and direction to outgoing (serverbound). Use this before send_packet, send_packet_sequence, or validate_packet to build valid decoded data; send_packet and send_packet_sequence validate against this schema and reject invalid syntax, validate_packet reports issues without sending, and send_unsafe_packet bypasses validation.",
       inputSchema: z.object({
         name: z
           .string()
@@ -407,19 +434,11 @@ export function registerSessionInspectionTools(server: McpServer, backend: AppSe
           .describe(
             "Packet name (for example use_item, client_command, block_place, or system_chat).",
           ),
-        version: z
-          .string()
-          .min(1)
-          .optional()
-          .describe(
-            "Optional Minecraft version label from get_catalog (defaults to the active session version, then the saved proxy version).",
-          ),
-        state: z
-          .enum(["handshaking", "status", "login", "configuration", "play"])
+        version: packetVersionField(),
+        state: protocolStateSchema
           .default("play")
           .describe("Protocol state to read syntax from (default play)."),
-        direction: z
-          .enum(["outgoing", "incoming"])
+        direction: packetDirectionSchema
           .default("outgoing")
           .describe(
             "Packet direction: outgoing is serverbound/client-to-server, incoming is clientbound (default outgoing).",
@@ -430,12 +449,8 @@ export function registerSessionInspectionTools(server: McpServer, backend: AppSe
     ({ name, version, state, direction }) => {
       let result: ReturnType<typeof getPacketSyntax>;
       try {
-        const resolvedVersion =
-          version ??
-          backend.getActiveSessionService().getActiveVersion() ??
-          backend.getSettings().version;
         result = getPacketSyntax({
-          version: resolvedVersion,
+          version: resolvePacketVersion(backend, version),
           state,
           direction,
           name,
@@ -460,11 +475,225 @@ export function registerSessionInspectionTools(server: McpServer, backend: AppSe
 
   registerJsonTool(
     server,
+    "search_syntax_packets",
+    {
+      title: "Search packet syntax across a Minecraft version",
+      description:
+        "Search packet definitions across one Minecraft version by packet name, field name, field type, inline enum/mapper value, protocol state, or direction. Text filters (query, field, type, enum_value) are case-insensitive substrings or * / ? globs; multiple text filters are ANDed. state and direction narrow the search; omit all filters to list packets for the version. Works while idle; version defaults to the active session version (or saved proxy version). Each hit includes packet name, state, direction, packet id, field count, and matched packet name/fields/types/enum values. Searches top-level and inline nested fields; named referenced types are not expanded (use get_syntax_packet for full schema details).",
+      inputSchema: z.object({
+        version: packetVersionField(),
+        query: z
+          .string()
+          .min(1)
+          .max(200)
+          .optional()
+          .describe(
+            "General case-insensitive text or glob matched against the packet name, field names/types, schema kinds, and inline enum values.",
+          ),
+        field: z
+          .string()
+          .min(1)
+          .max(200)
+          .optional()
+          .describe("Match field names or paths (for example hand, actionId, changedSlots.item)."),
+        type: z
+          .string()
+          .min(1)
+          .max(200)
+          .optional()
+          .describe(
+            "Match field types, type tokens, or schema kinds (for example vec2f, varint, bytes, mapper, array, switch).",
+          ),
+        enum_value: z
+          .string()
+          .min(1)
+          .max(200)
+          .optional()
+          .describe(
+            "Match inline enum/mapper keys or values (for example perform_respawn, main_hand, or 0=off_hand).",
+          ),
+        state: protocolStateSchema
+          .optional()
+          .describe("Optional protocol state filter (omit to search all states)."),
+        direction: packetDirectionSchema
+          .optional()
+          .describe("Optional direction filter (omit to search both outgoing and incoming)."),
+        limit: z
+          .number()
+          .int()
+          .min(1)
+          .max(200)
+          .default(50)
+          .describe("Maximum packets to return (default 50, max 200)."),
+        offset: z
+          .number()
+          .int()
+          .min(0)
+          .default(0)
+          .describe("Number of matching packets to skip (default 0)."),
+      }),
+      annotations: READ_ONLY_ANNOTATIONS,
+    },
+    ({ version, query, field, type, enum_value, state, direction, limit, offset }) => {
+      let result: ReturnType<typeof searchPacketSyntax>;
+      try {
+        result = searchPacketSyntax({
+          version: resolvePacketVersion(backend, version),
+          ...(query !== undefined ? { query } : {}),
+          ...(field !== undefined ? { field } : {}),
+          ...(type !== undefined ? { type } : {}),
+          ...(enum_value !== undefined ? { enumValue: enum_value } : {}),
+          ...(state !== undefined ? { state } : {}),
+          ...(direction !== undefined ? { direction } : {}),
+          limit,
+          offset,
+        });
+      } catch (error) {
+        throw toCheeseError(error);
+      }
+      if (!result.ok) {
+        throw new CheeseToolError({
+          code: result.error.code,
+          title: "Packet syntax search unavailable",
+          message: result.error.message,
+          ...(result.error.hint ? { hint: result.error.hint } : {}),
+        });
+      }
+      return result.result;
+    },
+  );
+
+  registerJsonTool(
+    server,
+    "validate_packet",
+    {
+      title: "Validate packet fields without sending",
+      description:
+        "Dry-run validation and normalization for one packet in a Minecraft version, protocol state, and direction without touching any live session or server. Uses the same schema checks as send_packet (required/conditional fields, mappers/enums, bitfields, arrays, buffers, 64-bit integers, dry-run encode) and works while idle. Returns valid, sendable (true only for play outgoing), version, state, direction, name, packetId, normalizedData on success, rawBytes, optional rawHex, errors, warnings, and suggestions. Invalid packet names/fields return valid: false with details instead of an MCP error. Call this before send_packet or send_packet_sequence; send_unsafe_packet bypasses validation.",
+      inputSchema: z.object({
+        name: z
+          .string()
+          .min(1)
+          .max(120)
+          .describe("Packet name (for example use_item, client_command, or system_chat)."),
+        data: z
+          .record(z.string(), z.unknown())
+          .default({})
+          .describe("Decoded packet fields matching get_syntax_packet for the selected version."),
+        version: packetVersionField(),
+        state: protocolStateSchema
+          .default("play")
+          .describe("Protocol state to validate in (default play)."),
+        direction: packetDirectionSchema
+          .default("outgoing")
+          .describe(
+            "Packet direction: outgoing is serverbound/client-to-server, incoming is clientbound (default outgoing).",
+          ),
+        include_raw_hex: z
+          .boolean()
+          .default(false)
+          .describe("Include encoded rawHex for valid packets (default false)."),
+      }),
+      annotations: READ_ONLY_ANNOTATIONS,
+    },
+    ({ name, data, version, state, direction, include_raw_hex }) => {
+      try {
+        const result = validateAndEncodePacket({
+          version: resolvePacketVersion(backend, version),
+          state,
+          direction,
+          name,
+          data,
+        });
+        return {
+          valid: result.ok,
+          sendable: result.sendable,
+          version: result.version,
+          state: result.state,
+          direction: result.direction,
+          name: result.name,
+          packetId: result.packetId,
+          normalizedData: result.ok ? toJsonSafe(result.data) : null,
+          ...(result.ok && result.raw
+            ? {
+                rawBytes: result.raw.length,
+                ...(include_raw_hex ? { rawHex: result.raw.toString("hex") } : {}),
+              }
+            : {}),
+          errors: result.errors,
+          warnings: result.warnings,
+          ...(result.suggestions ? { suggestions: result.suggestions } : {}),
+        };
+      } catch (error) {
+        throw toCheeseError(error);
+      }
+    },
+  );
+
+  registerJsonTool(
+    server,
+    "compare_packet_syntax",
+    {
+      title: "Compare packet syntax between Minecraft versions",
+      description:
+        "Compare one packet's decoded-field schema between two Minecraft versions for a protocol state and direction. from_version defaults to the active session version (or saved proxy version when idle); to_version is required. Reports status (added, removed, unchanged, changed), same, packet-id difference, fields added/removed/renamed/changed and order changes, enum/numeric mapper mapping deltas, referenced type additions/removals/changes, and placeholder examples for both versions. Renames are detected by identical field schemas at the same index or a unique identical-schema match. Works while idle with explicit versions.",
+      inputSchema: z.object({
+        name: z
+          .string()
+          .min(1)
+          .max(120)
+          .describe("Packet name (for example use_item, client_command, or window_click)."),
+        to_version: z
+          .string()
+          .min(1)
+          .describe("Target Minecraft version label from get_catalog to compare to."),
+        from_version: packetVersionField(),
+        state: protocolStateSchema
+          .default("play")
+          .describe("Protocol state to compare in (default play)."),
+        direction: packetDirectionSchema
+          .default("outgoing")
+          .describe(
+            "Packet direction: outgoing is serverbound/client-to-server, incoming is clientbound (default outgoing).",
+          ),
+      }),
+      annotations: READ_ONLY_ANNOTATIONS,
+    },
+    ({ name, from_version, to_version, state, direction }) => {
+      let result: ReturnType<typeof comparePacketSyntax>;
+      try {
+        result = comparePacketSyntax({
+          fromVersion: resolvePacketVersion(backend, from_version),
+          toVersion: to_version,
+          state,
+          direction,
+          name,
+        });
+      } catch (error) {
+        throw toCheeseError(error);
+      }
+      if (!result.ok) {
+        throw new CheeseToolError({
+          code: result.error.code,
+          title: "Packet syntax comparison unavailable",
+          message: result.error.message,
+          ...(result.error.hint ? { hint: result.error.hint } : {}),
+          ...(result.error.suggestions?.length
+            ? { context: JSON.stringify({ suggestions: result.error.suggestions }) }
+            : {}),
+        });
+      }
+      return result.comparison;
+    },
+  );
+
+  registerJsonTool(
+    server,
     "get_session_packets",
     {
       title: "List recent live session packets",
       description:
-        "Return packets from the active bot or proxied session's live packet journal (both directions, all protocol states, including login/configuration and bot traffic not present in the proxy capture). Newest or oldest first, with optional direction/state/name/payload filters. Use wait_for_packet to block for a future packet and the proxy capture list_packets/get_packet tools for full raw hex, decoded previews, and capture ids.",
+        "Return packets from the active bot or proxied session's live packet journal (both directions, all protocol states, including login/configuration and bot traffic not present in the proxy capture). Newest or oldest first, with optional direction/state/name/payload filters, include_data, and include_raw_hex (raw packet payload hex; rawBytes is included whenever raw bytes are available). Use after_sequence with latestSequence from a previous response to poll incrementally, or since_ms for packets at or after a Unix epoch millisecond timestamp. Use clear_session_packets to reset the journal, wait_for_packet to block for a future packet, and the proxy capture list_packets/get_packet tools for capture ids, search, and export.",
       inputSchema: z.object({
         ...packetFilterFields,
         order: z.enum(["newest", "oldest"]).default("newest"),
@@ -479,6 +708,28 @@ export function registerSessionInspectionTools(server: McpServer, backend: AppSe
           .boolean()
           .default(true)
           .describe("Include sanitized decoded packet data (default true)."),
+        include_raw_hex: z
+          .boolean()
+          .default(false)
+          .describe(
+            "Include raw packet payload hex in rawHex (default false; rawBytes is included whenever raw bytes are available).",
+          ),
+        after_sequence: z
+          .number()
+          .int()
+          .min(0)
+          .optional()
+          .describe(
+            "Only include packets with sequence greater than this value; pass latestSequence from a previous response to poll incrementally.",
+          ),
+        since_ms: z
+          .number()
+          .int()
+          .min(0)
+          .optional()
+          .describe(
+            "Only include packets with timestamp at or after this Unix epoch millisecond timestamp.",
+          ),
       }),
       annotations: READ_ONLY_ANNOTATIONS,
     },
@@ -494,7 +745,29 @@ export function registerSessionInspectionTools(server: McpServer, backend: AppSe
           order: args.order,
           limit: args.limit,
           includeData: args.include_data,
+          includeRawHex: args.include_raw_hex,
+          ...(args.after_sequence !== undefined ? { afterSequence: args.after_sequence } : {}),
+          ...(args.since_ms !== undefined ? { sinceMs: args.since_ms } : {}),
         });
+      } catch (error) {
+        throw toCheeseError(error);
+      }
+    },
+  );
+
+  registerJsonTool(
+    server,
+    "clear_session_packets",
+    {
+      title: "Clear the live session packet journal",
+      description:
+        "Clear the stored packets for the active bot or proxied session from the shared live packet journal. This only resets the in-memory debugging journal (most recent 2,000 events); it does not clear the proxy capture, change the live session, or cancel pending packet waits. Returns source, the number of cleared events, and latestSequence (sequence numbers continue increasing so old cursors stay valid).",
+      inputSchema: z.object({}),
+      annotations: IDEMPOTENT_WRITE_ANNOTATIONS,
+    },
+    () => {
+      try {
+        return backend.getActiveSessionService().clearSessionPackets();
       } catch (error) {
         throw toCheeseError(error);
       }
@@ -507,7 +780,7 @@ export function registerSessionInspectionTools(server: McpServer, backend: AppSe
     {
       title: "Wait for a live packet",
       description:
-        "Wait until the active bot or proxied session sees one or more packets matching direction, state, name, and payload filters, or until timeout_ms elapses. Works for bot and proxy traffic in all states. Set lookback_ms to also match packets already in the live journal, and include_data to return decoded JSON. Timeouts return found: false / timedOut: true instead of an error; a session ending resolves with found: false / cancelled: true. The proxy capture's list_packets/get_packet tools provide raw hex and capture ids.",
+        "Wait until the active bot or proxied session sees one or more packets matching direction, state, name, and payload filters, or until timeout_ms elapses. Works for bot and proxy traffic in all states. Set lookback_ms to also match packets already in the live journal, include_data to return decoded JSON, and include_raw_hex to add raw packet payload hex (with rawBytes whenever available). Timeouts return found: false / timedOut: true instead of an error; a session ending resolves with found: false / cancelled: true. Use get_session_packets for recent traffic and the proxy capture tools for capture ids.",
       inputSchema: z.object({
         ...packetFilterFields,
         timeout_ms: timeoutField,
@@ -531,6 +804,12 @@ export function registerSessionInspectionTools(server: McpServer, backend: AppSe
           .boolean()
           .default(true)
           .describe("Include sanitized decoded packet data (default true)."),
+        include_raw_hex: z
+          .boolean()
+          .default(false)
+          .describe(
+            "Include raw packet payload hex in rawHex (default false; rawBytes is included whenever raw bytes are available).",
+          ),
       }),
       annotations: READ_ONLY_ANNOTATIONS,
     },
@@ -547,6 +826,7 @@ export function registerSessionInspectionTools(server: McpServer, backend: AppSe
           count: args.count,
           lookbackMs: args.lookback_ms,
           includeData: args.include_data,
+          includeRawHex: args.include_raw_hex,
         });
       } catch (error) {
         throw toCheeseError(error);

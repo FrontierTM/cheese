@@ -13,7 +13,7 @@ import {
   emitSampleHudEvents,
   type FakeBotFixture,
 } from "../support/botFixtures";
-import { delay, getFreePort, makeTempDir } from "../support/helpers";
+import { delay, getFreePort, makeTempDir, waitUntil } from "../support/helpers";
 import { registerTestResources } from "../support/testResources";
 
 const { cleanups } = registerTestResources();
@@ -164,6 +164,8 @@ describe("MCP Mineflayer bot tools", () => {
         "interact_entity",
         "respawn",
         "send_packet",
+        "send_packet_sequence",
+        "inject_client_packet",
         "send_unsafe_packet",
       ];
       const sharedStateTools = [
@@ -180,6 +182,10 @@ describe("MCP Mineflayer bot tools", () => {
         "get_block",
         "find_blocks",
         "get_session_packets",
+        "clear_session_packets",
+        "validate_packet",
+        "compare_packet_syntax",
+        "search_syntax_packets",
         "get_syntax_packet",
         "wait_for_packet",
         "wait_for_chat",
@@ -236,6 +242,239 @@ describe("MCP Mineflayer bot tools", () => {
 
       const idleRenderInfo = await callTool<{ engine: { id: string } }>(client, "get_render_info");
       expect(idleRenderInfo.engine.id).toBe("raster");
+
+      const idleValidation = await callTool<{
+        valid: boolean;
+        sendable: boolean;
+        version: string;
+        state: string;
+        direction: string;
+        name: string;
+        packetId: number;
+        normalizedData: Record<string, unknown>;
+        rawBytes: number;
+        rawHex: string;
+        errors: string[];
+        warnings: string[];
+      }>(client, "validate_packet", {
+        name: "use_item",
+        data: { hand: 0, sequence: 7, rotation: { x: 90, y: 10 }, ignored: true },
+        include_raw_hex: true,
+      });
+      expect(idleValidation).toMatchObject({
+        valid: true,
+        sendable: true,
+        version: service.getSettings().version,
+        state: "play",
+        direction: "outgoing",
+        name: "use_item",
+        errors: [],
+      });
+      expect(idleValidation.packetId).toBeGreaterThanOrEqual(0);
+      expect(idleValidation.normalizedData).toEqual({
+        hand: 0,
+        sequence: 7,
+        rotation: { x: 90, y: 10 },
+      });
+      expect(idleValidation.warnings.some((warning) => warning.includes("ignored"))).toBe(true);
+      expect(idleValidation.rawBytes).toBeGreaterThan(0);
+      expect(idleValidation.rawHex).toMatch(/^[0-9a-f]+$/);
+      expect(idleValidation.rawHex.length).toBe(idleValidation.rawBytes * 2);
+
+      const incomingValidation = await callTool<{
+        valid: boolean;
+        sendable: boolean;
+        direction: string;
+        normalizedData: { windowId: number };
+      }>(client, "validate_packet", {
+        version: "1.21.4",
+        name: "close_window",
+        direction: "incoming",
+        data: { windowId: 0 },
+      });
+      expect(incomingValidation).toMatchObject({
+        valid: true,
+        sendable: false,
+        direction: "incoming",
+        normalizedData: { windowId: 0 },
+      });
+      const nonPlayValidation = await callTool<{
+        valid: boolean;
+        sendable: boolean;
+        state: string;
+      }>(client, "validate_packet", {
+        version: "1.21.4",
+        name: "set_protocol",
+        state: "handshaking",
+        data: { protocolVersion: 769, serverHost: "localhost", serverPort: 25565, nextState: 2 },
+      });
+      expect(nonPlayValidation).toMatchObject({
+        valid: true,
+        sendable: false,
+        state: "handshaking",
+      });
+      const invalidValidation = await callTool<{
+        valid: boolean;
+        normalizedData: unknown;
+        errors: string[];
+      }>(client, "validate_packet", {
+        version: "1.21.4",
+        name: "use_item",
+        data: { hand: 0 },
+      });
+      expect(invalidValidation.valid).toBe(false);
+      expect(invalidValidation.normalizedData).toBeNull();
+      expect(invalidValidation.errors.join("\n")).toContain("sequence");
+      expect(invalidValidation.errors.join("\n")).toContain("rotation");
+      const unknownValidation = await callTool<{
+        valid: boolean;
+        errors: string[];
+        suggestions?: string[];
+      }>(client, "validate_packet", {
+        version: "1.21.4",
+        name: "use_itm",
+        data: {},
+      });
+      expect(unknownValidation.valid).toBe(false);
+      expect(unknownValidation.suggestions).toContain("use_item");
+
+      const idleCompare = await callTool<{
+        status: string;
+        same: boolean;
+        from: { version: string; found: boolean };
+        to: { version: string; found: boolean };
+        packetId: { from: number; to: number; changed: boolean };
+        fields: {
+          renamed: Array<{ from: string; to: string }>;
+          changed: Array<{ name: string; changes: string[] }>;
+        };
+        mappingChanges: Array<{ path: string; added: Array<{ key: string; value: string }> }>;
+      }>(client, "compare_packet_syntax", {
+        name: "client_command",
+        from_version: "1.8.8",
+        to_version: "1.9.4",
+      });
+      expect(idleCompare).toMatchObject({
+        status: "changed",
+        same: false,
+        from: { version: "1.8.8", found: true },
+        to: { version: "1.9.4", found: true },
+        packetId: { from: 22, to: 3, changed: true },
+      });
+      expect(idleCompare.fields.renamed).toEqual([
+        expect.objectContaining({ from: "payload", to: "actionId" }),
+      ]);
+      const defaultVersion = service.getSettings().version;
+      const defaultVersionCompare = await callTool<{
+        status: string;
+        from: { version: string };
+        to: { version: string };
+      }>(client, "compare_packet_syntax", {
+        name: "use_item",
+        to_version: defaultVersion,
+      });
+      expect(defaultVersionCompare).toMatchObject({
+        status: "unchanged",
+        from: { version: defaultVersion },
+        to: { version: defaultVersion },
+      });
+      const mappedCompare = await callTool<{
+        from: { version: string };
+        to: { version: string };
+        fields: { changed: Array<{ name: string }> };
+        mappingChanges: Array<{
+          path: string;
+          added: Array<{ key: string; value: string }>;
+          removed: Array<{ key: string; value: string }>;
+          changed: Array<{ key: string; from: string; to: string }>;
+        }>;
+      }>(client, "compare_packet_syntax", {
+        name: "use_item",
+        from_version: "1.21.4",
+        to_version: "26.1",
+      });
+      expect(mappedCompare.from.version).toBe("1.21.4");
+      expect(mappedCompare.to.version).toBe("26.1");
+      expect(mappedCompare.fields.changed.map((field) => field.name)).toContain("hand");
+      expect(mappedCompare.mappingChanges).toEqual([
+        {
+          path: "hand",
+          added: [
+            { key: "0", value: "main_hand" },
+            { key: "1", value: "off_hand" },
+          ],
+          removed: [],
+          changed: [],
+        },
+      ]);
+      const missingCompare = await client.callTool({
+        name: "compare_packet_syntax",
+        arguments: { name: "not_a_packet", from_version: "1.8.8", to_version: "1.21.4" },
+      });
+      expect(missingCompare.isError).toBe(true);
+      expect(errorCode(missingCompare)).toBe("unknown_packet");
+
+      const enumSearch = await callTool<{
+        version: string;
+        total: number;
+        packets: Array<{
+          name: string;
+          state: string;
+          direction: string;
+          matches: {
+            packetName: boolean;
+            fields: Array<{ path: string; type: string }>;
+            types: Array<{ path: string; type: string }>;
+            enumValues: Array<{ path: string; key: string; value: string }>;
+          };
+        }>;
+      }>(client, "search_syntax_packets", {
+        version: "1.21.4",
+        enum_value: "perform_respawn",
+        state: "play",
+        direction: "outgoing",
+      });
+      expect(enumSearch.version).toBe("1.21.4");
+      expect(enumSearch.packets.map((packet) => packet.name)).toContain("client_command");
+      expect(enumSearch.packets[0]?.matches.enumValues).toEqual([
+        expect.objectContaining({ path: "actionId", key: "0", value: "perform_respawn" }),
+      ]);
+      const typeSearch = await callTool<{
+        total: number;
+        packets: Array<{
+          name: string;
+          matches: { types: Array<{ path: string; type: string }> };
+        }>;
+      }>(client, "search_syntax_packets", {
+        version: "1.21.4",
+        type: "vec2f",
+        state: "play",
+        direction: "outgoing",
+      });
+      expect(typeSearch.packets.map((packet) => packet.name)).toEqual(["use_item"]);
+      expect(typeSearch.packets[0]?.matches.types).toEqual([{ path: "rotation", type: "vec2f" }]);
+      const loginSearch = await callTool<{
+        total: number;
+        packets: Array<{ name: string; state: string; direction: string }>;
+      }>(client, "search_syntax_packets", {
+        version: "1.21.4",
+        state: "login",
+        direction: "outgoing",
+        limit: 2,
+      });
+      expect(loginSearch.total).toBeGreaterThanOrEqual(3);
+      expect(loginSearch.packets).toHaveLength(2);
+      expect(
+        loginSearch.packets.every(
+          (packet) => packet.state === "login" && packet.direction === "outgoing",
+        ),
+      ).toBe(true);
+      const badSearch = await client.callTool({
+        name: "search_syntax_packets",
+        arguments: { version: "9.9.9", query: "chat" },
+      });
+      expect(badSearch.isError).toBe(true);
+      expect(errorCode(badSearch)).toBe("invalid_version");
 
       const launched = await callTool<{
         bot: { id: string; state: string; version: string; connected: boolean; spawned: boolean };
@@ -593,24 +832,35 @@ describe("MCP Mineflayer bot tools", () => {
 
       const freshPacketPromise = callTool<{
         found: boolean;
-        packets: Array<{ name: string; direction: string; data: { text?: string } }>;
+        packets: Array<{
+          name: string;
+          direction: string;
+          data: { text?: string };
+          rawHex: string;
+          rawBytes: number;
+        }>;
       }>(client, "wait_for_packet", {
         name: "system_chat",
         direction: "incoming",
         contains: "Waited",
         timeout_ms: 3000,
+        include_raw_hex: true,
       });
       await delay(150);
+      const freshPacketRaw = Buffer.from("2b0a0b", "hex");
       fixture.bot._client.emit(
         "packet",
         { content: { text: "Waited bot packet" }, text: "Waited bot packet" },
         { name: "system_chat", state: "play" },
+        freshPacketRaw,
       );
       const freshPacket = await freshPacketPromise;
       expect(freshPacket.found).toBe(true);
       expect(freshPacket.packets[0]).toMatchObject({
         name: "system_chat",
         direction: "incoming",
+        rawHex: "2b0a0b",
+        rawBytes: 3,
       });
       expect(freshPacket.packets[0]?.data.text).toContain("Waited bot packet");
 
@@ -721,13 +971,96 @@ describe("MCP Mineflayer bot tools", () => {
       expect(sessionPackets.packets[0]?.data?.message).toBe("Hello from Cheese");
 
       const selectedPacket = await callTool<{
-        packets: Array<{ name: string; data?: { slotId?: number } }>;
+        packets: Array<{
+          name: string;
+          sequence: number;
+          timestamp: number;
+          data?: { slotId?: number };
+          rawBytes: number;
+          rawHex: string;
+        }>;
       }>(client, "get_session_packets", {
         name: "held_item_slot",
         direction: "outgoing",
         order: "newest",
+        include_raw_hex: true,
       });
       expect(selectedPacket.packets[0]?.data?.slotId).toBe(4);
+      const expectedHeldRaw = await callTool<{ rawHex: string; rawBytes: number }>(
+        client,
+        "validate_packet",
+        { name: "held_item_slot", data: { slotId: 4 }, include_raw_hex: true },
+      );
+      expect(selectedPacket.packets[0]).toMatchObject({
+        rawHex: expectedHeldRaw.rawHex,
+        rawBytes: expectedHeldRaw.rawBytes,
+      });
+
+      const cursorStart = await callTool<{ latestSequence: number }>(
+        client,
+        "get_session_packets",
+        { limit: 1 },
+      );
+      await callTool(client, "select_slot", { slot: 2 });
+      const incremental = await callTool<{
+        total: number;
+        latestSequence: number;
+        packets: Array<{ name: string; sequence: number; data?: { slotId?: number } }>;
+      }>(client, "get_session_packets", {
+        after_sequence: cursorStart.latestSequence,
+        order: "oldest",
+        limit: 10,
+      });
+      expect(incremental.total).toBeGreaterThanOrEqual(1);
+      expect(
+        incremental.packets.every((packet) => packet.sequence > cursorStart.latestSequence),
+      ).toBe(true);
+      expect(incremental.latestSequence).toBeGreaterThan(cursorStart.latestSequence);
+      const incrementalHeld = incremental.packets.find(
+        (packet) => packet.name === "held_item_slot",
+      );
+      expect(incrementalHeld?.data?.slotId).toBe(2);
+
+      const heldAt = await callTool<{
+        packets: Array<{ sequence: number; timestamp: number; data?: { slotId?: number } }>;
+      }>(client, "get_session_packets", {
+        name: "held_item_slot",
+        direction: "outgoing",
+        order: "newest",
+        limit: 1,
+      });
+      const heldBefore = heldAt.packets[0];
+      if (!heldBefore) throw new Error("Expected a held_item_slot packet");
+      await delay(30);
+      await callTool(client, "select_slot", { slot: 3 });
+      const byTimestamp = await callTool<{
+        total: number;
+        packets: Array<{ sequence: number; timestamp: number; data?: { slotId?: number } }>;
+      }>(client, "get_session_packets", {
+        name: "held_item_slot",
+        direction: "outgoing",
+        order: "oldest",
+        since_ms: heldBefore.timestamp + 1,
+      });
+      expect(byTimestamp.total).toBe(1);
+      expect(byTimestamp.packets[0]?.sequence).toBeGreaterThan(heldBefore.sequence);
+      expect(byTimestamp.packets[0]?.data?.slotId).toBe(3);
+
+      const cleared = await callTool<{
+        source: string;
+        cleared: number;
+        latestSequence: number;
+      }>(client, "clear_session_packets");
+      expect(cleared.source).toBe("bot");
+      expect(cleared.cleared).toBeGreaterThan(0);
+      const afterClear = await callTool<{
+        source: string;
+        total: number;
+        latestSequence: number;
+        packets: unknown[];
+      }>(client, "get_session_packets", { limit: 10 });
+      expect(afterClear).toMatchObject({ source: "bot", total: 0, packets: [] });
+      expect(afterClear.latestSequence).toBe(cleared.latestSequence);
 
       const looked = await callTool<{ rotation: { yawDegrees: number; pitchDegrees: number } }>(
         client,
@@ -902,6 +1235,36 @@ describe("MCP Mineflayer bot tools", () => {
       );
       expect(overview.bots).toEqual({ total: 1, active: 1, ready: 1 });
 
+      const commandsBeforeRuntimeSequence = fixture.outgoingPackets.filter(
+        (packet) => packet.name === "client_command",
+      ).length;
+      const runtimeSequencePromise = callTool<{
+        ok: boolean;
+        total: number;
+        sent: number;
+        failed: number;
+        skipped: number;
+        steps: Array<{
+          status: string;
+          sent: boolean;
+          error?: { code?: string; message: string };
+          reason?: string;
+        }>;
+      }>(client, "send_packet_sequence", {
+        packets: [
+          { name: "client_command", data: { actionId: "request_stats" } },
+          { name: "client_command", data: { actionId: "request_stats" }, delay_ms: 300 },
+          { name: "client_command", data: { actionId: "request_stats" } },
+        ],
+        stop_on_error: true,
+      });
+      await waitUntil(
+        () =>
+          fixture.outgoingPackets.filter((packet) => packet.name === "client_command").length >
+          commandsBeforeRuntimeSequence,
+        2000,
+        "first runtime sequence step",
+      );
       const disconnected = await callTool<{
         disconnected: boolean;
         bot: { state: string };
@@ -909,6 +1272,28 @@ describe("MCP Mineflayer bot tools", () => {
       expect(disconnected.disconnected).toBe(true);
       expect(disconnected.bot.state).toBe("disconnected");
       expect(fixture.quitReasons).toContain("test finished");
+      const runtimeSequence = await runtimeSequencePromise;
+      expect(runtimeSequence).toMatchObject({
+        ok: false,
+        total: 3,
+        sent: 1,
+        failed: 1,
+        skipped: 1,
+      });
+      expect(runtimeSequence.steps.map((step) => step.status)).toEqual([
+        "sent",
+        "failed",
+        "skipped",
+      ]);
+      expect(runtimeSequence.steps[0]).toMatchObject({ sent: true });
+      expect(runtimeSequence.steps[1]).toMatchObject({
+        sent: false,
+        error: { code: "bot_not_found" },
+      });
+      expect(runtimeSequence.steps[2]?.reason).toContain("stop_on_error");
+      expect(
+        fixture.outgoingPackets.filter((packet) => packet.name === "client_command"),
+      ).toHaveLength(commandsBeforeRuntimeSequence + 1);
 
       const afterDisconnect = service.getBotsSnapshot();
       expect(afterDisconnect).toMatchObject({ total: 0, bots: [] });
@@ -1236,6 +1621,135 @@ describe("MCP Mineflayer bot tools", () => {
         sent: true,
         validated: false,
       });
+      const rawCountBefore = fixture.rawOutgoingPackets.length;
+      const rawPacket = await callTool<{
+        source: string;
+        name: string;
+        sent: boolean;
+        validated: boolean;
+        raw: boolean;
+        rawBytes: number;
+        rawHex: string;
+      }>(client, "send_unsafe_packet", { raw_hex: "0x0a 01" });
+      expect(rawPacket).toMatchObject({
+        source: "bot",
+        name: "raw_payload",
+        sent: true,
+        validated: false,
+        raw: true,
+        rawBytes: 2,
+        rawHex: "0a01",
+      });
+      expect(fixture.rawOutgoingPackets).toHaveLength(rawCountBefore + 1);
+      expect(fixture.rawOutgoingPackets.at(-1)?.toString("hex")).toBe("0a01");
+      const conflictingRaw = await client.callTool({
+        name: "send_unsafe_packet",
+        arguments: { name: "client_command", raw_hex: "0a01" },
+      });
+      expect(conflictingRaw.isError).toBe(true);
+      expect(errorCode(conflictingRaw)).toBe("invalid_packet_request");
+      const invalidRaw = await client.callTool({
+        name: "send_unsafe_packet",
+        arguments: { raw_hex: "0a0" },
+      });
+      expect(invalidRaw.isError).toBe(true);
+      expect(errorCode(invalidRaw)).toBe("invalid_raw_hex");
+      const missingUnsafeInput = await client.callTool({
+        name: "send_unsafe_packet",
+        arguments: {},
+      });
+      expect(missingUnsafeInput.isError).toBe(true);
+      expect(errorCode(missingUnsafeInput)).toBe("invalid_packet_name");
+      const injectionOnBot = await client.callTool({
+        name: "inject_client_packet",
+        arguments: {
+          name: "system_chat",
+          data: { content: { text: "Not for bots" }, isActionBar: false },
+        },
+      });
+      expect(injectionOnBot.isError).toBe(true);
+      expect(errorCode(injectionOnBot)).toBe("proxied_session_required");
+
+      const commandCountBeforeSequence = fixture.outgoingPackets.filter(
+        (packet) => packet.name === "client_command",
+      ).length;
+      const invalidSequence = await client.callTool({
+        name: "send_packet_sequence",
+        arguments: {
+          packets: [
+            { name: "client_command", data: { actionId: "request_stats" } },
+            { name: "client_command", data: { actionId: "not_an_action" } },
+          ],
+        },
+      });
+      expect(invalidSequence.isError).toBe(true);
+      expect(errorCode(invalidSequence)).toBe("invalid_packet_syntax");
+      expect(
+        fixture.outgoingPackets.filter((packet) => packet.name === "client_command"),
+      ).toHaveLength(commandCountBeforeSequence);
+      const sequence = await callTool<{
+        source: string;
+        username: string;
+        version: string;
+        ok: boolean;
+        total: number;
+        sent: number;
+        failed: number;
+        skipped: number;
+        waitedMs: number;
+        warnings: string[];
+        steps: Array<{
+          index: number;
+          name: string;
+          delayMs: number;
+          status: string;
+          sent: boolean;
+          packetId: number | null;
+          warnings: string[];
+        }>;
+      }>(client, "send_packet_sequence", {
+        packets: [
+          {
+            name: "client_command",
+            data: { actionId: "request_stats", ignored_flag: true },
+          },
+          {
+            name: "client_command",
+            data: { actionId: "request_stats" },
+            delay_ms: 40,
+          },
+        ],
+        stop_on_error: true,
+      });
+      expect(sequence).toMatchObject({
+        source: "bot",
+        username: "ProbeBot",
+        version: "1.21.4",
+        ok: true,
+        total: 2,
+        sent: 2,
+        failed: 0,
+        skipped: 0,
+      });
+      expect(sequence.steps.map((step) => step.status)).toEqual(["sent", "sent"]);
+      expect(sequence.steps.every((step) => step.sent && typeof step.packetId === "number")).toBe(
+        true,
+      );
+      expect(sequence.steps[0]?.warnings.some((warning) => warning.includes("ignored_flag"))).toBe(
+        true,
+      );
+      expect(sequence.steps[1]).toMatchObject({ delayMs: 40, name: "client_command" });
+      expect(sequence.waitedMs).toBeGreaterThanOrEqual(35);
+      expect(sequence.warnings.length).toBeGreaterThan(0);
+      const commandsAfterSequence = fixture.outgoingPackets.filter(
+        (packet) => packet.name === "client_command",
+      );
+      expect(commandsAfterSequence).toHaveLength(commandCountBeforeSequence + 2);
+      expect(
+        commandsAfterSequence
+          .slice(-2)
+          .map((packet) => (packet.params as { actionId?: string })?.actionId),
+      ).toEqual(["request_stats", "request_stats"]);
       expect(
         fixture.outgoingPackets.some(
           (packet) =>
@@ -1265,7 +1779,7 @@ describe("MCP Mineflayer bot tools", () => {
       expect(deadRespawn).toMatchObject({ sent: true, aliveBefore: false });
       expect(
         fixture.outgoingPackets.filter((packet) => packet.name === "client_command"),
-      ).toHaveLength(4);
+      ).toHaveLength(6);
 
       const presentEntity = await callTool<{
         found: boolean;
@@ -1562,6 +2076,228 @@ describe("MCP Mineflayer bot tools", () => {
       const finalList = service.getBotsSnapshot();
       expect(finalList).toMatchObject({ total: 1, active: 1, ready: 0 });
       expect(fixtures.length).toBe(3);
+    } finally {
+      await client.close();
+      await service.dispose();
+    }
+  }, 30_000);
+
+  test("intercepts, edits, resumes, and drops live bot traffic", async () => {
+    const { fixtures, service } = setupApp();
+    const port = await getFreePort();
+    const token = generateMcpAuthToken();
+    const url = await enableMcp(service, port, token);
+    const { client } = await connectClient(url, token);
+    try {
+      await callTool(client, "launch_bot", {
+        host: "127.0.0.1",
+        port: 25565,
+        username: "ProbeBot",
+        version: "1.21.4",
+      });
+      const fixture = fixtures[0]!;
+      await callTool(client, "clear_session_packets");
+      await callTool(client, "save_intercept_rule", {
+        rule: {
+          name: "Bot client commands",
+          direction: "outgoing",
+          state: "play",
+          patterns: ["client_command"],
+        },
+      });
+      await callTool(client, "set_intercept_enabled", { enabled: true });
+
+      const rawBefore = fixture.rawOutgoingPackets.length;
+      const commandsBefore = fixture.outgoingPackets.filter(
+        (packet) => packet.name === "client_command",
+      ).length;
+      await callTool(client, "send_packet", {
+        name: "client_command",
+        data: { actionId: "request_stats" },
+      });
+      await waitUntil(
+        () => service.getInterceptSnapshot().pausedId !== null,
+        2000,
+        "outgoing bot intercept pause",
+      );
+      const pausedId = service.getInterceptSnapshot().pausedId!;
+      expect(service.getInterceptSnapshot().queue[0]).toMatchObject({
+        name: "client_command",
+        direction: "outgoing",
+        state: "play",
+      });
+      expect(
+        fixture.outgoingPackets.filter((packet) => packet.name === "client_command"),
+      ).toHaveLength(commandsBefore);
+      expect(fixture.rawOutgoingPackets).toHaveLength(rawBefore);
+      const paused = await callTool<{
+        packet: { json: string; rawHex: string; name: string; direction: string };
+      }>(client, "get_intercept_packet", { id: pausedId });
+      expect(paused.packet).toMatchObject({
+        name: "client_command",
+        direction: "outgoing",
+        rawHex: "0a01",
+      });
+      expect(JSON.parse(paused.packet.json)).toMatchObject({ actionId: "request_stats" });
+
+      const resumed = await callTool<{
+        resumed: boolean;
+        edited: boolean;
+        validated: boolean;
+        snapshot: { pausedId: string | null };
+      }>(client, "resume_intercept_packet", {
+        id: pausedId,
+        dataJson: JSON.stringify({ actionId: "perform_respawn" }),
+      });
+      expect(resumed).toMatchObject({
+        resumed: true,
+        edited: true,
+        validated: true,
+        snapshot: { pausedId: null },
+      });
+      await waitUntil(
+        () => fixture.rawOutgoingPackets.length === rawBefore + 1,
+        2000,
+        "rewritten bot outgoing packet",
+      );
+      expect(fixture.rawOutgoingPackets.at(-1)?.toString("hex")).toBe("0a00");
+      expect(
+        fixture.outgoingPackets.filter((packet) => packet.name === "client_command"),
+      ).toHaveLength(commandsBefore);
+      const rewrittenEvents = await callTool<{
+        packets: Array<{
+          data?: { actionId?: string };
+          rawHex: string;
+          provenance?: { reason?: string };
+        }>;
+      }>(client, "get_session_packets", {
+        name: "client_command",
+        direction: "outgoing",
+        order: "newest",
+        include_raw_hex: true,
+      });
+      expect(rewrittenEvents.packets[0]).toMatchObject({
+        data: { actionId: "perform_respawn" },
+        rawHex: "0a00",
+        provenance: { reason: "intercept_rewritten" },
+      });
+
+      await callTool(client, "send_packet", {
+        name: "client_command",
+        data: { actionId: "request_stats" },
+      });
+      await waitUntil(
+        () => service.getInterceptSnapshot().pausedId !== null,
+        2000,
+        "outgoing bot drop pause",
+      );
+      const dropId = service.getInterceptSnapshot().pausedId!;
+      const dropped = await callTool<{ dropped: boolean }>(client, "drop_intercept_packet", {
+        id: dropId,
+      });
+      expect(dropped.dropped).toBe(true);
+      await delay(30);
+      expect(fixture.rawOutgoingPackets).toHaveLength(rawBefore + 1);
+      expect(
+        fixture.outgoingPackets.filter((packet) => packet.name === "client_command"),
+      ).toHaveLength(commandsBefore);
+      const afterDrop = await callTool<{ total: number }>(client, "get_session_packets", {
+        name: "client_command",
+        direction: "outgoing",
+      });
+      expect(afterDrop.total).toBe(1);
+
+      await callTool(client, "save_intercept_rule", {
+        rule: {
+          name: "Bot health updates",
+          direction: "incoming",
+          state: "play",
+          patterns: ["update_health"],
+        },
+      });
+      await callTool(client, "clear_session_packets");
+      fixture.bot._client.emit(
+        "packet",
+        { health: 10, food: 20, foodSaturation: 5 },
+        { name: "update_health", state: "play" },
+      );
+      await waitUntil(
+        () => service.getInterceptSnapshot().pausedId !== null,
+        2000,
+        "incoming bot intercept pause",
+      );
+      const incomingId = service.getInterceptSnapshot().pausedId!;
+      const incomingPaused = await callTool<{
+        packet: { json: string; name: string; direction: string };
+      }>(client, "get_intercept_packet", { id: incomingId });
+      expect(incomingPaused.packet).toMatchObject({
+        name: "update_health",
+        direction: "incoming",
+      });
+      expect(JSON.parse(incomingPaused.packet.json)).toMatchObject({
+        health: 10,
+        food: 20,
+        foodSaturation: 5,
+      });
+      const expectedIncomingRaw = await callTool<{ rawHex: string }>(client, "validate_packet", {
+        name: "update_health",
+        direction: "incoming",
+        data: { health: 7, food: 20, foodSaturation: 5 },
+        include_raw_hex: true,
+      });
+      await callTool(client, "resume_intercept_packet", {
+        id: incomingId,
+        dataJson: JSON.stringify({ health: 7, food: 20, foodSaturation: 5 }),
+      });
+      await delay(30);
+      const incomingEvents = await callTool<{
+        packets: Array<{
+          data?: { health?: number; food?: number };
+          rawHex: string;
+          provenance?: { reason?: string };
+        }>;
+      }>(client, "get_session_packets", {
+        name: "update_health",
+        direction: "incoming",
+        include_raw_hex: true,
+      });
+      expect(incomingEvents.packets).toHaveLength(1);
+      expect(incomingEvents.packets[0]).toMatchObject({
+        data: { health: 7, food: 20 },
+        rawHex: expectedIncomingRaw.rawHex,
+        provenance: { reason: "intercept_rewritten" },
+      });
+
+      await callTool(client, "save_intercept_rule", {
+        rule: {
+          name: "Bot keep alives",
+          direction: "incoming",
+          state: "play",
+          patterns: ["keep_alive"],
+        },
+      });
+      await callTool(client, "clear_session_packets");
+      fixture.bot._client.emit(
+        "packet",
+        { keepAliveId: "123" },
+        { name: "keep_alive", state: "play" },
+      );
+      await waitUntil(
+        () => service.getInterceptSnapshot().pausedId !== null,
+        2000,
+        "incoming bot drop pause",
+      );
+      const liveDropId = service.getInterceptSnapshot().pausedId!;
+      await callTool(client, "drop_intercept_packet", { id: liveDropId });
+      await delay(30);
+      const droppedIncoming = await callTool<{ total: number }>(client, "get_session_packets", {
+        name: "keep_alive",
+        direction: "incoming",
+      });
+      expect(droppedIncoming.total).toBe(0);
+
+      await callTool(client, "set_intercept_enabled", { enabled: false });
+      await callTool(client, "disconnect_bot", { reason: "intercept test done" });
     } finally {
       await client.close();
       await service.dispose();

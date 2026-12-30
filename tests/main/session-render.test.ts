@@ -631,6 +631,8 @@ describe("proxied session rendering", () => {
       const clientCloses: any[] = [];
       const serverHeldSlots: any[] = [];
       const clientHeldSlots: any[] = [];
+      const injectedChats: any[] = [];
+      const injectedWindows: any[] = [];
       server.on("chat_message", (packet: unknown) => chats.push(packet));
       server.on("chat_command", (packet: unknown) => commands.push(packet));
       server.on("look", (packet: unknown) => looks.push(packet));
@@ -643,6 +645,8 @@ describe("proxied session rendering", () => {
       rawClient.on("position", (packet: unknown) => fakePositions.push(packet));
       rawClient.on("close_window", (packet: unknown) => clientCloses.push(packet));
       rawClient.on("held_item_slot", (packet: unknown) => clientHeldSlots.push(packet));
+      rawClient.on("system_chat", (packet: unknown) => injectedChats.push(packet));
+      rawClient.on("open_window", (packet: unknown) => injectedWindows.push(packet));
 
       const selected = await callTool<{
         source: string;
@@ -682,11 +686,19 @@ describe("proxied session rendering", () => {
 
       const chatPackets = await callTool<{
         source: string;
-        packets: Array<{ name: string; direction: string; data?: { message?: string } }>;
+        packets: Array<{
+          name: string;
+          direction: string;
+          sequence: number;
+          data?: { message?: string };
+          rawHex: string;
+          rawBytes: number;
+        }>;
       }>(mcp, "get_session_packets", {
         name: "chat_message",
         direction: "outgoing",
         order: "newest",
+        include_raw_hex: true,
       });
       expect(chatPackets.source).toBe("session");
       expect(chatPackets.packets[0]).toMatchObject({
@@ -694,15 +706,41 @@ describe("proxied session rendering", () => {
         direction: "outgoing",
       });
       expect(chatPackets.packets[0]?.data?.message).toBe("Hello from session");
+      expect(chatPackets.packets[0]?.rawHex).toMatch(/^[0-9a-f]+$/);
+      expect(chatPackets.packets[0]?.rawHex.length).toBe(chatPackets.packets[0]!.rawBytes * 2);
+
+      const chatCursor = await callTool<{ latestSequence: number }>(mcp, "get_session_packets", {
+        limit: 1,
+      });
+      await callTool(mcp, "chat", { message: "Incremental session chat" });
+      await waitUntil(
+        () => chats.some((chat) => chat.message === "Incremental session chat"),
+        3000,
+        "incremental session chat",
+      );
+      const incrementalChats = await callTool<{
+        packets: Array<{ name: string; sequence: number; data?: { message?: string } }>;
+      }>(mcp, "get_session_packets", {
+        name: "chat_message",
+        direction: "outgoing",
+        order: "oldest",
+        after_sequence: chatCursor.latestSequence,
+      });
+      expect(incrementalChats.packets.length).toBeGreaterThanOrEqual(1);
+      expect(
+        incrementalChats.packets.every((packet) => packet.sequence > chatCursor.latestSequence),
+      ).toBe(true);
+      expect(incrementalChats.packets.at(-1)?.data?.message).toBe("Incremental session chat");
 
       const packetWaitPromise = callTool<{
         found: boolean;
         timedOut: boolean;
-        packets: Array<{ name: string; direction: string }>;
+        packets: Array<{ name: string; direction: string; rawHex: string; rawBytes: number }>;
       }>(mcp, "wait_for_packet", {
         name: "system_chat",
         direction: "incoming",
         timeout_ms: 3000,
+        include_raw_hex: true,
       });
       await delay(150);
       server.write("system_chat", {
@@ -715,6 +753,8 @@ describe("proxied session rendering", () => {
         name: "system_chat",
         direction: "incoming",
       });
+      expect(packetWait.packets[0]?.rawHex).toMatch(/^[0-9a-f]+$/);
+      expect(packetWait.packets[0]?.rawHex.length).toBe(packetWait.packets[0]!.rawBytes * 2);
 
       const chatWaitPromise = callTool<{
         found: boolean;
@@ -732,6 +772,113 @@ describe("proxied session rendering", () => {
       const chatWait = await chatWaitPromise;
       expect(chatWait).toMatchObject({ found: true, timedOut: false });
       expect(chatWait.messages[0]?.text).toBe("Fresh proxy chat from server");
+
+      const injectedChat = await callTool<{
+        source: string;
+        name: string;
+        packetId: number;
+        version: string;
+        sent: boolean;
+        validated: boolean;
+        warnings: string[];
+      }>(mcp, "inject_client_packet", {
+        name: "system_chat",
+        data: {
+          content: {
+            type: "compound",
+            value: { text: { type: "string", value: "Injected UI message" } },
+          },
+          isActionBar: false,
+        },
+      });
+      expect(injectedChat).toMatchObject({
+        source: "session",
+        name: "system_chat",
+        version: "1.21.4",
+        sent: true,
+        validated: true,
+      });
+      expect(injectedChat.packetId).toBeGreaterThanOrEqual(0);
+      expect(injectedChat.warnings.join(" ")).toContain("Synthetic clientbound");
+      await waitUntil(() => injectedChats.length > 0, 3000, "injected client chat delivery");
+      const injectedChatState = await callTool<{ messages: Array<{ text: string }> }>(
+        mcp,
+        "get_chat",
+        { contains: "Injected UI message", limit: 5 },
+      );
+      expect(
+        injectedChatState.messages.some((message) => message.text.includes("Injected UI message")),
+      ).toBe(true);
+      const injectedEvents = await callTool<{
+        packets: Array<{
+          name: string;
+          direction: string;
+          rawHex: string;
+          provenance?: { reason?: string };
+        }>;
+      }>(mcp, "get_session_packets", {
+        name: "system_chat",
+        direction: "incoming",
+        order: "newest",
+        include_raw_hex: true,
+        limit: 5,
+      });
+      expect(
+        injectedEvents.packets.some(
+          (packet) => packet.provenance?.reason === "client_injection" && packet.rawHex.length > 0,
+        ),
+      ).toBe(true);
+      const injectedWindow = await callTool<{ name: string; sent: boolean; validated: boolean }>(
+        mcp,
+        "inject_client_packet",
+        {
+          name: "open_window",
+          data: {
+            windowId: 7,
+            inventoryType: 0,
+            windowTitle: {
+              type: "compound",
+              value: { text: { type: "string", value: "Injected Chest" } },
+            },
+          },
+        },
+      );
+      expect(injectedWindow).toMatchObject({
+        name: "open_window",
+        sent: true,
+        validated: true,
+      });
+      await waitUntil(
+        () => service.getSessionRenderService().getActiveHud()?.hud.menu?.id === 7,
+        3000,
+        "injected session window state",
+      );
+      await waitUntil(() => injectedWindows.length > 0, 3000, "injected client window delivery");
+      const injectedWindowState = await callTool<{
+        source: string;
+        open: boolean;
+        window: { id: number; title: string } | null;
+      }>(mcp, "get_window");
+      expect(injectedWindowState).toMatchObject({
+        source: "session",
+        open: true,
+        window: { id: 7, title: "Injected Chest" },
+      });
+      await callTool(mcp, "inject_client_packet", { name: "close_window", data: { windowId: 7 } });
+      await waitUntil(
+        () => service.getSessionRenderService().getActiveHud()?.hud.menu === null,
+        3000,
+        "injected session window close",
+      );
+      const invalidInjection = await mcp.callTool({
+        name: "inject_client_packet",
+        arguments: {
+          name: "open_window",
+          data: { windowId: "bad", inventoryType: 0, windowTitle: { text: "Bad" } },
+        },
+      });
+      expect(invalidInjection.isError).toBe(true);
+      expect(errorCode(invalidInjection)).toBe("invalid_packet_syntax");
 
       const looked = await callTool<{
         rotation: { yawDegrees: number; pitchDegrees: number };
@@ -1395,6 +1542,106 @@ describe("proxied session rendering", () => {
         validated: false,
       });
       await waitUntil(() => clientCommands.length === 3, 3000, "proxied unsafe packet");
+
+      const invalidSequence = await mcp.callTool({
+        name: "send_packet_sequence",
+        arguments: {
+          packets: [
+            { name: "client_command", data: { actionId: "request_stats" } },
+            { name: "client_command", data: { actionId: "not_an_action" } },
+          ],
+        },
+      });
+      expect(invalidSequence.isError).toBe(true);
+      expect(errorCode(invalidSequence)).toBe("invalid_packet_syntax");
+      await delay(80);
+      expect(clientCommands).toHaveLength(3);
+      const sequence = await callTool<{
+        source: string;
+        username: string;
+        version: string;
+        ok: boolean;
+        total: number;
+        sent: number;
+        failed: number;
+        skipped: number;
+        waitedMs: number;
+        warnings: string[];
+        steps: Array<{ status: string; sent: boolean; packetId: number | null; delayMs: number }>;
+      }>(mcp, "send_packet_sequence", {
+        packets: [
+          { name: "client_command", data: { actionId: "request_stats" } },
+          {
+            name: "client_command",
+            data: { actionId: "request_stats" },
+            delay_ms: 30,
+          },
+        ],
+        stop_on_error: false,
+      });
+      expect(sequence).toMatchObject({
+        source: "session",
+        username: "SessionUser",
+        version: "1.21.4",
+        ok: true,
+        total: 2,
+        sent: 2,
+        failed: 0,
+        skipped: 0,
+      });
+      expect(sequence.steps.map((step) => step.status)).toEqual(["sent", "sent"]);
+      expect(sequence.steps[1]).toMatchObject({ delayMs: 30, sent: true });
+      expect(sequence.steps.every((step) => typeof step.packetId === "number")).toBe(true);
+      expect(sequence.waitedMs).toBeGreaterThanOrEqual(25);
+      expect(sequence.warnings.length).toBeGreaterThan(0);
+      await waitUntil(() => clientCommands.length === 5, 3000, "proxied packet sequence");
+      expect(clientCommands[3]).toMatchObject({ actionId: "request_stats" });
+      expect(clientCommands[4]).toMatchObject({ actionId: "request_stats" });
+
+      const rawCommandCount = clientCommands.length;
+      const rawSent = await callTool<{
+        source: string;
+        name: string;
+        sent: boolean;
+        validated: boolean;
+        raw: boolean;
+        rawBytes: number;
+        rawHex: string;
+      }>(mcp, "send_unsafe_packet", { raw_hex: "0a01" });
+      expect(rawSent).toMatchObject({
+        source: "session",
+        name: "raw_payload",
+        sent: true,
+        validated: false,
+        raw: true,
+        rawBytes: 2,
+        rawHex: "0a01",
+      });
+      await waitUntil(
+        () => clientCommands.length === rawCommandCount + 1,
+        3000,
+        "proxied raw payload injection",
+      );
+      expect(clientCommands.at(-1)).toMatchObject({ actionId: "request_stats" });
+      const rawEvents = await callTool<{
+        packets: Array<{
+          name: string;
+          data?: { rawInjection?: boolean };
+          rawHex: string;
+          provenance?: { reason?: string };
+        }>;
+      }>(mcp, "get_session_packets", {
+        name: "client_command",
+        direction: "outgoing",
+        order: "newest",
+        include_raw_hex: true,
+        limit: 10,
+      });
+      const rawCapture = rawEvents.packets.find((packet) => packet.data?.rawInjection === true);
+      expect(rawCapture).toMatchObject({
+        rawHex: "0a01",
+        provenance: { reason: "raw_injection" },
+      });
 
       const presentEntity = await callTool<{
         found: boolean;

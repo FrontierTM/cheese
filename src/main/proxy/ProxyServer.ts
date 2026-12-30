@@ -268,6 +268,27 @@ export class ProxyServer {
     return session.sendSessionControl(direction, name, data);
   }
 
+  /** Inject a validated synthetic clientbound play packet into the local client. */
+  sendSessionClientInjection(
+    name: string,
+    data: Record<string, unknown>,
+  ): { ok: true } | { ok: false; reason: string } {
+    const session = this.session;
+    if (!session?.isAlive) {
+      return { ok: false, reason: "No active proxy session. Connect a Minecraft client first." };
+    }
+    return session.sendSessionClientInjection(name, data);
+  }
+
+  /** Write raw payload bytes directly to the active proxied session's upstream server. */
+  sendSessionRaw(raw: Buffer): { ok: true } | { ok: false; reason: string } {
+    const session = this.session;
+    if (!session?.isAlive) {
+      return { ok: false, reason: "No active proxy session. Connect a Minecraft client first." };
+    }
+    return session.sendSessionRaw(raw);
+  }
+
   /** Send a chat message or command as the active proxied session's player. */
   sendSessionChat(text: string): { ok: true } | { ok: false; reason: string } {
     const session = this.session;

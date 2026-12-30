@@ -74,6 +74,10 @@ export interface SessionRenderServiceOptions {
   sendServerPacket?: (name: string, data: Record<string, unknown>) => SessionPacketResult;
   /** Send a synthetic server play packet to the local Minecraft client. */
   sendClientPacket?: (name: string, data: Record<string, unknown>) => SessionPacketResult;
+  /** Inject a validated synthetic clientbound play packet into the local Minecraft client. */
+  sendClientInjection?: (name: string, data: Record<string, unknown>) => SessionPacketResult;
+  /** Write raw payload bytes to the upstream server. */
+  sendRawPacket?: (raw: Buffer) => SessionPacketResult;
   /** Send chat/command text as the proxied client. */
   sendChat?: (text: string) => SessionPacketResult;
   /** Live packet journal shared with session tools. */
@@ -215,6 +219,7 @@ export class SessionRenderService {
         state: record.state,
         name: record.name,
         data: record.data,
+        raw: record.raw,
         provenance: record.provenance,
         packetId: record.packetId,
       });
@@ -489,6 +494,64 @@ export class SessionRenderService {
   }> {
     const controller = await this.requireController("send a packet");
     return controller.sendPlayPacket(name, data);
+  }
+
+  async sendPlayRawPacket(raw: Buffer): Promise<{
+    name: string;
+    sent: true;
+    rawBytes: number;
+    rawHex: string;
+  }> {
+    await this.requireController("send a raw packet");
+    const send = this.options.sendRawPacket;
+    if (!send) {
+      throw new BotError(
+        "session_send_failed",
+        "Raw packet send unavailable",
+        "Cheese could not access the active proxy session for raw injection.",
+      );
+    }
+    const result = send(Buffer.from(raw));
+    if (!result.ok) {
+      throw new BotError(
+        "session_send_failed",
+        "Could not send raw packet",
+        result.reason || "Cheese could not write the raw payload to the upstream server.",
+      );
+    }
+    return {
+      name: "raw_payload",
+      sent: true,
+      rawBytes: raw.length,
+      rawHex: raw.toString("hex"),
+    };
+  }
+
+  async injectClientPacket(
+    name: string,
+    data: Record<string, unknown>,
+  ): Promise<{
+    name: string;
+    sent: true;
+  }> {
+    await this.requireController("inject a clientbound packet");
+    const send = this.options.sendClientInjection;
+    if (!send) {
+      throw new BotError(
+        "session_injection_failed",
+        "Clientbound injection unavailable",
+        "Cheese could not access the active proxy session for clientbound injection.",
+      );
+    }
+    const result = send(name, data);
+    if (!result.ok) {
+      throw new BotError(
+        "session_injection_failed",
+        "Could not inject clientbound packet",
+        result.reason || `Cheese could not inject ${name} into the local Minecraft client.`,
+      );
+    }
+    return { name, sent: true };
   }
 
   async selectSlot(slot: number): Promise<{ selectedSlot: number; heldItem: BotItemStack | null }> {

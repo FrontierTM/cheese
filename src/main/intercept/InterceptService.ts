@@ -61,7 +61,8 @@ function invalidPacketId(): ActionResult<never> {
 
 /**
  * Application service for packet interception: persistence, rule CRUD,
- * interactive packet resolution, and the proxy gate the relay calls.
+ * interactive packet resolution, and the shared gate called by the proxy relay
+ * and Mineflayer bot sessions.
  */
 export class InterceptService {
   private readonly store: InterceptStore;

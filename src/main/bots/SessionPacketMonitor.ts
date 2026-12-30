@@ -10,6 +10,8 @@ export interface PacketObservation {
   state: ProtocolState;
   name: string;
   data: unknown;
+  /** Wire payload (packet id + body) when the source can provide it. */
+  raw?: Buffer;
   provenance?: PacketProvenance;
   packetId?: number;
 }
@@ -73,8 +75,10 @@ export class SessionPacketMonitor {
   }
 
   record(source: SessionPacketSource, observation: PacketObservation): void {
+    const { raw, ...observationFields } = observation;
     const event: SessionPacketEvent = {
-      ...observation,
+      ...observationFields,
+      ...(raw && raw.length > 0 ? { raw: Buffer.from(raw) } : {}),
       data: toJsonSafe(observation.data),
       timestamp: this.now(),
       sequence: ++this.sequence,
@@ -93,10 +97,20 @@ export class SessionPacketMonitor {
   }
 
   clearSource(source: SessionPacketSource): void {
-    for (let index = this.events.length - 1; index >= 0; index -= 1) {
-      if (this.events[index]?.source === source) this.events.splice(index, 1);
-    }
+    this.clearEvents(source);
     this.cancelWaiters(source);
+  }
+
+  /** Remove one source's stored events without cancelling pending waits. */
+  clearEvents(source: SessionPacketSource): number {
+    let cleared = 0;
+    for (let index = this.events.length - 1; index >= 0; index -= 1) {
+      if (this.events[index]?.source === source) {
+        this.events.splice(index, 1);
+        cleared += 1;
+      }
+    }
+    return cleared;
   }
 
   /** Resolve pending waits for a source without discarding its packet journal. */

@@ -179,6 +179,28 @@ describe("resilient packet parsing", () => {
     });
   });
 
+  test("keeps continuation bits in raw bytes when decoding top-bit arrays", () => {
+    const validHex = "64028001e70600008101970a00000501ba070000";
+    const valid = Buffer.from(validHex, "hex");
+    const { client, packets, errors } = parserClient("incoming", "1.21.11");
+    client.deserializer.write(valid);
+
+    expect(errors).toEqual([]);
+    expect(packets).toHaveLength(1);
+    const packet = packets[0]!;
+    expect(packet.meta.name).toBe("entity_equipment");
+    expect(packet.meta.invalid).toBeUndefined();
+    expect(packet.raw.toString("hex")).toBe(validHex);
+    expect(valid.toString("hex")).toBe(validHex);
+    const data = packet.data as {
+      entityId: number;
+      equipments: Array<{ slot: number; item: { itemId: number } }>;
+    };
+    expect(data.entityId).toBe(2);
+    expect(data.equipments.map((entry) => entry.slot)).toEqual([0, 1, 5]);
+    expect(data.equipments.map((entry) => entry.item.itemId)).toEqual([871, 1303, 954]);
+  });
+
   test("parses serverbound packets with the outgoing direction", () => {
     withWarningSpy(() => {
       const { client, packets, errors } = parserClient("outgoing");

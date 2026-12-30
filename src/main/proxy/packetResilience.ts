@@ -235,13 +235,21 @@ function parseWithResilience(
   options: ResilientParserOptions,
 ): unknown {
   const raw = coerceRawBuffer(rawInput);
+  // NMP's topBitSetTerminatedArray reader clears the continuation bit in the
+  // input buffer in place. Decode a copy so relayed/captured raw bytes stay
+  // untouched, and report the original buffer on the parsed packet.
+  const decodeBuffer = Buffer.from(raw);
 
   try {
-    const parsed = originalParse(raw) as ParsedPacketLike;
+    const parsed = originalParse(decodeBuffer) as ParsedPacketLike;
     const packetName = parsed?.data?.name;
     const consumed = Number(parsed?.metadata?.size ?? 0);
     if (typeof packetName === "string") {
-      if (consumed === raw.length) return parsed;
+      if (consumed === raw.length) {
+        parsed.buffer = raw;
+        parsed.fullBuffer = raw;
+        return parsed;
+      }
 
       const idInfo = readPacketId(raw);
       const mappedName = packetName || null;

@@ -42,4 +42,14 @@ runs:
 
     - name: Prepare Electrobun devkit
       shell: bash
-      run: pnpm run hutch -- electrobun prepare
+      run: |
+        for attempt in 1 2 3; do
+          if pnpm run hutch -- electrobun prepare; then
+            exit 0
+          fi
+          if [ "$attempt" -eq 3 ]; then
+            exit 1
+          fi
+          echo "Retrying Electrobun devkit preparation (attempt $((attempt + 1)))..."
+          sleep 10
+        done

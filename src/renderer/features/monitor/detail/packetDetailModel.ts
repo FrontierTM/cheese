@@ -150,6 +150,7 @@ export function hasPacketRender(
     direction: detail.direction,
     name: detail.name,
     data: preview.value,
+    entities: detail.entities ?? summary.entities,
   });
   return scene.kind !== "unsupported";
 }

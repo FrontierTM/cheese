@@ -298,6 +298,33 @@ const scenarios = {
     await waitForText("Boss bar");
     await sleep(450);
   },
+  async "monitor-render-map"() {
+    await load("live");
+    await waitForText("Follow tail");
+    await selectRowVisible("map");
+    await waitForText("Minecraft.Wiki");
+    await clickTab("Render");
+    await waitForText("Map #12");
+    await sleep(500);
+  },
+  async "monitor-render-chunk"() {
+    await load("live");
+    await waitForText("Follow tail");
+    await selectRowVisible("map_chunk");
+    await waitForText("Minecraft.Wiki");
+    await clickTab("Render");
+    await waitForText("Chunk 12, -4");
+    await sleep(500);
+  },
+  async "monitor-render-entity"() {
+    await load("live");
+    await waitForText("Follow tail");
+    await selectRowVisible("spawn_entity");
+    await waitForText("Minecraft.Wiki");
+    await clickTab("Render");
+    await waitForText("Zombie spawned");
+    await sleep(500);
+  },
   async "monitor-render-fallback"() {
     await load("live");
     await waitForText("Follow tail");

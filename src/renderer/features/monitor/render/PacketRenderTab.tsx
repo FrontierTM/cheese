@@ -1,5 +1,6 @@
 import type { PacketDetail } from "@shared/contracts/models";
 import { buildPacketRenderScene } from "@shared/minecraft";
+import { decodeHexBytes } from "@shared/minecraft/binary";
 import { Clapperboard, RefreshCw, TriangleAlert } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { Button } from "@/renderer/components/ui/actions/Button";
@@ -14,6 +15,13 @@ type FullJsonState =
   | { detailId: number; status: "error"; message: string };
 
 type ParsedJson = { ok: true; value: unknown } | { ok: false; message: string };
+
+type FullHexState =
+  | { detailId: number; status: "loading" }
+  | { detailId: number; status: "ready"; bytes: Uint8Array }
+  | { detailId: number; status: "error"; message: string };
+
+const RAW_BINARY_RENDER_PACKETS = new Set(["map", "map_chunk", "map_chunk_bulk"]);
 
 function parseJsonText(text: string): ParsedJson {
   const trimmed = text.trim();
@@ -45,8 +53,37 @@ export function PacketRenderTab({
   onUnsupported?: () => void;
 }) {
   const truncated = detail.preview.jsonTruncated;
+  const rawDependent = RAW_BINARY_RENDER_PACKETS.has(detail.name);
+  const needsFullHex = rawDependent && detail.preview.hexTruncated;
   const [fullJson, setFullJson] = useState<FullJsonState | null>(null);
+  const [fullHex, setFullHex] = useState<FullHexState | null>(null);
   const [retryToken, setRetryToken] = useState(0);
+
+  // biome-ignore lint/correctness/useExhaustiveDependencies: retryToken intentionally re-runs the full-hex fetch
+  useEffect(() => {
+    if (!needsFullHex) return;
+    let cancelled = false;
+    setFullHex({ detailId: detail.id, status: "loading" });
+    void action("getPacketFullHex", { id: detail.id }).then((result) => {
+      if (cancelled) return;
+      if (!result.ok) {
+        setFullHex({
+          detailId: detail.id,
+          status: "error",
+          message: result.error.message,
+        });
+        return;
+      }
+      setFullHex({
+        detailId: detail.id,
+        status: "ready",
+        bytes: decodeHexBytes(result.data.rawHex),
+      });
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [detail.id, needsFullHex, retryToken]);
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: retryToken intentionally re-runs the full-JSON fetch
   useEffect(() => {
@@ -93,6 +130,15 @@ export function PacketRenderTab({
     return { ok: true, value: fullJson.value };
   }, [truncated, detail.id, detail.preview.json, fullJson]);
 
+  const raw = useMemo<Uint8Array | undefined>(() => {
+    if (!rawDependent) return undefined;
+    if (!needsFullHex) {
+      return detail.preview.rawHex ? decodeHexBytes(detail.preview.rawHex) : undefined;
+    }
+    if (!fullHex || fullHex.detailId !== detail.id || fullHex.status !== "ready") return undefined;
+    return fullHex.bytes;
+  }, [rawDependent, needsFullHex, detail.preview.rawHex, detail.id, fullHex]);
+
   const scene = useMemo(() => {
     if (!parsed?.ok) return null;
     return buildPacketRenderScene({
@@ -101,16 +147,22 @@ export function PacketRenderTab({
       direction: detail.direction,
       name: detail.name,
       data: parsed.value,
+      raw,
+      entities: detail.entities,
     });
-  }, [parsed, detail.version, detail.state, detail.direction, detail.name]);
+  }, [parsed, detail.version, detail.state, detail.direction, detail.name, raw, detail.entities]);
 
   useEffect(() => {
     if (scene?.kind === "unsupported") onUnsupported?.();
   }, [scene, onUnsupported]);
 
-  const loadingFull =
+  const loadingRawJson =
     truncated &&
     (fullJson === null || fullJson.detailId !== detail.id || fullJson.status === "loading");
+  const loadingRawHex =
+    needsFullHex &&
+    (fullHex === null || fullHex.detailId !== detail.id || fullHex.status === "loading");
+  const loadingFull = loadingRawJson || loadingRawHex;
 
   const toolbar = (
     <div className="flex shrink-0 flex-wrap items-center justify-between gap-x-3 gap-y-1.5 px-4 py-2.5 sm:px-5">
@@ -147,11 +199,47 @@ export function PacketRenderTab({
         {toolbar}
         <div className="flex flex-1 flex-col items-center justify-center gap-2 px-6 py-10 text-center">
           <Spinner className="size-5 text-cheese-soft" />
-          <p className="text-label text-cream-dim">Loading the complete decoded JSON…</p>
-          <p className="max-w-[340px] text-caption leading-snug text-cream-faint">
-            The 64 KB preview is truncated, so Cheese is fetching the full packet fields to build an
-            accurate render.
+          <p className="text-label text-cream-dim">
+            {loadingRawHex
+              ? "Loading the complete packet bytes…"
+              : "Loading the complete decoded JSON…"}
           </p>
+          <p className="max-w-[340px] text-caption leading-snug text-cream-faint">
+            {loadingRawHex
+              ? "The raw payload exceeds the 64 KB preview, so Cheese is fetching the full packet bytes to decode its map or chunk data."
+              : "The 64 KB preview is truncated, so Cheese is fetching the full packet fields to build an accurate render."}
+          </p>
+        </div>
+      </div>
+    );
+  }
+
+  if (fullHex?.detailId === detail.id && fullHex.status === "error") {
+    return (
+      <div
+        role="tabpanel"
+        id="detail-panel-render"
+        aria-labelledby="detail-tab-render"
+        className="flex min-h-0 flex-1 flex-col border-t border-line"
+      >
+        {toolbar}
+        <div
+          role="alert"
+          className="flex flex-1 flex-col items-center justify-center gap-2.5 px-6 py-10 text-center"
+        >
+          <TriangleAlert className="size-5 text-amber-300" aria-hidden="true" />
+          <p className="text-title font-semibold text-cream">Couldn't render this packet</p>
+          <p className="max-w-[380px] break-words text-label leading-relaxed text-cream-dim">
+            {fullHex.message}
+          </p>
+          <Button
+            variant="outline"
+            size="sm"
+            icon={<RefreshCw className="size-3.5" aria-hidden="true" />}
+            onClick={() => setRetryToken((value) => value + 1)}
+          >
+            Try again
+          </Button>
         </div>
       </div>
     );

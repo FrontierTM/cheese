@@ -20,6 +20,9 @@ import {
 } from "@shared/minecraft";
 import type { CSSProperties } from "react";
 import { cn } from "@/renderer/lib/ui/cn";
+import { ChunkScene } from "./ChunkScene";
+import { EntityScene } from "./EntityScene";
+import { MapScene } from "./MapScene";
 import { MinecraftText } from "./MinecraftText";
 
 const BOSS_COLORS: Record<BossBarColorName, string> = {
@@ -800,6 +803,12 @@ function renderScene(scene: PacketRenderScene) {
       return <DisconnectScene scene={scene} />;
     case "team":
       return <TeamScene scene={scene} />;
+    case "map":
+      return <MapScene scene={scene} />;
+    case "chunk":
+      return <ChunkScene scene={scene} />;
+    case "entity":
+      return <EntityScene scene={scene} />;
     case "text":
       return <TextScene scene={scene} />;
     case "unsupported":

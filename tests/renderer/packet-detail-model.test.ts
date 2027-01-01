@@ -160,6 +160,21 @@ describe("packet detail model", () => {
     expect(hasPacketRender(summary({ id: 8, name: "window_items" }), null)).toBe(true);
     expect(hasPacketRender(summary({ id: 10, name: "boss_bar" }), null)).toBe(true);
     expect(hasPacketRender(summary({ id: 11, name: "player_info" }), null)).toBe(true);
+    expect(hasPacketRender(summary({ id: 14, name: "map" }), null)).toBe(true);
+    expect(hasPacketRender(summary({ id: 15, name: "map_chunk" }), null)).toBe(true);
+    expect(hasPacketRender(summary({ id: 16, name: "spawn_entity" }), null)).toBe(true);
+    const mapSummary = summary({ id: 17, name: "map" });
+    expect(hasPacketRender(mapSummary, detailWith(mapSummary, '{"itemDamage":2}'))).toBe(true);
+    const chunkSummary = summary({ id: 18, name: "map_chunk" });
+    expect(hasPacketRender(chunkSummary, detailWith(chunkSummary, '{"x":1,"z":2}'))).toBe(true);
+    const entitySummary = summary({
+      id: 19,
+      name: "spawn_entity",
+      entities: { spawns: [{ key: "e:5", type: "zombie" }] },
+    });
+    expect(
+      hasPacketRender(entitySummary, detailWith(entitySummary, '{"entityId":5,"type":143}')),
+    ).toBe(true);
 
     const dialogSummary = summary({ id: 12, name: "show_dialog" });
     expect(

@@ -202,6 +202,170 @@ function simpleShowcase(json: unknown): ShowcasePayload {
   };
 }
 
+function encodeI16BE(value: number): number[] {
+  const normalized = value & 0xffff;
+  return [(normalized >> 8) & 0xff, normalized & 0xff];
+}
+
+function encodeI32BE(value: number): number[] {
+  const normalized = value >>> 0;
+  return [
+    (normalized >>> 24) & 0xff,
+    (normalized >>> 16) & 0xff,
+    (normalized >>> 8) & 0xff,
+    normalized & 0xff,
+  ];
+}
+
+function encodeF64BE(value: number): number[] {
+  const buffer = new ArrayBuffer(8);
+  new DataView(buffer).setFloat64(0, value, false);
+  return Array.from(new Uint8Array(buffer));
+}
+
+function encodePackedLongs(states: readonly number[], bits: number): number[] {
+  const valuesPerLong = Math.floor(64 / bits);
+  const bytes: number[] = [];
+  for (let start = 0; start < states.length; start += valuesPerLong) {
+    let word = 0n;
+    for (let offset = 0; offset < valuesPerLong; offset += 1) {
+      word |= BigInt(states[start + offset] ?? 0) << BigInt(offset * bits);
+    }
+    bytes.push(...encodeLongBE(word));
+  }
+  return bytes;
+}
+
+function encodeModernSection(states: readonly number[], biomeId: number): number[] {
+  let solidCount = 0;
+  const palette: number[] = [];
+  const paletteIndex = new Map<number, number>();
+  for (const state of states) {
+    if (state !== 0) solidCount += 1;
+    if (!paletteIndex.has(state)) {
+      paletteIndex.set(state, palette.length);
+      palette.push(state);
+    }
+  }
+  const bytes: number[] = [...encodeI16BE(solidCount)];
+  if (palette.length <= 1) {
+    bytes.push(0, ...encodeVarInt(palette[0] ?? 0), 0);
+  } else {
+    const bits = Math.max(4, Math.ceil(Math.log2(palette.length)));
+    if (bits > 8 || palette.length > 1 << bits) {
+      throw new Error("Preview chunk section palette exceeded 8 bits");
+    }
+    const indices = states.map((state) => paletteIndex.get(state) ?? 0);
+    const longs = encodePackedLongs(indices, bits);
+    bytes.push(bits, ...encodeVarInt(palette.length));
+    for (const entry of palette) bytes.push(...encodeVarInt(entry));
+    bytes.push(...encodeVarInt(longs.length / 8), ...longs);
+  }
+  // Single-value biome container for one biome entry.
+  bytes.push(0, ...encodeVarInt(biomeId), 0);
+  return bytes;
+}
+
+function buildShowcaseChunkData(): number[] {
+  const heights = new Array<number>(256).fill(70);
+  for (let z = 0; z < 16; z += 1) {
+    for (let x = 0; x < 16; x += 1) {
+      const hills =
+        Math.sin(x / 2.7) * 1.7 + Math.cos(z / 3.1) * 1.6 + Math.sin((x + z) / 4.5) * 1.4;
+      let height = 71 + Math.round(hills);
+      if (Math.hypot(x - 11, z - 10) < 2.6) height = 66;
+      heights[z * 16 + x] = height;
+    }
+  }
+  const waterLevel = 68;
+  const trees = [
+    { x: 4, z: 5 },
+    { x: 10, z: 3 },
+    { x: 6, z: 12 },
+  ];
+  const columnBlock = (x: number, worldY: number, z: number): number => {
+    const height = heights[z * 16 + x] ?? 70;
+    if (height < waterLevel) {
+      if (worldY <= height) return worldY >= height - 1 ? 118 : 1;
+      if (worldY <= waterLevel) return 86;
+      return 0;
+    }
+    if (worldY > height) {
+      for (const tree of trees) {
+        const treeHeight = heights[tree.z * 16 + tree.x] ?? 70;
+        if (tree.x === x && tree.z === z && worldY <= treeHeight + 4) return 137;
+        const dx = x - tree.x;
+        const dz = z - tree.z;
+        const dy = worldY - (treeHeight + 3);
+        if (
+          Math.abs(dx) <= 2 &&
+          Math.abs(dz) <= 2 &&
+          dy >= 0 &&
+          dy <= 2 &&
+          (Math.abs(dx) + Math.abs(dz) <= 3 || dy === 0)
+        ) {
+          return 279;
+        }
+      }
+      return 0;
+    }
+    if (worldY === height) {
+      if (height <= waterLevel + 1) return 118;
+      if (x > 12 && z < 3) return 118;
+      return 9;
+    }
+    if (worldY >= height - 2) return height <= waterLevel + 1 ? 118 : 10;
+    return worldY % 7 === 0 ? 14 : 1;
+  };
+  const chunkData: number[] = [];
+  for (let section = 0; section < 24; section += 1) {
+    const states = new Array<number>(4096).fill(0);
+    for (let y = 0; y < 16; y += 1) {
+      const worldY = section * 16 - 64 + y;
+      for (let z = 0; z < 16; z += 1) {
+        for (let x = 0; x < 16; x += 1) {
+          states[(y << 8) | (z << 4) | x] = columnBlock(x, worldY, z);
+        }
+      }
+    }
+    chunkData.push(...encodeModernSection(states, 1));
+  }
+  return chunkData;
+}
+
+function buildShowcaseMapPixels(): Uint8Array {
+  const pixels = new Uint8Array(128 * 128);
+  for (let y = 0; y < 128; y += 1) {
+    for (let x = 0; x < 128; x += 1) {
+      const nx = (x - 63.5) / 64;
+      const ny = (y - 63.5) / 64;
+      const distance = Math.hypot(nx, ny);
+      const wobble =
+        Math.sin(x / 9) * 0.07 + Math.cos(y / 8) * 0.06 + Math.sin((x + y) / 17) * 0.05;
+      const elevation = 0.86 - distance * 0.85 + wobble;
+      let color: number;
+      if (elevation < 0.02) {
+        const depth = 0.02 - elevation;
+        color = depth > 0.22 ? 48 : depth > 0.1 ? 49 : 50;
+      } else if (elevation < 0.1) {
+        color = 10;
+      } else if (elevation > 0.62) {
+        color = 34;
+      } else if (elevation > 0.5) {
+        color = 46;
+      } else {
+        const forest = Math.sin(x / 6) * Math.cos(y / 7);
+        color = elevation > 0.42 ? 7 : forest > 0.18 ? 5 : forest < -0.25 ? 4 : 6;
+      }
+      if (elevation > 0.1 && Math.abs(x - (64 + Math.sin(y / 9) * 24)) < 1.4) {
+        color = 42;
+      }
+      pixels[y * 128 + x] = color;
+    }
+  }
+  return pixels;
+}
+
 const EMPTY_PREVIEW_SLOT = { itemCount: 0, components: [], removeComponents: [] };
 
 function previewSlot(itemId: number, itemCount: number, customName?: string) {
@@ -218,6 +382,8 @@ function previewSlot(itemId: number, itemCount: number, customName?: string) {
 
 const SHOWCASE_PAYLOADS: Record<
   | "map_chunk"
+  | "map"
+  | "spawn_entity"
   | "player_chat"
   | "chat_message"
   | "window_items"
@@ -238,32 +404,20 @@ const SHOWCASE_PAYLOADS: Record<
 
     push(0x27); // packet id
     const headerStart = 1;
-    push(0x00, 0x00, 0x00, 0x0c); // x = 12
+    push(...encodeI32BE(12)); // x = 12
     span(["x"], headerStart);
-    push(0xff, 0xff, 0xff, 0xfc); // z = -4
+    push(...encodeI32BE(-4)); // z = -4
     span(["z"]);
 
     const heightmapsStart = bytes.length;
-    push(0x0a, 0x00, 0x00); // NBT compound with an empty name
-    push(0x0c, 0x00, 0x0f, ...encodeUtf8("MOTION_BLOCKING"));
-    push(0x00, 0x00, 0x00, 0x02, ...encodeLongBE(0n), ...encodeLongBE(0n));
-    span(["heightmaps", "MOTION_BLOCKING"]);
-    push(0x0c, 0x00, 0x0d, ...encodeUtf8("WORLD_SURFACE"));
-    push(0x00, 0x00, 0x00, 0x02, ...encodeLongBE(0n), ...encodeLongBE(0n));
-    span(["heightmaps", "WORLD_SURFACE"]);
-    push(0x00); // end compound
+    push(0x0a, 0x00); // empty anonymousNbt compound (root tag + end)
     span(["heightmaps"], heightmapsStart);
 
-    push(0x66); // chunk data length (102 bytes)
-    const dataStart = bytes.length;
-    const data: number[] = [0x01, 0x00, 0x00, 0x00, 0x0f, 0x00, 0x00, 0x00, 0x00, 0x00];
-    for (let index = 0; index < 24; index += 1) {
-      data.push([0x00, 0x01, 0x00, 0x02, 0x00, 0x03][index % 6] ?? 0);
-    }
-    for (const byte of pseudoRandomBytes(60, 0x5ec710a)) data.push(byte & 0x1f);
-    data.push(0x01, 0x01, 0x04, 0x04, 0x04, 0x1b, 0x00, 0x00); // biome palette entries
-    span(["biomes"], dataStart + data.length - 8);
-    push(...data);
+    const chunkData = buildShowcaseChunkData();
+    push(...encodeVarInt(chunkData.length));
+    const chunkStart = bytes.length;
+    push(...chunkData);
+    span(["chunkData"], chunkStart);
 
     push(0x00); // block entities
     span(["blockEntities"]);
@@ -281,9 +435,124 @@ const SHOWCASE_PAYLOADS: Record<
       json: {
         x: 12,
         z: -4,
-        heightmaps: { MOTION_BLOCKING: "0x00000000", WORLD_SURFACE: "0x00000000" },
-        biomes: [1, 1, 4, 4, 4, 27],
+        heightmaps: { type: "compound", value: {} },
+        chunkData: `0x${toHex(chunkData.slice(0, 256))}\u2026 (${chunkData.length} bytes)`,
         blockEntities: [],
+      },
+    };
+  })(),
+  map: (() => {
+    const bytes: number[] = [];
+    const spans: FieldSpan[] = [];
+    const push = (...values: number[]) => {
+      bytes.push(...values);
+    };
+    const span = (path: FieldSpan["path"], start = bytes.length) => {
+      spans.push({ path, start, end: bytes.length });
+    };
+    const icons = [
+      { type: 0, x: 52, z: 46, direction: 4 },
+      { type: 2, x: 84, z: 76, direction: 0 },
+    ];
+    const pixels = buildShowcaseMapPixels();
+
+    push(0x2d); // packet id
+    push(...encodeVarInt(12)); // itemDamage / map id
+    span(["itemDamage"]);
+    push(1); // scale
+    span(["scale"]);
+    push(0); // locked
+    span(["locked"]);
+    push(1); // icons present
+    push(...encodeVarInt(icons.length));
+    for (const icon of icons) {
+      push(...encodeVarInt(icon.type));
+      push(icon.x & 0xff, icon.z & 0xff, icon.direction);
+      push(0); // no display name
+    }
+    span(["icons"]);
+    push(128); // columns
+    span(["columns"]);
+    push(128); // rows
+    span(["rows"]);
+    push(0, 0); // x, y offset
+    span(["x"]);
+    span(["y"]);
+    push(...encodeVarInt(pixels.length));
+    const dataStart = bytes.length;
+    push(...pixels);
+    span(["data"], dataStart);
+
+    return {
+      raw: Uint8Array.from(bytes),
+      spans: [
+        { path: [], start: 0, end: bytes.length },
+        ...spans.sort((a, b) => a.start - b.start),
+      ],
+      json: {
+        itemDamage: 12,
+        scale: 1,
+        locked: false,
+        icons: icons.map((icon) => ({ ...icon, displayName: null })),
+        columns: 128,
+        rows: 128,
+        x: 0,
+        y: 0,
+        data: `0x${toHex(Array.from(pixels.slice(0, 256)))}\u2026 (${pixels.length} bytes)`,
+      },
+    };
+  })(),
+  spawn_entity: (() => {
+    const bytes: number[] = [];
+    const spans: FieldSpan[] = [];
+    const push = (...values: number[]) => {
+      bytes.push(...values);
+    };
+    const span = (path: FieldSpan["path"], start = bytes.length) => {
+      spans.push({ path, start, end: bytes.length });
+    };
+    const uuid = [
+      0xaa, 0xaa, 0xaa, 0xaa, 0xbb, 0xbb, 0xcc, 0xcc, 0xdd, 0xdd, 0xee, 0xee, 0xee, 0xee, 0xee,
+      0xee,
+    ];
+
+    push(0x01); // packet id
+    push(...encodeVarInt(142));
+    span(["entityId"]);
+    push(...uuid);
+    span(["objectUUID"]);
+    push(...encodeVarInt(143)); // zombie
+    span(["type"]);
+    push(...encodeF64BE(128.5));
+    span(["x"]);
+    push(...encodeF64BE(72));
+    span(["y"]);
+    push(...encodeF64BE(-64.5));
+    span(["z"]);
+    push(0, 64, 64); // pitch, yaw, headPitch
+    span(["yaw"]);
+    push(...encodeVarInt(0)); // objectData
+    push(0, 0, 0, 0, 0, 0); // velocity
+    span(["velocity"]);
+
+    return {
+      raw: Uint8Array.from(bytes),
+      spans: [
+        { path: [], start: 0, end: bytes.length },
+        ...spans.sort((a, b) => a.start - b.start),
+      ],
+      json: {
+        entityId: 142,
+        objectUUID: "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
+        type: 143,
+        x: 128.5,
+        y: 72,
+        z: -64.5,
+        pitch: 0,
+        yaw: 64,
+        headPitch: 64,
+        objectData: 0,
+        velocity: { x: 0, y: 0, z: 0 },
       },
     };
   })(),
@@ -471,6 +740,8 @@ const SHOWCASE_PAYLOADS: Record<
 
 function showcasePayloadFor(packet: PacketSummary): ShowcasePayload | null {
   if (packet.name === "map_chunk") return SHOWCASE_PAYLOADS.map_chunk;
+  if (packet.name === "map") return SHOWCASE_PAYLOADS.map;
+  if (packet.name === "spawn_entity") return SHOWCASE_PAYLOADS.spawn_entity;
   if (packet.name === "player_chat") return SHOWCASE_PAYLOADS.player_chat;
   if (packet.name === "chat_message") return SHOWCASE_PAYLOADS.chat_message;
   if (packet.name === "window_items") return SHOWCASE_PAYLOADS.window_items;
@@ -493,7 +764,13 @@ const PACKET_SEEDS: Array<{
   validity?: PacketSummary["validity"];
   diagnostic?: string;
 }> = [
-  { name: "map_chunk", packetId: 0x27, direction: "incoming", length: 213 },
+  {
+    name: "map_chunk",
+    packetId: 0x27,
+    direction: "incoming",
+    length: SHOWCASE_PAYLOADS.map_chunk.raw.length,
+  },
+  { name: "map", packetId: 0x2d, direction: "incoming", length: SHOWCASE_PAYLOADS.map.raw.length },
   { name: "position_look", packetId: 0x18, direction: "outgoing", length: 34 },
   { name: "update_light", packetId: 0x2a, direction: "incoming", length: 68 },
   {
@@ -523,7 +800,12 @@ const PACKET_SEEDS: Array<{
   { name: "sound_effect", packetId: 0x6f, direction: "incoming", length: 31 },
   { name: "keep_alive", packetId: 0x26, direction: "incoming", length: 17 },
   { name: "update_time", packetId: 0x69, direction: "incoming", length: 20 },
-  { name: "spawn_entity", packetId: 0x01, direction: "incoming", length: 61 },
+  {
+    name: "spawn_entity",
+    packetId: 0x01,
+    direction: "incoming",
+    length: SHOWCASE_PAYLOADS.spawn_entity.raw.length,
+  },
   { name: "named_entity_spawn", packetId: 0x0c, direction: "incoming", length: 62 },
   { name: "teleport_entity", packetId: 0x70, direction: "incoming", length: 44 },
   {
@@ -596,7 +878,7 @@ function seedPackets(variant: string): PacketSummary[] {
       packet.provenance = seed.provenance ?? RELAYED;
     if (seed.name === "spawn_entity") {
       packet.entities = {
-        spawns: [{ key: `e:${100 + index}`, type: index % 2 === 0 ? "zombie" : "cow" }],
+        spawns: [{ key: "e:142", type: "zombie" }],
       };
     }
     if (seed.name === "named_entity_spawn") {
@@ -1335,6 +1617,9 @@ function dataPreviewFor(packet: PacketSummary): string {
   if (packet.name.includes("map_chunk")) {
     return '{"x":12,"z":-4,"heightmaps":{"type":"compound","value":{}}}';
   }
+  if (packet.name === "map") {
+    return '{"itemDamage":12,"scale":1,"columns":128,"rows":128,"data":"0x..."}';
+  }
   if (packet.name.includes("custom_payload")) {
     return `{"channel":"${packet.channel ?? "minecraft:brand"}","data":"0x0a4d4f4453"}`;
   }
@@ -1351,7 +1636,7 @@ function dataPreviewFor(packet: PacketSummary): string {
     return '{"x":128.42,"y":72.0,"z":-64.18,"yaw":-135.0,"pitch":12.5}';
   }
   if (packet.name.includes("spawn_entity"))
-    return '{"type":84,"entityId":142,"x":128.5,"y":72.0,"z":-64.5}';
+    return '{"type":143,"entityId":142,"x":128.5,"y":72.0,"z":-64.5}';
   return `{"sample":true,"packetId":${packet.packetId},"length":${packet.length}}`;
 }
 

@@ -1,7 +1,10 @@
-import type { PacketDirection, ProtocolState } from "@shared/contracts/models";
+import type { PacketDirection, PacketEntityInfo, ProtocolState } from "@shared/contracts/models";
+import { buildChunkScene } from "./chunkPacket";
 import { MINECRAFT_COLORS, normalizeMinecraftColor } from "./colors";
 import { type DialogView, parseDialogView } from "./dialog";
+import { buildEntityScene } from "./entityPacket";
 import { asRecord, field, finiteNumber, recordOf, type UnknownRecord } from "./fields";
+import { buildMapScene } from "./mapPacket";
 import { simplifyNbtValue } from "./nbt";
 import { appendTextRun, defaultTextStyle, sameTextStyle } from "./style";
 import {
@@ -20,6 +23,10 @@ export interface PacketRenderInput {
   direction: PacketDirection;
   name: string;
   data: unknown;
+  /** Full raw payload bytes (packet id + body) when available for binary packet renders. */
+  raw?: Uint8Array;
+  /** Entity spawn/skin information derived from the packet summary. */
+  entities?: PacketEntityInfo;
 }
 
 interface SceneBase {
@@ -149,6 +156,108 @@ export interface TextRenderScene extends SceneBase {
   entries: TextEntryRender[];
 }
 
+export interface MapIconRender {
+  type: string;
+  x: number;
+  y: number;
+  rotation: number;
+  label?: string;
+}
+
+export interface MapRenderScene extends SceneBase {
+  kind: "map";
+  mapId: number | null;
+  scale: number;
+  locked: boolean;
+  tracking: boolean;
+  width: number;
+  height: number;
+  /** 128×128 RGBA pixel buffer (transparent pixels show the parchment background). */
+  pixels: Uint8Array;
+  icons: MapIconRender[];
+  columns: number;
+  rows: number;
+  offsetX: number;
+  offsetY: number;
+  partial: boolean;
+  hasPixelData: boolean;
+  paintedPixels: number;
+  parchmentColor: number;
+}
+
+export interface ChunkColumnRender {
+  x: number;
+  z: number;
+  height: number | null;
+  block: string | null;
+  color: string | null;
+}
+
+export interface ChunkBlockCountRender {
+  block: string;
+  count: number;
+  color: string;
+}
+
+export interface ChunkRenderScene extends SceneBase {
+  kind: "chunk";
+  chunkX: number;
+  chunkZ: number;
+  minY: number;
+  sectionCount: number;
+  presentSections: number;
+  nonEmptySections: number;
+  /** 16×16 columns ordered by z then x (row-major). */
+  columns: ChunkColumnRender[];
+  blockCounts: ChunkBlockCountRender[];
+  biomeIds: number[];
+  blockEntities: number;
+  hasBlockData: boolean;
+  rawBytes: number;
+  reason?: string;
+}
+
+export interface EntityMetadataRowRender {
+  key: string;
+  label: string;
+  type: string;
+  value: string;
+}
+
+export interface EntityEquipmentRender {
+  slot: string;
+  item: string;
+}
+
+export interface EntityVectorRender {
+  x: number;
+  y: number;
+  z: number;
+}
+
+export interface EntityRenderScene extends SceneBase {
+  kind: "entity";
+  action: "spawn" | "update" | "remove";
+  event: string;
+  entityId: number | null;
+  entityType: string | null;
+  entityName: string;
+  nameRuns: MinecraftTextRun[] | null;
+  uuid: string | null;
+  playerName: string | null;
+  skinUrl: string | null;
+  slim: boolean;
+  position: EntityVectorRender | null;
+  rotation: { yaw: number | null; pitch: number | null; headYaw: number | null };
+  velocity: EntityVectorRender | null;
+  delta: EntityVectorRender | null;
+  metadata: EntityMetadataRowRender[];
+  equipment: EntityEquipmentRender[];
+  removedIds: number[];
+  onGround: boolean | null;
+  details: Array<{ label: string; value: string }>;
+}
+
 export interface UnsupportedRenderScene extends SceneBase {
   kind: "unsupported";
   message: string;
@@ -168,6 +277,9 @@ export type PacketRenderScene =
   | DisconnectRenderScene
   | TeamRenderScene
   | TextRenderScene
+  | MapRenderScene
+  | ChunkRenderScene
+  | EntityRenderScene
   | UnsupportedRenderScene;
 
 const SUPPORTED_PACKET_RENDER_HINTS: readonly string[] = [
@@ -186,6 +298,9 @@ const SUPPORTED_PACKET_RENDER_HINTS: readonly string[] = [
   "show_dialog",
   "server_data",
   "teams",
+  "map",
+  "map_chunk",
+  "spawn_entity / entity_metadata / entity_move_look",
 ];
 
 function hasVisibleRuns(runs: readonly MinecraftTextRun[]): boolean {
@@ -1469,6 +1584,47 @@ function renderOpenBook(record: UnknownRecord): PacketRenderScene | null {
   };
 }
 
+function renderUnloadChunk(record: UnknownRecord): PacketRenderScene {
+  const chunkX = finiteNumber(field(record, "chunkX", "x"));
+  const chunkZ = finiteNumber(field(record, "chunkZ", "z"));
+  const coordinates =
+    chunkX !== null && chunkZ !== null
+      ? `chunk ${Math.trunc(chunkX)}, ${Math.trunc(chunkZ)}`
+      : "a chunk";
+  return {
+    kind: "text",
+    label: "Chunk unloaded",
+    entries: [],
+    note: `unload_chunk removes ${coordinates} from the client's loaded world.`,
+  };
+}
+
+const ENTITY_RENDER_PACKET_NAMES: ReadonlySet<string> = new Set([
+  "spawn_entity",
+  "spawn_entity_living",
+  "named_entity_spawn",
+  "spawn_entity_painting",
+  "spawn_entity_experience_orb",
+  "spawn_entity_weather",
+  "entity_metadata",
+  "set_entity_metadata",
+  "entity_velocity",
+  "rel_entity_move",
+  "entity_look",
+  "entity_move_look",
+  "entity_teleport",
+  "sync_entity_position",
+  "entity_head_rotation",
+  "player_rotation",
+  "entity_equipment",
+  "entity_status",
+  "animation",
+  "attach_entity",
+  "update_entity_nbt",
+  "entity_destroy",
+  "destroy_entity",
+]);
+
 function renderShowDialog(record: UnknownRecord, state: ProtocolState): PacketRenderScene | null {
   const dialog = parseDialogView(record.dialog ?? record);
   if (!dialog) {
@@ -1792,6 +1948,21 @@ export function buildPacketRenderScene(input: PacketRenderInput): PacketRenderSc
     case "open_book":
       scene = renderOpenBook(record);
       break;
+    case "map":
+      scene = buildMapScene({ record, raw: input.raw });
+      break;
+    case "map_chunk":
+    case "map_chunk_bulk":
+      scene = buildChunkScene({
+        version: input.version,
+        name,
+        record,
+        raw: input.raw,
+      });
+      break;
+    case "unload_chunk":
+      scene = renderUnloadChunk(record);
+      break;
     case "show_dialog":
       scene = renderShowDialog(record, input.state);
       break;
@@ -1839,7 +2010,14 @@ export function buildPacketRenderScene(input: PacketRenderInput): PacketRenderSc
       scene = renderTabComplete(record);
       break;
     default:
-      scene = null;
+      scene = ENTITY_RENDER_PACKET_NAMES.has(name)
+        ? buildEntityScene({
+            version: input.version,
+            name,
+            record,
+            entities: input.entities,
+          })
+        : null;
   }
 
   return scene ?? unsupported(name);
@@ -1886,6 +2064,11 @@ const INCOMING_DEDICATED_RENDERERS: ReadonlySet<string> = new Set([
   "scoreboard_team",
   "tab_complete",
   "chat_suggestions",
+  "map",
+  "map_chunk",
+  "map_chunk_bulk",
+  "unload_chunk",
+  ...ENTITY_RENDER_PACKET_NAMES,
 ]);
 
 /** Convenience helper for UI badges: whether a packet has a dedicated renderer. */
